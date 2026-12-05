@@ -1,0 +1,145 @@
+/* guide.css - the long-form pages (guides and the 404), layered on the
+   tokens and components in styles.css. The calculator never loads it. */
+
+/* Wider than the calculator's phone column so the tables fit, still narrow
+   enough for comfortable lines of text. */
+.app.app--guide { max-width: 680px; }
+@media (min-width: 700px) {
+  .app.app--guide { width: 100%; max-width: 680px; }
+}
+
+/* --- Top bar: the site name back home, and the calculator one tap away --- */
+.site-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px 0;
+}
+.site-top__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.site-top__icon { flex: none; border-radius: 7px; }
+.site-top__cta { color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
+@media (max-width: 380px) {
+  .site-top__brand { font-size: 14px; }
+}
+
+/* --- Breadcrumb --- */
+.crumbs { padding: 0 4px; font-size: 13px; color: var(--muted); }
+.crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; padding: 0; list-style: none; }
+.crumbs li + li::before { content: "\203A"; margin-right: 6px; color: var(--muted); }
+.crumbs a { display: inline-flex; align-items: center; min-height: 24px; color: var(--accent-ink); text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* --- The article --- */
+.guide { padding: 22px 20px 24px; }
+.guide h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; }
+.guide h2 { margin: 30px 0 10px; font-size: 20px; line-height: 1.25; font-weight: 800; letter-spacing: -0.01em; }
+.guide h3 { margin: 22px 0 8px; font-size: 16px; line-height: 1.3; font-weight: 700; }
+.guide p, .guide li { font-size: 16px; line-height: 1.6; }
+.guide p { margin: 0 0 14px; }
+.guide ul, .guide ol { margin: 0 0 14px; padding-left: 22px; }
+.guide li + li { margin-top: 6px; }
+.guide a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.guide a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.guide__meta { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+.guide p.guide__lead { font-size: 17px; line-height: 1.55; }
+
+/* A formula on its own line, set apart from the prose around it. */
+.guide p.formula {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+  font-weight: 600;
+}
+
+/* --- Tables: scroll sideways inside their box, never the page --- */
+.table-wrap {
+  margin: 0 0 16px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.guide table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.35; }
+.guide caption { padding: 10px 12px 8px; caption-side: top; text-align: left; font-size: 13px; color: var(--muted); }
+.guide th, .guide td { padding: 9px 12px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.guide thead th { background: var(--card-2); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.guide tbody th { font-weight: 600; }
+.guide .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The row's name stays put while a wide table scrolls under it on a phone. */
+.guide tbody th, .guide thead th:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--line); }
+.guide tbody th { background: var(--card); }
+@media (max-width: 480px) {
+  .guide table { font-size: 13px; }
+  .guide th, .guide td { padding: 8px 9px; }
+  .guide tbody th { min-width: 118px; }
+}
+
+/* --- The call to try the calculator --- */
+.callout {
+  margin: 22px 0;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 7%, var(--card));
+}
+.guide .callout p { margin: 0 0 12px; }
+/* --card as the text color: white on the light green, near-black on the
+   brighter dark-mode green, so the label clears 4.5:1 in both themes. */
+.guide a.btn-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--card);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.guide a.btn-cta:active { transform: scale(0.98); }
+
+/* --- A phone screenshot of the calculator --- */
+.shot { margin: 20px auto; max-width: 260px; }
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+.shot figcaption { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--muted); text-align: center; }
+
+/* --- Lists of guides (the hub, "More guides", the 404) --- */
+.guide-list { margin: 0; padding: 0; list-style: none; }
+.guide .guide-list { padding: 0; }
+.guide-list li + li { margin-top: 0; border-top: 1px solid var(--line); }
+.guide-list a {
+  display: block;
+  padding: 12px 0;
+  color: var(--accent-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+}
+.guide-list a:hover .guide-list__title { text-decoration: underline; text-underline-offset: 3px; }
+.guide-list__desc { display: block; margin-top: 3px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--muted); }
+.more { padding: 18px 20px 8px; }
+.more h2 { margin: 0 0 2px; font-size: 15px; font-weight: 800; }
+
+.sources li { font-size: 14px; color: var(--muted); }

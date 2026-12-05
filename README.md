@@ -38,6 +38,7 @@ That&rsquo;s it. Your cars, the gas price and your settings save on your device,
 - **Saves up to 5 cars**, each with its own nickname and its own numbers. Useful for a two-car household, or for one car you drive two very different ways.
 - Supports US, UK, and metric units (L/100km or km/L), and 12 currencies.
 - Saves your cars on your device and works offline (installable PWA).
+- Comes with [short guides](https://shouldichargemycar.com/guides/) that show the math: what a charge costs, when charging beats gas, EV vs gas per mile, and what public charging fees add per kWh.
 
 ## How it works
 

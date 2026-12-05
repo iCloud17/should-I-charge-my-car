@@ -29,6 +29,7 @@ scripts/.vehicles.cache.csv
 
 # Local design notes
 DESIGN.md
+SEO.md
 
 # Local tooling under .github (keep only the Pages deploy workflow)
 .github/*

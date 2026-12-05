@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#15803d" />
+  <title>EV Charging Cost vs Gas: Cost per Mile, Compared</title>
+  <meta name="description" content="Compare an EV and a gas car per mile: gas price &divide; MPG vs kWh price &divide; miles per kWh. Cost-per-mile tables, the break-even kWh price, and MPGe explained." />
+  <link rel="canonical" href="https://shouldichargemycar.com/guides/ev-vs-gas-cost-per-mile/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Should I Charge My Car?" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="EV Charging Cost vs Gas: Cost per Mile, Compared" />
+  <meta property="og:description" content="What a mile costs in an EV and in a gas car, the electricity price where they break even, and why MPGe is not a cost comparison." />
+  <meta property="og:url" content="https://shouldichargemycar.com/guides/ev-vs-gas-cost-per-mile/" />
+  <meta property="og:image" content="https://shouldichargemycar.com/og-image.png" />
+  <meta property="og:image:width" content="1380" />
+  <meta property="og:image:height" content="724" />
+  <meta property="og:image:alt" content="Should I Charge My Car? What are you really paying per kWh? Example verdict: Charge it, like $1.78/gal gas, 54% cheaper." />
+  <meta property="article:published_time" content="2026-12-04" />
+  <meta property="article:modified_time" content="2026-12-04" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "@id": "https://shouldichargemycar.com/guides/ev-vs-gas-cost-per-mile/#article",
+        "headline": "EV charging cost vs gas: what a mile really costs",
+        "description": "What a mile costs in an EV and in a gas car, the electricity price where they break even, and why MPGe is not a cost comparison.",
+        "image": "https://shouldichargemycar.com/og-image.png",
+        "datePublished": "2026-12-04",
+        "dateModified": "2026-12-04",
+        "inLanguage": "en",
+        "mainEntityOfPage": "https://shouldichargemycar.com/guides/ev-vs-gas-cost-per-mile/",
+        "author": { "@type": "Person", "name": "iCloud17", "url": "https://github.com/iCloud17" },
+        "publisher": { "@type": "Organization", "name": "Should I Charge My Car?", "url": "https://shouldichargemycar.com/" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://shouldichargemycar.com/" },
+          { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://shouldichargemycar.com/guides/" },
+          { "@type": "ListItem", "position": 3, "name": "EV vs gas cost per mile", "item": "https://shouldichargemycar.com/guides/ev-vs-gas-cost-per-mile/" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="icon" href="../../icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <link rel="stylesheet" href="../../css/guide.css" />
+  <script>
+    // Same theme rule as the calculator (js/theme.js), set before first paint.
+    try {
+      var p = JSON.parse(localStorage.getItem("sicc.prefs.v1") || "{}");
+      var mode = p.themeMode || "auto";
+      var h = new Date().getHours();
+      var dark = mode === "dark" || (mode === "auto" && (h >= 19 || h < 7));
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <main class="app app--guide">
+    <header class="site-top">
+      <a class="site-top__brand" href="../../"><svg class="site-top__icon" viewBox="0 0 192 192" width="28" height="28" aria-hidden="true"><rect width="192" height="192" rx="42" fill="#15803d"/><path d="M104 30 62 104h30l-14 58 66-82h-34l24-50z" fill="#fff"/></svg>Should I Charge My Car?</a>
+      <a class="pill site-top__cta" href="../../">Calculator</a>
+    </header>
+
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="../../">Home</a></li>
+        <li><a href="../">Guides</a></li>
+        <li aria-current="page">EV vs gas cost per mile</li>
+      </ol>
+    </nav>
+
+    <article class="card guide">
+      <h1>EV charging cost vs gas: what a mile really costs</h1>
+      <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-04">December 4, 2026</time></p>
+
+      <p class="guide__lead">Compare them per mile. With gas at $3.50, a 30 MPG car pays 11.7&cent; a mile. An EV that goes 3.5 miles per kWh pays 5.1&cent; a mile charging at home at 18&cent; per kWh, and 12.9&cent; at a public charger asking 45&cent;. Where you charge matters as much as what you drive.</p>
+
+      <h2>The two formulas</h2>
+      <p class="formula">Gas cost per mile = gas price &divide; MPG</p>
+      <p class="formula">Electric cost per mile = price per kWh &divide; miles per kWh</p>
+      <p>EV labels list kWh per 100 miles. To get miles per kWh, divide 100 by it: a car rated 30 kWh per 100 miles goes 3.33 miles per kWh. The EPA measures that at the wall outlet, so the energy lost while charging is already counted (<a href="https://www.epa.gov/greenvehicles/fuel-economy-and-ev-range-testing" rel="noopener">EPA</a>).</p>
+
+      <h2>Gas: cost per mile</h2>
+      <div class="table-wrap" role="region" aria-labelledby="gas-caption" tabindex="0">
+        <table>
+          <caption id="gas-caption">Cents per mile, by MPG and gas price per gallon.</caption>
+          <thead>
+            <tr><th scope="col">Gas car</th><th scope="col" class="num">$3.00</th><th scope="col" class="num">$3.50</th><th scope="col" class="num">$4.00</th><th scope="col" class="num">$4.50</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">20 MPG</th><td class="num">15.0&cent;</td><td class="num">17.5&cent;</td><td class="num">20.0&cent;</td><td class="num">22.5&cent;</td></tr>
+            <tr><th scope="row">25 MPG</th><td class="num">12.0&cent;</td><td class="num">14.0&cent;</td><td class="num">16.0&cent;</td><td class="num">18.0&cent;</td></tr>
+            <tr><th scope="row">30 MPG</th><td class="num">10.0&cent;</td><td class="num">11.7&cent;</td><td class="num">13.3&cent;</td><td class="num">15.0&cent;</td></tr>
+            <tr><th scope="row">35 MPG</th><td class="num">8.6&cent;</td><td class="num">10.0&cent;</td><td class="num">11.4&cent;</td><td class="num">12.9&cent;</td></tr>
+            <tr><th scope="row">40 MPG</th><td class="num">7.5&cent;</td><td class="num">8.8&cent;</td><td class="num">10.0&cent;</td><td class="num">11.3&cent;</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Electric: cost per mile</h2>
+      <div class="table-wrap" role="region" aria-labelledby="ev-caption" tabindex="0">
+        <table>
+          <caption id="ev-caption">Cents per mile, by efficiency and electricity price per kWh.</caption>
+          <thead>
+            <tr><th scope="col">EV</th><th scope="col" class="num">18&cent;</th><th scope="col" class="num">30&cent;</th><th scope="col" class="num">45&cent;</th><th scope="col" class="num">60&cent;</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">2.0 mi/kWh</th><td class="num">9.0&cent;</td><td class="num">15.0&cent;</td><td class="num">22.5&cent;</td><td class="num">30.0&cent;</td></tr>
+            <tr><th scope="row">2.5 mi/kWh</th><td class="num">7.2&cent;</td><td class="num">12.0&cent;</td><td class="num">18.0&cent;</td><td class="num">24.0&cent;</td></tr>
+            <tr><th scope="row">3.0 mi/kWh</th><td class="num">6.0&cent;</td><td class="num">10.0&cent;</td><td class="num">15.0&cent;</td><td class="num">20.0&cent;</td></tr>
+            <tr><th scope="row">3.5 mi/kWh</th><td class="num">5.1&cent;</td><td class="num">8.6&cent;</td><td class="num">12.9&cent;</td><td class="num">17.1&cent;</td></tr>
+            <tr><th scope="row">4.0 mi/kWh</th><td class="num">4.5&cent;</td><td class="num">7.5&cent;</td><td class="num">11.3&cent;</td><td class="num">15.0&cent;</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>18&cent; is close to what US homes pay on average: 18.17&cent; per kWh in September 2026 (<a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA</a>). Public chargers set their own prices, often well above that, and some add hourly or session fees on top. <a href="../public-charging-fees/">Public charging fees, explained</a> shows what those add per kWh.</p>
+
+      <h2>The break-even electricity price</h2>
+      <p>Charging is cheaper per mile than the gas car whenever the price per kWh is below this:</p>
+      <p class="formula">Break-even price per kWh = gas price &times; (EV miles per kWh &divide; gas car MPG)</p>
+      <div class="table-wrap" role="region" aria-labelledby="be-caption" tabindex="0">
+        <table>
+          <caption id="be-caption">Break-even price per kWh with gas at $3.50 a gallon.</caption>
+          <thead>
+            <tr><th scope="col">EV</th><th scope="col" class="num">vs 20 MPG</th><th scope="col" class="num">25 MPG</th><th scope="col" class="num">30 MPG</th><th scope="col" class="num">35 MPG</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">2.0 mi/kWh</th><td class="num">35.0&cent;</td><td class="num">28.0&cent;</td><td class="num">23.3&cent;</td><td class="num">20.0&cent;</td></tr>
+            <tr><th scope="row">2.5 mi/kWh</th><td class="num">43.8&cent;</td><td class="num">35.0&cent;</td><td class="num">29.2&cent;</td><td class="num">25.0&cent;</td></tr>
+            <tr><th scope="row">3.0 mi/kWh</th><td class="num">52.5&cent;</td><td class="num">42.0&cent;</td><td class="num">35.0&cent;</td><td class="num">30.0&cent;</td></tr>
+            <tr><th scope="row">3.5 mi/kWh</th><td class="num">61.3&cent;</td><td class="num">49.0&cent;</td><td class="num">40.8&cent;</td><td class="num">35.0&cent;</td></tr>
+            <tr><th scope="row">4.0 mi/kWh</th><td class="num">70.0&cent;</td><td class="num">56.0&cent;</td><td class="num">46.7&cent;</td><td class="num">40.0&cent;</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>So an EV that goes 3.5 miles per kWh beats a 30 MPG car at any price under 40.8&cent; per kWh. Against a thirsty 20 MPG truck, it wins up to 61.3&cent;. Driving a plug-in hybrid instead? It runs on both, so the comparison is within one car: see <a href="../phev-charge-or-gas/">is it cheaper to charge a plug-in hybrid or use gas?</a></p>
+
+      <h2>kWh vs gallons: what MPGe means</h2>
+      <p>The EPA rates EVs in MPGe, miles per gallon equivalent. One gallon of gasoline holds the same energy as 33.7 kWh of electricity (<a href="https://www.epa.gov/greenvehicles/fuel-economy-and-ev-range-testing" rel="noopener">EPA</a>), so:</p>
+      <p class="formula">MPGe = 33.7 &times; miles per kWh</p>
+      <p>An EV that goes 3.5 miles per kWh is rated about 118 MPGe. That compares energy, not money. A kWh and a gallon cost very different amounts, so 118 MPGe against 30 MPG doesn&rsquo;t mean the EV is 3.9 times cheaper to run. With gas at $3.50, charging at home at 18&cent; makes it about 2.3 times cheaper per mile. At a 45&cent; public charger it costs about 10% more per mile than the gas car.</p>
+
+      <h2>Typical numbers, if you don&rsquo;t know yours</h2>
+      <p>Of the 326 EV versions the EPA rated for model year 2025, the median goes 2.62 miles per kWh (about 38 kWh per 100 miles), and 8 in 10 fall between 2.10 and 3.33. A 2025 Tesla Model Y Long Range AWD is rated about 3.5 miles per kWh, a 2025 Chevrolet Equinox EV FWD about 3.2, and a 2025 Ford F-150 Lightning 4WD about 2. Of the 626 gas-only versions (hybrids not counted), the median gets 22 MPG.</p>
+      <p>Those count each EPA-rated version once, however many were sold, so your own car&rsquo;s label is the better number. Find it on <a href="https://www.fueleconomy.gov/feg/findacar.shtml" rel="noopener">fueleconomy.gov</a>.</p>
+
+      <div class="callout">
+        <p>The calculator is built around plug-in hybrids, but the math is the same. Pick &ldquo;My own car&rdquo;, then under &ldquo;Adjust details&rdquo; put the gas car&rsquo;s MPG in Gas MPG, the EV&rsquo;s miles per kWh in Electric mi/kWh, and the EV&rsquo;s usable battery size in Battery size (kWh). Add the gas price and the charger&rsquo;s price, and the verdict tells you whether that charger beats the gas car. Leave the battery size out and it judges the energy rate and tax only, because session and hourly fees need a charge size to spread over.</p>
+        <a class="btn-cta" href="../../">Compare at a charger</a>
+      </div>
+
+      <h2>Sources</h2>
+      <ul class="sources">
+        <li>33.7 kWh per gallon, and ratings that include charging losses: <a href="https://www.epa.gov/greenvehicles/fuel-economy-and-ev-range-testing" rel="noopener">EPA, Fuel Economy and EV Range Testing</a>.</li>
+        <li>EV and gas car ratings: US EPA and DOE, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>. Medians and tables worked out by this site.</li>
+        <li>Average home electricity price: <a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA Electric Power Monthly, Table 5.3</a>.</li>
+        <li>The calculator&rsquo;s code, and the script that builds its car list from the EPA file: <a href="https://github.com/iCloud17/should-I-charge-my-car" rel="noopener">GitHub</a>.</li>
+      </ul>
+    </article>
+
+    <nav class="card more" aria-labelledby="more-guides">
+      <h2 id="more-guides">More guides</h2>
+      <ul class="guide-list">
+        <li><a href="../phev-charging-cost/"><span class="guide-list__title">How much does it cost to charge a plug-in hybrid?</span><span class="guide-list__desc">What a full charge costs for 14 common plug-in hybrids, at home and at public chargers.</span></a></li>
+        <li><a href="../phev-charge-or-gas/"><span class="guide-list__title">Is it cheaper to charge a plug-in hybrid or use gas?</span><span class="guide-list__desc">The break-even price per kWh, a rule of thumb that fits most models, and when gas wins.</span></a></li>
+        <li><a href="../public-charging-fees/"><span class="guide-list__title">Public charging fees explained: what you really pay per kWh</span><span class="guide-list__desc">Hourly, session and idle fees, and how to turn each into a real price per kWh.</span></a></li>
+      </ul>
+    </nav>
+
+    <footer class="app__foot">
+      <a class="link" href="../../">Calculator</a>
+      <div class="app__foot-right">
+        <a class="link" href="../">All guides</a>
+        <a class="link" href="mailto:shouldichargemycar@duck.com?subject=Should%20I%20Charge&amp;body=Please%20leave%20out%20anything%20personal.%20I%20do%20not%20need%20your%20location%20or%20your%20account.">Contact me</a>
+        <a class="app__foot-gh" href="https://github.com/iCloud17/should-I-charge-my-car" target="_blank" rel="noopener" aria-label="View source code on GitHub" title="View source on GitHub">
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+        </a>
+      </div>
+    </footer>
+  </main>
+
+  <script data-goatcounter="https://icloud17.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

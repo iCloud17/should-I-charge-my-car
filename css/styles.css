@@ -1164,6 +1164,22 @@ output { font-weight: 800; color: var(--text); }
 }
 .faq__steps li + li { margin-top: 6px; }
 
+/* --- Guides --- */
+.guides__list { margin: 0; padding: 0; list-style: none; }
+.guides__list li + li { border-top: 1px solid var(--line); }
+.guides__list a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 0;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.guides__list a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.guides__list a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+
 /* --- Footer --- */
 .app__foot {
   display: flex;

@@ -57,17 +57,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Only the calculator's own address may fall back to the cached app. The
+// guides and the 404 page are other documents: index.html served under
+// /guides/x/ renders the calculator with every relative asset path broken.
+function isAppShell(request) {
+  if (request.mode !== "navigate") return false;
+  const url = new URL(request.url);
+  const scope = new URL(self.registration.scope);
+  return url.origin === scope.origin &&
+    (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html");
+}
+
 // Network-first with an offline/slow fallback to cache. Guarantees the latest
 // deploy whenever the network answers in time, while staying instant + usable
 // on weak charger signal or offline. A slow-but-eventually-successful fetch
-// still refreshes the cache for the next load.
+// still refreshes the cache for the next load. The timeout only ever swaps in
+// a cached copy: with nothing cached, waiting for the network beats an error.
+// A page's query string (a shared link's ?utm_source=...) never changes what
+// these static pages show, so a page is found in the cache without it.
 function networkFirst(request) {
   return new Promise((resolve) => {
-    const serveCache = () =>
-      caches.match(request).then((cached) =>
-        resolve(cached || (request.mode === "navigate" ? caches.match("./index.html") : Response.error()))
-      );
-    const timer = setTimeout(serveCache, NET_TIMEOUT_MS);
+    const fromCache = () =>
+      caches.match(request, { ignoreSearch: request.mode === "navigate" })
+        .then((cached) => cached || (isAppShell(request) ? caches.match("./index.html") : undefined));
+    const timer = setTimeout(() => fromCache().then((cached) => { if (cached) resolve(cached); }), NET_TIMEOUT_MS);
     fetch(request)
       .then((res) => {
         clearTimeout(timer);
@@ -77,7 +90,7 @@ function networkFirst(request) {
         }
         resolve(res);
       })
-      .catch(() => { clearTimeout(timer); serveCache(); });
+      .catch(() => { clearTimeout(timer); fromCache().then((cached) => resolve(cached || Response.error())); });
   });
 }
 

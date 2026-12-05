@@ -38,7 +38,7 @@
     "browserRequirements": "Requires JavaScript",
     "inLanguage": "en",
     "isAccessibleForFree": true,
-    "dateModified": "2026-10-09",
+    "dateModified": "2026-12-04",
     "sameAs": "https://github.com/iCloud17/should-I-charge-my-car",
     "publisher": {
       "@type": "Organization",
@@ -58,6 +58,16 @@
       "Works offline, installable PWA, no login"
     ],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <!-- Tells Google the site's name for the line above the result title. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "Should I Charge My Car?",
+    "alternateName": "shouldichargemycar.com",
+    "url": "https://shouldichargemycar.com/"
   }
   </script>
 
@@ -403,7 +413,7 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">What is a break-even charging price?</h2></summary>
-          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price.</p>
+          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price. See the <a href="guides/phev-charge-or-gas/">break-even prices for common plug-in hybrids</a>.</p>
         </details>
 
         <details class="faq__item">
@@ -413,13 +423,28 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">Why can public charging cost more than gas?</h2></summary>
-          <p class="faq__a">The per-kWh price is often only part of the bill. Stations add session fees, hourly fees while you are plugged in, and tax. Plug-in hybrids charge slowly (over half the cars listed here take 3.6 kW at most), so hourly fees hit hard. A $2/hour fee on a 3.6 kW car adds about 56 cents per kWh by itself.</p>
+          <p class="faq__a">The per-kWh price is often only part of the bill. Stations add session fees, hourly fees while you are plugged in, and tax. Plug-in hybrids charge slowly (over half the cars listed here take 3.6 kW at most), so hourly fees hit hard. A $2/hour fee on a 3.6 kW car adds about 56 cents per kWh by itself. More in <a href="guides/public-charging-fees/">public charging fees, explained</a>.</p>
         </details>
 
         <details class="faq__item">
           <summary><h2 class="faq__q">My car isn&rsquo;t listed.</h2></summary>
           <p class="faq__a">Choose &ldquo;My own car&rdquo; and enter your MPG, miles per kWh, and battery size. The list only covers 176 US plug-in hybrid models from 2012 to 2026, so any other car is missing, including ones sold only in the UK or Europe. Leave MPG empty and you still get the cost of each charge and what you really pay per kWh.</p>
         </details>
+      </div>
+    </details>
+
+    <!-- The long-form answers behind the FAQ, linked from here because this
+         is the page search engines weigh most. -->
+    <details class="card disclosure" id="guides">
+      <summary>Guides</summary>
+      <div class="disclosure__body">
+        <ul class="guides__list">
+          <li><a href="guides/phev-charging-cost/">How much does it cost to charge a plug-in hybrid?</a></li>
+          <li><a href="guides/phev-charge-or-gas/">Is it cheaper to charge a plug-in hybrid or use gas?</a></li>
+          <li><a href="guides/ev-vs-gas-cost-per-mile/">EV charging cost vs gas: what a mile really costs</a></li>
+          <li><a href="guides/public-charging-fees/">Public charging fees explained</a></li>
+          <li><a href="guides/">All guides</a></li>
+        </ul>
       </div>
     </details>
 
