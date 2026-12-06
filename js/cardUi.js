@@ -390,8 +390,10 @@ export function advancedFor(model) {
 
   return {
     // Without a mi/kWh figure the row can only show energy, so it is not
-    // called range. A dash names no unit, so the default heading stands.
-    rangeLabel: { hidden: false, text: hasKwh && !hasDistance(m.miPerKwh) ? "Energy added" : "Range added" },
+    // called range. That energy is what the charger delivers and bills, more
+    // than the usable size the Battery box shows, so it is named as the
+    // charger's. A dash names no unit, so the default heading stands.
+    rangeLabel: { hidden: false, text: hasKwh && !hasDistance(m.miPerKwh) ? "Energy from charger" : "Range added" },
     range: { hidden: false, text: range },
     timeLabel: {
       hidden: false,

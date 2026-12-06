@@ -894,11 +894,13 @@ test("a capped charge shows the range of all the energy the charger delivered", 
   assert.equal(view.range.text, "19 mi \u00b7 6.8 kWh", "2.78 mi/kWh x 6.8 kWh is 18.9 mi, and the kWh shown should be what the charger billed");
 });
 
-test("a known battery without miPerKwh calls the row energy, not range", () => {
-  // The row can only show kWh here, and "Range added" promised a distance.
+test("a known battery without miPerKwh calls the row the charger's energy, not range", () => {
+  // The row can only show kWh here, and "Range added" promised a distance. The
+  // kWh is what the charger bills, above the usable size the Battery box shows,
+  // so "Energy added" read as more than the battery holds.
   const view = advanced({ m: { miPerKwh: NaN } });
-  assert.equal(view.range.text, "10.0 kWh");
-  assert.deepEqual(view.rangeLabel, { hidden: false, text: "Energy added" });
+  assert.equal(view.range.text, "10.0 kWh", "the row stopped showing the energy");
+  assert.deepEqual(view.rangeLabel, { hidden: false, text: "Energy from charger" }, "the energy is not named as the charger's");
 });
 
 test("the row keeps the range heading when it shows a distance, or nothing", () => {
@@ -990,7 +992,7 @@ const ADVANCED_ARMS = {
   "nothing priced": [{ effective: NaN }, "total", null],
   "no battery size": [{ session: { kwhIntoBattery: 0, kwhFromCharger: 0, minutes: NaN, totalCost: 0 } }, "range", "-"],
   "power capped by the car": [{ m: { powerKw: 11 }, drawKw: 7.2 }, "timeLabel", "Time at 7.2 kW (est.)"],
-  "no mi/kWh, so Energy added": [{ m: { miPerKwh: NaN } }, "rangeLabel", "Energy added"],
+  "no mi/kWh, so Energy from charger": [{ m: { miPerKwh: NaN } }, "rangeLabel", "Energy from charger"],
 };
 
 test("the For this charge block reads the same whatever Flat's Energy rate holds", () => {
