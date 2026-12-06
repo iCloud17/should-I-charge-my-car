@@ -709,7 +709,11 @@ const shipsOpen = (startTag) => /\sopen(?=[\s>=/])/.test(startTag);
 function runPrepaint({ earlier, script }, stored) {
   // A dataset stores strings, as a DOMStringMap does.
   const tile = { open: true, dataset: new Proxy({}, { set: (t, k, v) => Reflect.set(t, k, String(v)) }) };
-  const context = vm.createContext({
+  // An ordinary global object, as a page has. A contextified sandbox object
+  // stops reporting a `var` and a `let` of one name across scripts as a clash
+  // on Node 26, which is the very thing the guard below is there to catch.
+  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
+  Object.assign(context, {
     document: { getElementById: (id) => (id === "carTile" ? tile : null), documentElement: { dataset: {} } },
     localStorage: {
       getItem(key) {
