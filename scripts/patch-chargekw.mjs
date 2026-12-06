@@ -19,7 +19,8 @@ import https from "node:https";
 // approximation of the nameplate peak, not a spec-sheet value. User-editable.
 
 const CSV_URL = "https://www.fueleconomy.gov/feg/epadata/vehicles.csv";
-const CSV_PATHS = ["vehicles.csv", "/tmp/vehicles.csv"];
+// seed.mjs's cached copy first, so the two read the same EPA file.
+const CSV_PATHS = ["scripts/.vehicles.cache.csv", "vehicles.csv", "/tmp/vehicles.csv"];
 const DATA = "data/phevs.json";
 
 function parseCsvLine(line) {
@@ -78,7 +79,9 @@ async function main() {
     set++;
   }
 
-  j._note = "PHEVs (atvType='Plug-in Hybrid'), every model year >= 2012. mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=energy from the wall for a full charge (EPA range x combE/100; EPA measures combE at the wall, so charging losses are included). chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated full charge), user-editable.";
+  // The oldest year in the file, not a fixed one: seed.mjs --year sets it.
+  const minYear = Math.min(...j.cars.map((c) => c.year));
+  j._note = "PHEVs (atvType='Plug-in Hybrid'), every model year >= " + minYear + ". mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=energy from the wall for a full charge (EPA range x combE/100; EPA measures combE at the wall, so charging losses are included). chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated full charge), user-editable.";
 
   fs.writeFileSync(DATA, JSON.stringify(j, null, 2) + "\n");
   console.log(`chargeKw set on ${set}/${j.cars.length} cars (${miss} without EPA charge240 match)`);

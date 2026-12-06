@@ -5,7 +5,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { carCeilingKw, chargeDrawKw, presetMatchesKw, MAX_OUTLET_KW, loadCars } from "../js/cars.js";
 
@@ -177,5 +180,37 @@ test("every model in the shipped list runs newest year first", async () => {
   for (let i = 1; i < list.length; i++) {
     if (key(list[i]) !== key(list[i - 1])) continue;
     assert.ok(list[i].year <= list[i - 1].year, `${list[i].make} ${list[i].model}: ${list[i].year} is listed after ${list[i - 1].year}`);
+  }
+});
+
+// A rebuild of the car list from the EPA file, run the documented way, keeps
+// every model year the app ships and gives each car the charge speed the app
+// caps with. Run on a two-car stand-in for the EPA file, in a scratch copy.
+test("rebuilding the car list keeps the oldest shipped year and every charge speed", () => {
+  const shipped = JSON.parse(readFileSync(new URL("../data/phevs.json", import.meta.url), "utf8"));
+  const oldest = Math.min(...shipped.cars.map((c) => c.year));
+  const dir = mkdtempSync(path.join(tmpdir(), "sicc-seed-"));
+  try {
+    mkdirSync(path.join(dir, "scripts"));
+    mkdirSync(path.join(dir, "data"));
+    for (const f of ["seed.mjs", "patch-chargekw.mjs"]) copyFileSync(new URL(`../scripts/${f}`, import.meta.url), path.join(dir, "scripts", f));
+    writeFileSync(path.join(dir, "scripts", ".vehicles.cache.csv"), [
+      "atvType,make,model,year,comb08,combE,rangeCityA,rangeHwyA,charge240",
+      `Plug-in Hybrid,Chevrolet,Volt,${oldest},37,36,38,35,4`,
+      "Plug-in Hybrid,Toyota,RAV4 Prime 4WD,2024,38,36,43,40,4.5",
+    ].join("\n"));
+    for (const script of ["scripts/seed.mjs", "scripts/patch-chargekw.mjs"]) {
+      execFileSync(process.execPath, [script], { cwd: dir, stdio: "pipe", timeout: 20000 });
+    }
+    const rebuilt = JSON.parse(readFileSync(path.join(dir, "data", "phevs.json"), "utf8"));
+    assert.deepEqual(
+      rebuilt.cars.map((c) => c.year).sort(),
+      [oldest, 2024],
+      `a rebuild with the default settings dropped the ${oldest} car the app ships today`,
+    );
+    assert.ok(rebuilt.cars.every((c) => c.chargeKw > 0), "a rebuilt car came out with no charge speed for the app to cap with");
+    assert.ok(rebuilt._note.includes(`every model year >= ${oldest}.`), "the data's note names a different oldest year than the file holds");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

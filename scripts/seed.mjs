@@ -11,7 +11,12 @@
 //                are already in it, and the app adds none on top)
 //
 // Usage:  node scripts/seed.mjs            (downloads the CSV if not cached)
-//         node scripts/seed.mjs --year 2021 (min model year; default 2021)
+//         node scripts/seed.mjs --year 2015 (min model year; default 2012)
+//         node scripts/patch-chargekw.mjs  (ALWAYS next: adds each car's charge
+//                                           speed, which this file does not write)
+//
+// The default is the oldest year the app ships. A later one drops every older
+// car from the list.
 //
 // Every value is a pre-filled default the user can override in the app.
 
@@ -25,7 +30,7 @@ const CSV_URL = "https://www.fueleconomy.gov/feg/epadata/vehicles.csv";
 const CSV_CACHE = path.join(__dirname, ".vehicles.cache.csv");
 const OUT = path.join(ROOT, "data", "phevs.json");
 
-const MIN_YEAR = Number(argValue("--year") ?? 2021);
+const MIN_YEAR = Number(argValue("--year") ?? 2012);
 
 function argValue(flag) {
   const i = process.argv.indexOf(flag);
@@ -130,6 +135,7 @@ async function main() {
 
   fs.writeFileSync(OUT, JSON.stringify(output, null, 2) + "\n");
   console.log(`Wrote ${cars.length} PHEVs to ${path.relative(ROOT, OUT)}`);
+  console.log("Next: node scripts/patch-chargekw.mjs (adds chargeKw; the app caps charge speed with it)");
 }
 
 main().catch((e) => {
