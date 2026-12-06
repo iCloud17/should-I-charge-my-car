@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { carCeilingKw, chargeDrawKw, presetMatchesKw, MAX_OUTLET_KW } from "../js/cars.js";
+import { carCeilingKw, chargeDrawKw, presetMatchesKw, MAX_OUTLET_KW, loadCars } from "../js/cars.js";
 
 const SLOW = { id: "slow-phev", mpg: 25, miPerKwh: 2.4, batteryKwh: 12, chargeKw: 3.3 };
 const FAST = { id: "fast-phev", mpg: 38, miPerKwh: 2.6, batteryKwh: 18, chargeKw: 7.4 };
@@ -154,4 +154,28 @@ test("source guard: the preset click handler writes the preset's own kW, uncappe
     /chargeDrawKw|carCeilingKw|currentCar|Math\.min/,
     "a cap on this path reaches m.powerKw and then storage, outliving the car that caused it",
   );
+});
+
+// Serves the given dataset to loadCars as the page's fetch would, then puts fetch back.
+async function loadFrom(json) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => json });
+  try { return await loadCars(); } finally { globalThis.fetch = realFetch; }
+}
+
+// One model spelled two ways across years still lists its years newest first, not one spelling's years before the other's.
+test("the car list orders a model's years newest first whatever the case of its name", async () => {
+  const row = (year, model) => ({ id: `${year}-${model}`, make: "Ford", model, year });
+  const list = await loadFrom({ cars: [row(2013, "C-MAX Energi Plug-in Hybrid"), row(2017, "C-MAX Energi Plug-In Hybrid"), row(2016, "C-MAX Energi Plug-in Hybrid")] });
+  assert.deepEqual(list.map((c) => c.year), [2017, 2016, 2013], "the 2017 Plug-In row is out of year order with the Plug-in rows");
+});
+
+// The shipped list never shows an older year of a model above a newer one.
+test("every model in the shipped list runs newest year first", async () => {
+  const list = await loadFrom(JSON.parse(readFileSync(new URL("../data/phevs.json", import.meta.url), "utf8")));
+  const key = (c) => `${c.make}|${c.model}`.toLowerCase();
+  for (let i = 1; i < list.length; i++) {
+    if (key(list[i]) !== key(list[i - 1])) continue;
+    assert.ok(list[i].year <= list[i - 1].year, `${list[i].make} ${list[i].model}: ${list[i].year} is listed after ${list[i - 1].year}`);
+  }
 });
