@@ -2444,6 +2444,13 @@ function setupUpdateWatch() {
     // toast came straight back. Each file is fetched past that copy first,
     // which also refreshes it (and, through the service worker, the offline
     // one). Offline or slow, the reload still happens within a few seconds.
+    //
+    // The reload waits for each answer to START, not to finish. A reload that
+    // cuts a download short does not bring the old copy back: Chrome, Firefox
+    // and WebKit were each tested with a slow file, and each either finished
+    // it or dropped the old copy and fetched the file again. Waiting for the
+    // whole download bought nothing there and doubled the wait in WebKit,
+    // which fetched the file again on reload either way.
     refresh.addEventListener("click", () => {
       refresh.disabled = true;
       const refetched = UPDATE_FINGERPRINT_ASSETS.map((u) => fetch(u, { cache: "reload" }).catch(() => {}));
