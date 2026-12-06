@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseNum, money, nextOptionIndex, enterAction, describedByWith, committedNumText } from "../js/ui.js";
+import { parseNum, money, nextOptionIndex, enterAction, describedByWith, committedNumText, PRICE_DIGITS } from "../js/ui.js";
 
 test("parseNum reads a plain dot decimal", () => {
   assert.equal(parseNum("3.89"), 3.89);
@@ -136,16 +136,21 @@ test("describedByWith puts the note after the ids already there, as its own id",
 });
 
 // A typed price keeps the decimals that make it the price on the pump or the charger.
-test("a committed price keeps up to 6 decimals instead of rounding to cents", () => {
-  assert.equal(committedNumText("3.899", 6), "3.899", "a $3.899 gas price was rounded on commit");
-  assert.equal(committedNumText("0.257", 6), "0.257", "a 0.257/kWh rate was rounded on commit");
-  assert.equal(committedNumText("8.875", 6), "8.875", "8.875% tax was rounded on commit");
-  assert.equal(committedNumText("0.12345678", 6), "0.123457", "a price past 6 decimals was not trimmed to 6");
+test("a committed price keeps up to 3 decimals instead of rounding to cents", () => {
+  assert.equal(committedNumText("3.899", PRICE_DIGITS), "3.899", "a $3.899 gas price was rounded on commit");
+  assert.equal(committedNumText("0.257", PRICE_DIGITS), "0.257", "a 0.257/kWh rate was rounded on commit");
+  assert.equal(committedNumText("8.875", PRICE_DIGITS), "8.875", "8.875% tax was rounded on commit");
+});
+
+// No box keeps more than 3 decimals: a 4th moves a price by under a twentieth of a cent.
+test("a committed price past 3 decimals rounds to 3", () => {
+  assert.equal(committedNumText("0.2486", PRICE_DIGITS), "0.249", "a 4-decimal rate kept its 4th decimal");
+  assert.equal(committedNumText("0.12345678", PRICE_DIGITS), "0.123", "a long price was not cut to 3 decimals");
 });
 
 // The decimal comma a comma-locale keypad types reads back as the same number with a dot.
 test("a committed number turns a decimal comma into a dot", () => {
-  assert.equal(committedNumText("3,899", 6), "3.899", "the decimal comma was not normalized");
+  assert.equal(committedNumText("3,899", PRICE_DIGITS), "3.899", "the decimal comma was not normalized");
   assert.equal(committedNumText("42,346", 2), "42.35", "the decimal comma was not normalized at 2 decimals");
 });
 
@@ -157,6 +162,6 @@ test("a committed non-price number rounds to 2 decimals and drops trailing zeros
 
 // Anything that is not a number leaves the field empty rather than kept as junk.
 test("a committed field with no number in it is emptied", () => {
-  assert.equal(committedNumText("abc", 6), "", "junk stayed in a price field");
+  assert.equal(committedNumText("abc", PRICE_DIGITS), "", "junk stayed in a price field");
   assert.equal(committedNumText("12x3", 2), "", "junk stayed in a number field");
 });

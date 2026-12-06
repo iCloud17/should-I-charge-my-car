@@ -81,8 +81,9 @@ const batteryToCanonical = (v) => (batteryLive ? BATTERY.batteryToCanonical(v) :
 // the whole car form on an edit, as before; the next load has every file.
 const bestValueTip = Card.bestValueTip || (() => null);
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
+const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
 const committedFieldText = UI.committedNumText
-  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? 6 : 2)
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2)
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
@@ -1271,10 +1272,12 @@ function applyUnitLabels() {
 
 function writeDisplayValues() {
   const s = prefs.units;
-  // Prices show at up to 6 decimals (trailing zeros trimmed) so switching
-  // currency/units or picking a car never rounds away what the user typed
-  // (e.g. 3.899, 0.257). Results are still rounded to 2 dp by money().
-  paint("gasPrice", U.gasPriceForDisplay(prefs.gasPrice, s), 6, prefs.gasPrice);
+  // Prices show at up to PRICE_DIGITS (3) decimals, trailing zeros trimmed, so
+  // switching currency/units or picking a car never rounds away what the user
+  // typed (e.g. 3.899, 0.257). Results are still rounded to 2 dp by money().
+  // Car figures stay at 2: a third decimal there is only conversion noise
+  // (a 2.99 kWh battery box would read 2.992).
+  paint("gasPrice", U.gasPriceForDisplay(prefs.gasPrice, s), PRICE_DIGITS, prefs.gasPrice);
   paint("mpg", U.economyForDisplay(prefs.mpg, s), 2, prefs.mpg);
   paint("miPerKwh", U.efficiencyForDisplay(prefs.miPerKwh, s), 2, prefs.miPerKwh);
   paint("batteryKwh", batteryForDisplay(prefs.batteryKwh), 2, prefs.batteryKwh);
@@ -1297,8 +1300,8 @@ function writeDisplayValues() {
 // paints them along with everything else; New charger and its undo paint these
 // and nothing else.
 function paintChargerFields() {
-  paint("yourRate", prefs.yourRate, 6);
-  paint("sessionFee", prefs.sessionFee, 6);
+  paint("yourRate", prefs.yourRate, PRICE_DIGITS);
+  paint("sessionFee", prefs.sessionFee, PRICE_DIGITS);
   paint("powerKw", prefs.powerKw, 2);
   // Dynamic pricing rows bake the symbol in at creation; refresh them too on a currency change.
   for (const el of document.querySelectorAll("#touRows .input-money__sym, #durRows .input-money__sym, #timeFeeRows .input-money__sym")) {
@@ -1806,7 +1809,7 @@ function attachEvents() {
   });
 
   // On commit (blur/Enter) a number field shows its canonical text: a decimal
-  // comma becomes a dot, prices keep up to 6 decimals and everything else 2, and
+  // comma becomes a dot, prices keep up to 3 decimals and everything else 2, and
   // junk (e.g. "abc" pasted on desktop) is cleared. See committedNumText.
   document.addEventListener("change", (e) => {
     const el = e.target;
