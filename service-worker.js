@@ -75,6 +75,9 @@ function isAppShell(request) {
 // a cached copy: with nothing cached, waiting for the network beats an error.
 // A page's query string (a shared link's ?utm_source=...) never changes what
 // these static pages show, so a page is found in the cache without it.
+// A server error (5xx) is the host failing, not an answer about the file, so
+// it is treated like no network: the cached copy if there is one. A 404 is an
+// answer (a guide that was taken down) and stands.
 function networkFirst(request) {
   return new Promise((resolve) => {
     const fromCache = () =>
@@ -88,7 +91,8 @@ function networkFirst(request) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(request, copy));
         }
-        resolve(res);
+        if (res && res.status >= 500) fromCache().then((cached) => resolve(cached || res));
+        else resolve(res);
       })
       .catch(() => { clearTimeout(timer); fromCache().then((cached) => resolve(cached || Response.error())); });
   });
