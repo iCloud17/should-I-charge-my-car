@@ -412,6 +412,14 @@ function selectMyCar(carId) {
   return { saved: activeMyCar(myCars), wrote };
 }
 
+// A custom car's numbers as the form shows them, canonical, blanks left out.
+// Nothing for a car from the list: its unedited numbers follow the dataset.
+function customNumbersOnScreen() {
+  if (prefs.carId !== CUSTOM_CAR_ID) return {};
+  const m = readInputs();
+  return Object.fromEntries(CAR_EDIT_FIELDS.filter((k) => m[k] > 0).map((k) => [k, m[k]]));
+}
+
 // Put the car on screen into the list, and say what happened either way. THE
 // ONLY CALLER OF addMyCar in the app: picking shows a car and this saves one,
 // and keeping those two apart is the whole of the redesign.
@@ -460,7 +468,14 @@ function addCurrentCar() {
   // unambiguous by construction: a saved car is always switched to rather than
   // shown unsaved, so an unsaved car on screen is the only car of its model
   // this user has.
-  const seed = saved ? savedCarDraft(saved) : prefs.carOverrides?.[prefs.carId];
+  //
+  // A custom car has no row to inherit from, so its numbers are the ones on
+  // screen, typed or kept from the car shown before. Seeded from the override
+  // alone, an unedited one was saved with none, and switching back to it later
+  // showed whatever car had been on screen in between. The same holds for the
+  // numbers a saved custom car has not been given yet: the record wins where it
+  // has a number, and the screen fills the rest.
+  const seed = saved ? { ...customNumbersOnScreen(), ...savedCarDraft(saved) } : { ...prefs.carOverrides?.[prefs.carId], ...customNumbersOnScreen() };
   const res = addMyCar(myCars, { ...seed, ...draft, carId: prefs.carId }, getCar);
   if (!res.ok) {
     sayMyCarsNote(addRefusalMessage(res.reason, MAX_MY_CARS));
@@ -824,7 +839,11 @@ function switchToMyCar(id) {
     if (prefs.carId === CUSTOM_CAR_ID) prefs.customName = saved.name || "";
     $("carSearch").value = saved.carId === CUSTOM_CAR_ID ? "My own car" : (saved.label || "");
   }
-  prefs = { ...prefs, ...savedCarNumbers(saved, getCar) };
+  // Every number comes from this car. One the record does not hold and no
+  // dataset row fills (a custom car saved with a field blank) shows blank, not
+  // the figure the previous car left in the field.
+  const blank = Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN]));
+  prefs = { ...prefs, ...blank, ...savedCarNumbers(saved, getCar) };
   savePrefs(prefs);
 
   $("carName").textContent = carSummaryText(saved, car);
