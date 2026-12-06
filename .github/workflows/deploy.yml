@@ -1,7 +1,7 @@
-# Deploys the app to GitHub Pages and stamps version.json with the commit SHA
-# on every push to main. The running app polls version.json to notice a new
-# deploy and offer a dismissable "refresh" toast (see setupUpdateWatch in
-# js/main.js). No manual version bumps required.
+# Deploys the app to GitHub Pages and stamps version.json and js/main.js with
+# the commit SHA on every push to main. The running app polls version.json and
+# offers a dismissable "refresh" toast when it names a commit other than its
+# own (see setupUpdateWatch in js/main.js). No manual version bumps required.
 #
 # One-time setup: in the repo, go to Settings > Pages > Build and deployment >
 # Source, and choose "GitHub Actions". (This replaces deploy-from-a-branch.)
@@ -58,6 +58,13 @@ jobs:
         run: |
           printf '{ "commit": "%s", "built": "%s" }\n' \
             "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
+
+      # The running app compares version.json with the build it is running, so
+      # main.js carries the same SHA. Fails the deploy if the line has moved.
+      - name: Stamp js/main.js with the commit SHA
+        run: |
+          sed -i "s/^const BUILD_COMMIT = \"dev\";\$/const BUILD_COMMIT = \"$GITHUB_SHA\";/" js/main.js
+          grep -q "^const BUILD_COMMIT = \"$GITHUB_SHA\";\$" js/main.js
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

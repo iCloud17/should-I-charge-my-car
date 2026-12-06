@@ -2295,6 +2295,14 @@ function boot() {
 //
 // Every request appends ?__vcheck=1 so the service worker passes it straight to
 // the network (see service-worker.js) - never cached, never stale.
+//
+// What a new commit is compared with is the build this tab is RUNNING, which
+// the deploy workflow stamps into BUILD_COMMIT below. It used to be the first
+// version.json this tab read, which is the build on the SERVER: a tab started
+// from the offline cache, or on an old main.js still in the browser's cache,
+// took the newer commit as its own and never offered it. "dev" (no stamp, as
+// in a local run) keeps that first-read baseline.
+const BUILD_COMMIT = "dev";
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000; // re-check every 15 min while open
 // EVERY module main.js reaches belongs here, or a release that only touched the
 // missing one raises no toast. test/assets.test.mjs pins this list.
@@ -2345,7 +2353,8 @@ async function fetchVersionSignature() {
 }
 
 function setupUpdateWatch() {
-  let baseline = null;      // signature of the build this tab is running
+  const running = BUILD_COMMIT !== "dev" ? `v:${BUILD_COMMIT}` : null;
+  let baseline = null;      // first signature read, for whatever `running` cannot answer
   let toastVisible = false; // a refresh toast is currently on screen
   let dismissed = false;    // user dismissed - stay quiet for the rest of the session
   let lastCheck = 0;
@@ -2367,7 +2376,17 @@ function setupUpdateWatch() {
     refresh.type = "button";
     refresh.className = "toast__action";
     refresh.textContent = "Refresh";
-    refresh.addEventListener("click", () => window.location.reload());
+    // GitHub Pages lets the browser keep every file for 10 minutes, so a plain
+    // reload soon after a deploy rebuilt the old app from that copy and the
+    // toast came straight back. Each file is fetched past that copy first,
+    // which also refreshes it (and, through the service worker, the offline
+    // one). Offline or slow, the reload still happens within a few seconds.
+    refresh.addEventListener("click", () => {
+      refresh.disabled = true;
+      const refetched = UPDATE_FINGERPRINT_ASSETS.map((u) => fetch(u, { cache: "reload" }).catch(() => {}));
+      const giveUp = new Promise((done) => setTimeout(done, 4000));
+      Promise.race([Promise.all(refetched), giveUp]).then(() => window.location.reload());
+    });
 
     const close = document.createElement("button");
     close.type = "button";
@@ -2396,7 +2415,10 @@ function setupUpdateWatch() {
 
     const sig = await fetchVersionSignature();
     if (!sig) return; // no reliable answer (e.g. dropped offline mid-check) - skip, keep baseline
-    if (baseline === null) { baseline = sig; return; } // first read = the build we booted with
+    // A commit is compared with the commit this tab runs. An asset hash (no
+    // version.json this time) cannot be, so it falls back to the first read.
+    if (running && sig.startsWith("v:")) { if (sig !== running) showUpdateToast(); return; }
+    if (baseline === null) { baseline = sig; return; }
     if (sig !== baseline) showUpdateToast();           // anything newer -> offer refresh
   }
 

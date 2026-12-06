@@ -6,7 +6,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { CHARGER_KEYS, defaultPrefs, hasChargerInput } from "../js/storage.js";
 import { effectivePerKwh, speedSummary } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed } from "../js/calc.js";
@@ -337,6 +340,121 @@ test("the two lists agree with each other about everything but the shell", () =>
     [...fingerprint].sort(),
     "an asset is cached offline but never fingerprinted, or fingerprinted but not cached",
   );
+});
+
+// setupUpdateWatch run against a stand-in page. `answers` is what version.json
+// says on each check; a minute passes between checks so none is debounced.
+function updateWatchOn(src, built, answers) {
+  const toasts = [];
+  const fetched = [];
+  const page = { reloads: 0, resume: null };
+  let clock = Date.parse("2026-12-03T12:00:00Z");
+  let asked = 0;
+  const node = () => ({
+    children: [], disabled: false, on: {},
+    setAttribute() {}, append(...c) { this.children.push(...c); }, remove() {},
+    addEventListener(type, fn) { this.on[type] = fn; },
+  });
+  const lift = new Function(
+    "BUILD_COMMIT", "fetchVersionSignature", "UPDATE_FINGERPRINT_ASSETS", "UPDATE_CHECK_INTERVAL_MS",
+    "document", "navigator", "window", "setInterval", "setTimeout", "fetch", "Date",
+    `${bodyOf(src, "setupUpdateWatch")}\n}\nreturn setupUpdateWatch;`,
+  );
+  lift(
+    built,
+    async () => answers[Math.min(asked++, answers.length - 1)],
+    ["./index.html", "./js/main.js"],
+    60 * 60 * 1000,
+    {
+      visibilityState: "visible",
+      createElement: node,
+      body: { appendChild: (el) => toasts.push(el) },
+      addEventListener: (type, fn) => { if (type === "visibilitychange") page.resume = fn; },
+    },
+    { onLine: true },
+    { location: { reload: () => { page.reloads += 1; } } },
+    () => {},
+    () => {},
+    (url, opts) => { fetched.push({ url, cache: opts?.cache }); return Promise.resolve({ ok: true }); },
+    { now: () => clock },
+  )();
+  const settle = () => new Promise((r) => setImmediate(r));
+  return {
+    toasts, fetched, page, settle,
+    async checkAgain() { clock += 61 * 1000; page.resume(); await settle(); },
+    refreshButton: () => toasts[0]?.children.find((c) => c.className === "toast__action"),
+  };
+}
+
+// A tab started from a cached copy of the last release is offered the new one
+// on its very first check, not taught that the new one is what it runs.
+test("a tab running an older release is offered the live one straight away", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  await tab.settle();
+  assert.equal(tab.toasts.length, 1, "a tab running aaa111 while bbb222 is live raised no refresh toast");
+});
+
+// The release the tab runs is not news, and the next one still is.
+test("a tab running the live release stays quiet until the next one ships", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:aaa111", "v:bbb222"]);
+  await tab.settle();
+  assert.equal(tab.toasts.length, 0, "a tab offered the very release it is running");
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 1, "a release shipped while the tab was open raised no refresh toast");
+});
+
+// An unstamped build (a local run) cannot know its commit, so the first answer
+// still stands in for it.
+test("an unstamped build takes its first answer as the release it runs", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "dev", ["v:bbb222", "v:bbb222", "v:ccc333"]);
+  await tab.settle();
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 0, "an unstamped build offered the release it first read");
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 1, "an unstamped build missed a release that shipped after it started");
+});
+
+// Refresh has to get past the browser's 10-minute copy of each file, or the
+// reload rebuilds the old release and the toast comes straight back.
+test("Refresh fetches every app file fresh before it reloads", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  await tab.settle();
+  tab.refreshButton().on.click();
+  assert.deepEqual(
+    tab.fetched,
+    [{ url: "./index.html", cache: "reload" }, { url: "./js/main.js", cache: "reload" }],
+    "Refresh reloaded without fetching each app file past the browser's cached copy",
+  );
+  await tab.settle();
+  assert.equal(tab.page.reloads, 1, "Refresh fetched the files but never reloaded the page");
+});
+
+// The deploy writes the commit into main.js with sed. A line that no longer
+// matches would ship every release as "dev" and quietly bring the bug back.
+test("the deploy stamps main.js with the commit it ships", { skip: process.platform === "win32" }, () => {
+  const workflow = read("../.github/workflows/deploy.yml").split("\n");
+  const at = workflow.findIndex((l) => l.includes("name: Stamp js/main.js with the commit SHA"));
+  assert.notEqual(at, -1, "deploy.yml no longer has a step that stamps main.js");
+  const runAt = workflow.findIndex((l, i) => i > at && l.trim() === "run: |");
+  const indent = workflow[runAt + 1].match(/^ */)[0];
+  const script = [];
+  for (let i = runAt + 1; i < workflow.length && workflow[i].startsWith(indent); i++) script.push(workflow[i].slice(indent.length));
+  const dir = mkdtempSync(path.join(tmpdir(), "sicc-stamp-"));
+  try {
+    mkdirSync(path.join(dir, "js"));
+    const main = read("../js/main.js");
+    writeFileSync(path.join(dir, "js", "main.js"), main);
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    execFileSync("bash", ["-e", "-c", script.join("\n")], { cwd: dir, env: { ...process.env, GITHUB_SHA: sha }, stdio: "pipe" });
+    const stamped = readFileSync(path.join(dir, "js", "main.js"), "utf8");
+    assert.equal(
+      stamped,
+      main.replace('const BUILD_COMMIT = "dev";', `const BUILD_COMMIT = "${sha}";`),
+      "the deploy step left main.js unstamped or changed more than its BUILD_COMMIT line",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // The 1 to 2 transition, not the "has two cars" state. A range re-fires on
