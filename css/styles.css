@@ -313,8 +313,11 @@ body {
    note that grows the page height would shift the column up, slide the (i) out
    from under the cursor, hide the note, and flicker forever. Positioning it
    absolutely (anchored to the label row so it sits right under the title/(i))
-   keeps page height constant, so the trigger never moves. */
-.field-label-row:has(> .info-note) { position: relative; }
+   keeps page height constant, so the trigger never moves. Every label row is
+   the anchor, not only those that hold a note: picking them out with :has()
+   left browsers without it (Safari before 15.4, Firefox before 121) opening
+   each note against the page, hundreds of pixels from its (i). */
+.field-label-row { position: relative; }
 /* Keep width and position here, never per instance: `left: 0; right: 0` anchors
    the note to whichever .field-label-row holds it, so it stays right when a
    field moves between layouts. The deleted #powerInfoNote override was correct

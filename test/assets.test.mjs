@@ -6,12 +6,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { CHARGER_KEYS, defaultPrefs, hasChargerInput } from "../js/storage.js";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { CHARGER_KEYS, applyCarSelection, defaultPrefs, hasChargerInput } from "../js/storage.js";
 import { effectivePerKwh, speedSummary } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed } from "../js/calc.js";
 import { parseNum } from "../js/ui.js";
-import { CUSTOM_CAR_ID } from "../js/myCars.js";
+import { CUSTOM_CAR_ID, activeMyCar, savedCarNumbers } from "../js/myCars.js";
+import * as Units from "../js/units.js";
 
 const REPO = new URL("../", import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -339,6 +343,241 @@ test("the two lists agree with each other about everything but the shell", () =>
   );
 });
 
+// setupUpdateWatch run against a stand-in page. `answers` is what version.json
+// says on each check; a minute passes between checks so none is debounced.
+function updateWatchOn(src, built, answers) {
+  const toasts = [];
+  const fetched = [];
+  const page = { reloads: 0, resume: null };
+  let clock = Date.parse("2026-12-03T12:00:00Z");
+  let asked = 0;
+  const node = () => ({
+    children: [], disabled: false, on: {},
+    setAttribute() {}, append(...c) { this.children.push(...c); }, remove() {},
+    addEventListener(type, fn) { this.on[type] = fn; },
+  });
+  const lift = new Function(
+    "BUILD_COMMIT", "fetchVersionSignature", "UPDATE_FINGERPRINT_ASSETS", "UPDATE_CHECK_INTERVAL_MS",
+    "document", "navigator", "window", "setInterval", "setTimeout", "fetch", "Date",
+    `${bodyOf(src, "setupUpdateWatch")}\n}\nreturn setupUpdateWatch;`,
+  );
+  lift(
+    built,
+    async () => answers[Math.min(asked++, answers.length - 1)],
+    ["./index.html", "./js/main.js"],
+    60 * 60 * 1000,
+    {
+      visibilityState: "visible",
+      createElement: node,
+      body: { appendChild: (el) => toasts.push(el) },
+      addEventListener: (type, fn) => { if (type === "visibilitychange") page.resume = fn; },
+    },
+    { onLine: true },
+    { location: { reload: () => { page.reloads += 1; } } },
+    () => {},
+    () => {},
+    (url, opts) => { fetched.push({ url, cache: opts?.cache }); return Promise.resolve({ ok: true }); },
+    { now: () => clock },
+  )();
+  const settle = () => new Promise((r) => setImmediate(r));
+  return {
+    toasts, fetched, page, settle,
+    async checkAgain() { clock += 61 * 1000; page.resume(); await settle(); },
+    refreshButton: () => toasts[0]?.children.find((c) => c.className === "toast__action"),
+  };
+}
+
+// A tab started from a cached copy of the last release is offered the new one
+// on its very first check, not taught that the new one is what it runs.
+test("a tab running an older release is offered the live one straight away", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  await tab.settle();
+  assert.equal(tab.toasts.length, 1, "a tab running aaa111 while bbb222 is live raised no refresh toast");
+});
+
+// The release the tab runs is not news, and the next one still is.
+test("a tab running the live release stays quiet until the next one ships", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:aaa111", "v:bbb222"]);
+  await tab.settle();
+  assert.equal(tab.toasts.length, 0, "a tab offered the very release it is running");
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 1, "a release shipped while the tab was open raised no refresh toast");
+});
+
+// An unstamped build (a local run) cannot know its commit, so the first answer
+// still stands in for it.
+test("an unstamped build takes its first answer as the release it runs", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "dev", ["v:bbb222", "v:bbb222", "v:ccc333"]);
+  await tab.settle();
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 0, "an unstamped build offered the release it first read");
+  await tab.checkAgain();
+  assert.equal(tab.toasts.length, 1, "an unstamped build missed a release that shipped after it started");
+});
+
+// Refresh has to get past the browser's 10-minute copy of each file, or the
+// reload rebuilds the old release and the toast comes straight back.
+test("Refresh fetches every app file fresh before it reloads", async () => {
+  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  await tab.settle();
+  tab.refreshButton().on.click();
+  assert.deepEqual(
+    tab.fetched,
+    [{ url: "./index.html", cache: "reload" }, { url: "./js/main.js", cache: "reload" }],
+    "Refresh reloaded without fetching each app file past the browser's cached copy",
+  );
+  await tab.settle();
+  assert.equal(tab.page.reloads, 1, "Refresh fetched the files but never reloaded the page");
+});
+
+// The deploy writes the commit into main.js with sed. A line that no longer
+// matches would ship every release as "dev" and quietly bring the bug back.
+test("the deploy stamps main.js with the commit it ships", { skip: process.platform === "win32" }, () => {
+  const workflow = read("../.github/workflows/deploy.yml").split("\n");
+  const at = workflow.findIndex((l) => l.includes("name: Stamp js/main.js with the commit SHA"));
+  assert.notEqual(at, -1, "deploy.yml no longer has a step that stamps main.js");
+  const runAt = workflow.findIndex((l, i) => i > at && l.trim() === "run: |");
+  const indent = workflow[runAt + 1].match(/^ */)[0];
+  const script = [];
+  for (let i = runAt + 1; i < workflow.length && workflow[i].startsWith(indent); i++) script.push(workflow[i].slice(indent.length));
+  const dir = mkdtempSync(path.join(tmpdir(), "sicc-stamp-"));
+  try {
+    mkdirSync(path.join(dir, "js"));
+    const main = read("../js/main.js");
+    writeFileSync(path.join(dir, "js", "main.js"), main);
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    execFileSync("bash", ["-e", "-c", script.join("\n")], { cwd: dir, env: { ...process.env, GITHUB_SHA: sha }, stdio: "pipe" });
+    const stamped = readFileSync(path.join(dir, "js", "main.js"), "utf8");
+    assert.equal(
+      stamped,
+      main.replace('const BUILD_COMMIT = "dev";', `const BUILD_COMMIT = "${sha}";`),
+      "the deploy step left main.js unstamped or changed more than its BUILD_COMMIT line",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// main.js's battery set-up run on stand-in page loads that share one device's
+// storage. Each load starts from what the last one saved, as the page does,
+// and `carsLoaded: false` is a load whose car list failed to download.
+function batteryDevice(saved) {
+  const src = read("../js/main.js");
+  const store = new Map(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]));
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+  };
+  const top = (name) => {
+    const found = stripComments(src).match(new RegExp(`^(?:const|let) ${name}\\b.*$`, "m"));
+    assert.ok(found, `${name} moved or was renamed`);
+    return found[0];
+  };
+  const lift = new Function("BATTERY", "localStorage", "getCar", "carsLoaded", [
+    `let prefs = JSON.parse(localStorage.getItem("prefs"));`,
+    `let myCars = carsLoaded ? JSON.parse(localStorage.getItem("cars")) : { v: 1, activeId: null, cars: [] };`,
+    `let myCarsLive = carsLoaded;`,
+    `const loadMyCars = () => JSON.parse(localStorage.getItem("cars"));`,
+    `const saveMyCars = (s) => { localStorage.setItem("cars", JSON.stringify(s)); return { ok: true }; };`,
+    `const savePrefs = (p) => localStorage.setItem("prefs", JSON.stringify(p));`,
+    ...["BATTERY_FIX_KEY", "batteryLive", "batteryForDisplay", "batteryToCanonical"].map(top),
+    ...["noteBatteriesOnArrival", "fixTypedBatteries", "batteryNoteTaken", "setUpBatteryBox"].map((n) => `${bodyOf(src, n)}\n}`),
+    `setUpBatteryBox();`,
+    `return {`,
+    `  box: () => Math.round(batteryForDisplay(prefs.batteryKwh) * 100) / 100,`,
+    `  billed: () => prefs.batteryKwh,`,
+    `  type(v) { prefs = { ...prefs, batteryKwh: batteryToCanonical(v) }; savePrefs(prefs); },`,
+    `};`,
+  ].join("\n"));
+  return { load: ({ carsLoaded }) => lift(Units, localStorage, () => null, carsLoaded) };
+}
+
+// Someone who typed 10 kWh for their own car before the box started converting.
+const typedBeforeUpdate = () => ({
+  prefs: { carId: CUSTOM_CAR_ID, batteryKwh: 10, carOverrides: {} },
+  cars: { v: 1, activeId: null, cars: [] },
+});
+
+// A first load after the update that cannot fetch the car list still shows the battery size as it was typed.
+test("a typed battery size shows as typed when the car list fails to load", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  assert.equal(device.load({ carsLoaded: false }).box(), 10, "the box should not shrink the 10 its owner typed on a load without the car list");
+  assert.equal(device.load({ carsLoaded: true }).box(), 10, "the next load with the car list should still show 10");
+});
+
+// A size typed on that load is kept, not mistaken for the old number and converted again.
+test("a battery size typed while the car list is missing survives the next load", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  device.load({ carsLoaded: false }).type(8.8);
+  const next = device.load({ carsLoaded: true });
+  assert.equal(next.box(), 8.8, "the 8.8 typed on the load without the car list should still be in the box");
+  assert.ok(Math.abs(next.billed() - 10) < 1e-9, "and 8.8 kWh of battery should be billed as the 10 kWh a charger delivers for it");
+});
+
+// Once the fix has run, a load without the car list converts like any other, so nothing typed there is fixed twice.
+test("after the fix, a load without the car list still converts the battery size", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  device.load({ carsLoaded: true });
+  const offline = device.load({ carsLoaded: false });
+  assert.equal(offline.box(), 10, "the fixed number should still show as the 10 that was typed");
+  offline.type(12);
+  assert.equal(device.load({ carsLoaded: true }).box(), 12, "a 12 typed after the fix should come back as 12, not with the loss added again");
+});
+
+// An earlier build could note the saved numbers on a load without the car list; a size typed after that note must still be billed in full.
+test("a battery size typed after an earlier build's note keeps its charging loss", () => {
+  const device = batteryDevice({ ...typedBeforeUpdate(), "sicc.batteryfix.v1": { arrived: [[CUSTOM_CAR_ID, 10]] } });
+  device.load({ carsLoaded: false }).type(9);
+  const next = device.load({ carsLoaded: true });
+  assert.equal(next.box(), 9, "the 9 typed after the note should still show as 9");
+  assert.ok(Math.abs(next.billed() - 9 / 0.88) < 1e-9, "and 9 kWh of battery should be billed with the charging loss added, not as 9");
+});
+
+// main.js's put-back for an emptied battery box, lifted with the real store
+// helpers, on a device holding `prefs` and `cars`. The list has one car, "prius".
+function emptiedBatteryBox({ prefs, cars = { v: 1, activeId: null, cars: [] } }) {
+  const src = read("../js/main.js");
+  const row = { id: "prius", mpg: 52, miPerKwh: 3.1, batteryKwh: 10.21 };
+  const lift = new Function("getCar", "CUSTOM_CAR_ID", "applyCarSelection", "savedCarNumbers", "activeMyCar", "prefs", "myCars", [
+    `const batteryForDisplay = (v) => v;`,
+    `let box = "";`,
+    `const paint = (id, display) => { if (id === "batteryKwh") box = display; };`,
+    `const render = () => {};`,
+    ...["activeSavedCar", "carOwnBattery", "putBackCarBattery"].map((n) => `${bodyOf(src, n)}\n}`),
+    `putBackCarBattery();`,
+    `return { box, billed: prefs.batteryKwh };`,
+  ].join("\n"));
+  const getCar = (id) => (id === row.id ? row : null);
+  return lift(getCar, CUSTOM_CAR_ID, applyCarSelection, savedCarNumbers, activeMyCar, { carOverrides: {}, ...prefs, batteryKwh: NaN }, cars);
+}
+
+// A car from the list always has a battery size, so emptying its box brings the list's size back.
+test("an emptied battery box on a car from the list gets the car's size back", () => {
+  const after = emptiedBatteryBox({ prefs: { carId: "prius" } });
+  assert.equal(after.box, 10.21, "the box should show the Prius's 10.21 again, not stay empty");
+  assert.equal(after.billed, 10.21, "the charge should be sized with the Prius's 10.21, not with no kWh");
+});
+
+// A size the user gave the car earlier is the car's size to them, so that is what comes back.
+test("an emptied battery box brings back the user's own size for the car", () => {
+  const edited = emptiedBatteryBox({ prefs: { carId: "prius", carOverrides: { prius: { batteryKwh: 12 } } } });
+  assert.equal(edited.box, 12, "the 12 the user set for this car should come back, not the list's 10.21");
+  const saved = emptiedBatteryBox({
+    prefs: { carId: "prius" },
+    cars: { v: 1, activeId: "a", cars: [{ id: "a", carId: "prius", batteryKwh: 9 }] },
+  });
+  assert.equal(saved.box, 9, "the 9 saved with this car should come back, not the list's 10.21");
+});
+
+// My own car and a car the list no longer has have no size to fall back on, so their box stays empty.
+test("an emptied battery box stays empty when there is no list size to bring back", () => {
+  const own = emptiedBatteryBox({ prefs: { carId: CUSTOM_CAR_ID } });
+  assert.equal(own.box, "", "My own car has no list size, so nothing should be made up for it");
+  assert.ok(Number.isNaN(own.billed), "My own car's charge should stay unsized until a size is typed");
+  const gone = emptiedBatteryBox({ prefs: { carId: "dropped-from-list" } });
+  assert.equal(gone.box, "", "a car the list no longer has should not get another car's size");
+});
+
 // The 1 to 2 transition, not the "has two cars" state. A range re-fires on
 // every later add, so the count only ever rises and real adoption cannot be
 // told from accumulated state after the fact. One character is the whole
@@ -422,6 +661,26 @@ test("source guard: render() reads the clock once", () => {
     1,
     "render() reads the wall clock more than once, so one render can price the charge against one minute while the time-of-day note talks about the next",
   );
+});
+
+// --- A time-of-day card follows the clock -----------------------------------
+
+// A Time of day card judged the minute it was drawn until the next keystroke,
+// so a rate rise at 4 PM went unseen on a page left open. Not testable by
+// import (render() is in main.js, which touches the DOM at load), so what is
+// pinned is that every render arms the next minute's redraw, coming back to the
+// page redraws, and that redraw is the one render that writes nothing: prefs
+// is one blob per tab, and an idle tab saving it every minute would undo
+// another tab's changes.
+test("source guard: a time-of-day card is redrawn as the clock moves, and that redraw saves nothing", () => {
+  const src = read("../js/main.js");
+  const render = bodyOf(src, "render");
+  assert.match(render, /\n  followClock\(\);$/, "render() no longer arms the next minute's redraw last");
+  assert.match(render, /persistFrom\(m, !clockRedraw\)/, "the clock's redraw saves prefs, overwriting other tabs every minute");
+  const redraw = bodyOf(src, "redrawIfClockMoved");
+  assert.match(redraw, /clockRedraw = true;\s*try \{ render\(\); \} finally \{ clockRedraw = false; \}/, "the clock's redraw is not marked, or the mark can outlive it");
+  assert.match(bodyOf(src, "followClock"), /rateMode !== "tod" \|\| document\.hidden\) return;/, "the minute check runs outside Time of day or on a hidden page");
+  assert.match(stripComments(src), /addEventListener\("visibilitychange", redrawIfClockMoved\)/, "coming back to the page does not catch the card up");
 });
 
 // --- New charger ------------------------------------------------------------

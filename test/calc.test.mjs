@@ -217,6 +217,84 @@ test("chargeCurve: no best-value stop when charging never beats gas", () => {
   assert.ok(Number.isNaN(c.bestEffectivePerKwh));
 });
 
+// --- Price changes are billed at the minute they happen -----------------------
+
+// 160 kWh at 1.2 kW makes each 0.5% step 40 minutes long, so a $1 window from
+// 10 to 20 minutes sits wholly inside the first step.
+const SLOW_BIG = { batteryKwh: 160, startPct: 0, targetPct: 100, powerKw: 1.2 };
+const WINDOW = [{ start: 0, rate: 0.1 }, { start: 10, rate: 1 }, { start: 20, rate: 0.1 }];
+const byElapsed = (tiers) => ({ rateOf: (_clock, elapsed) => rateAtElapsed(tiers, elapsed), rateChangeMin: tiers.map((t) => t.start) });
+
+// A pricey window shorter than a step still costs what it costs, not the rate the step began at.
+test("chargeCurve: a short price window inside one step is billed", () => {
+  const c = chargeCurve({ ...SLOW_BIG, ...byElapsed(WINDOW), capMinutes: 40 });
+  // 0.2 kWh at $0.10, 0.2 kWh at $1, then 0.4 kWh at $0.10.
+  assert.ok(near(c.totalCost, 0.26), `40 minutes cost $${c.totalCost}, not $0.26, so the $1 window went unbilled`);
+});
+
+// Unplugging partway into the pricey window bills the cheap part and the pricey part up to the cap.
+test("chargeCurve: a cap inside a split step bills each piece up to the cap", () => {
+  const c = chargeCurve({ ...SLOW_BIG, ...byElapsed(WINDOW), capMinutes: 15 });
+  assert.ok(near(c.kwhFromCharger, 0.3), `15 minutes at 1.2 kW drew ${c.kwhFromCharger} kWh, not 0.3`);
+  assert.ok(near(c.totalCost, 0.12), `15 minutes cost $${c.totalCost}, not $0.02 cheap plus $0.10 at $1`);
+});
+
+// A time-of-day window recurs every day, including across midnight, however long the charge runs.
+test("chargeCurve: a time-of-day window is billed each day the charge passes it", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 1430, rate: 0.5 }]; // $0.50 from 23:50 to midnight
+  const c = chargeCurve({
+    batteryKwh: 100, startPct: 0, targetPct: 30, powerKw: 1, startClockMin: 1410, // 30 kWh from 23:30: 30 hours
+    rateOf: (clock) => rateAtTime(schedule, clock), rateChangeClock: schedule.map((p) => p.start),
+  });
+  // Two 10-minute windows draw 1/3 kWh at $0.50; the other 29 2/3 kWh cost $0.10.
+  assert.ok(near(c.totalCost, 3 + (1 / 3) * 0.4), `the 30-hour charge cost $${c.totalCost}, missing a pricey window`);
+});
+
+// A speed typed far below any real charger still prices the charge in a bounded number of price lookups, so the page does not freeze.
+test("chargeCurve: a crawl-speed charge with time-of-day prices does not look up a price for every day it would take", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 420, rate: 0.3 }, { start: 1380, rate: 0.1 }];
+  let lookups = 0;
+  const c = chargeCurve({
+    batteryKwh: 15.1, startPct: 0, targetPct: 80, powerKw: 0.000001, breakeven: 0.2, // about 1,400 years
+    rateOf: (clock) => { lookups++; return rateAtTime(schedule, clock); }, rateChangeClock: schedule.map((p) => p.start),
+  });
+  assert.ok(lookups < 10000, `the charge looked up ${lookups} prices, about one per price change it would cross, which freezes the page`);
+  assert.ok(c.totalCost > 0 && Number.isFinite(c.totalCost), `the crawl-speed charge has no usable cost: ${c.totalCost}`);
+});
+
+// A month-long charge, the longest the split covers, still pays its time-of-day window every day.
+test("chargeCurve: a time-of-day window is billed every day of a month-long charge", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 1430, rate: 0.5 }]; // $0.50 from 23:50 to midnight
+  const c = chargeCurve({
+    batteryKwh: 744, startPct: 0, targetPct: 30, powerKw: 0.31, startClockMin: 0, // 223.2 kWh: exactly 30 days
+    rateOf: (clock) => rateAtTime(schedule, clock), rateChangeClock: schedule.map((p) => p.start),
+  });
+  // Thirty 10-minute windows each draw 0.31/6 kWh at $0.40 more than the rest.
+  assert.ok(near(c.totalCost, 22.32 + 30 * (0.31 / 6) * 0.4), `the 30-day charge cost $${c.totalCost}, so some days' pricey window went unbilled`);
+});
+
+// The best stop before a rate rise or a time fee is the minute it starts, not a step later.
+test("chargeCurve: the best-value stop lands on the price change", () => {
+  const be = 0.3;
+  const rising = chargeCurve({ ...SLOW_BIG, ...byElapsed([{ start: 0, rate: 0.2 }, { start: 60, rate: 0.6 }]), breakeven: be });
+  assert.ok(near(rising.bestMin, 60), `the best stop is ${rising.bestMin} min, not when the $0.60 rate starts`);
+  const fee = chargeCurve({ ...SLOW_BIG, rateOf: () => 0.1, timeTiers: [{ start: 0, perHour: 0 }, { start: 30, perHour: 6 }], breakeven: be });
+  assert.ok(near(fee.bestMin, 30), `the best stop is ${fee.bestMin} min, not when the $6/hr fee starts`);
+});
+
+// A falling tier can make the most-savings stop a toss-up; the best clear win is the earlier stop.
+test("chargeCurve: the best confident stop skips a most-savings stop that is a toss-up", () => {
+  // 25 kWh at 6 kW against $0.30 break-even: 20 min at $0.20 saves $0.20, and
+  // 170 min saves $0.21 at $0.288/kWh, inside the 5% band around $0.30.
+  const c = chargeCurve({
+    batteryKwh: 25, startPct: 0, targetPct: 80, powerKw: 6, breakeven: 0.3,
+    ...byElapsed([{ start: 0, rate: 0.2 }, { start: 20, rate: 0.36 }, { start: 40, rate: 0.29 }, { start: 170, rate: 0.6 }]),
+  });
+  assert.ok(near(c.bestMin, 170), `the most-savings stop is ${c.bestMin} min, not 170`);
+  assert.equal(verdict(c.bestEffectivePerKwh, 0.3), "close", "the 170-minute stop is no longer a toss-up, so this test checks nothing");
+  assert.ok(near(c.bestWorthMin, 20), `the best clear-win stop is ${c.bestWorthMin} min, not 20`);
+});
+
 // --- A listed car's battery figure is wall energy, counted once ---------------
 //
 // The dataset's batteryKwh is EPA electric range x EPA kWh per 100 miles, and
@@ -288,4 +366,24 @@ test("a time-capped charge credits all the energy drawn to the state of charge",
   assert.ok(near(c.kwhFromCharger, 6.8, 1e-9), `two hours at 3.4 kW draws 6.8 kWh, got ${c.kwhFromCharger}`);
   assert.ok(near(c.kwhIntoBattery, c.kwhFromCharger, 1e-9), "the range reads kwhIntoBattery, so it must be the energy drawn");
   assert.ok(near(c.soc, (6.8 / 15.1) * 100, 1e-6), `6.8 of 15.1 kWh is 45%, but the charge reached ${c.soc.toFixed(1)}%`);
+});
+
+// The fees guide quotes the calculator's answer for its by-duration example, so
+// a change to the pricing has to carry the guide's figures along with it.
+test("the fees guide's by-duration example quotes what the calculator charges", () => {
+  const guide = readFileSync(new URL("../guides/public-charging-fees/index.html", import.meta.url), "utf8");
+  const quoted = guide.match(/RAV4 Prime from (\d+)% to (\d+)% averages (\d+)&cent; per kWh, well above its (\d+)&cent; break-even with gas at \$(\d+\.\d+)/);
+  assert.ok(quoted, "the guide's RAV4 Prime example sentence moved; point this test at its new wording");
+  const [, startPct, targetPct, avgCents, breakevenCents, gasPrice] = quoted.map(Number);
+  const car = listedCar("toyota-rav4-prime-4wd-2024");
+  const tiers = [{ start: 0, rate: 0.20 }, { start: 60, rate: 0.60 }];
+  const charge = fullCharge(car, {
+    startPct, targetPct, rateOf: (_clock, elapsed) => rateAtElapsed(tiers, elapsed), rateChangeMin: tiers.map((t) => t.start),
+  });
+  assert.equal(Math.round(charge.effectivePerKwh * 100), avgCents, `the guide says ${avgCents}¢ a kWh, the calculator charges ${(charge.effectivePerKwh * 100).toFixed(1)}¢`);
+  assert.equal(
+    Math.round(breakevenKwhPrice({ gasPrice, mpg: car.mpg, miPerKwh: car.miPerKwh }) * 100),
+    breakevenCents,
+    "the guide's break-even for this car is not the calculator's",
+  );
 });

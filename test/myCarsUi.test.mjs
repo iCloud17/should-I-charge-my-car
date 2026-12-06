@@ -709,7 +709,11 @@ const shipsOpen = (startTag) => /\sopen(?=[\s>=/])/.test(startTag);
 function runPrepaint({ earlier, script }, stored) {
   // A dataset stores strings, as a DOMStringMap does.
   const tile = { open: true, dataset: new Proxy({}, { set: (t, k, v) => Reflect.set(t, k, String(v)) }) };
-  const context = vm.createContext({
+  // An ordinary global object, as a page has. A contextified sandbox object
+  // stops reporting a `var` and a `let` of one name across scripts as a clash
+  // on Node 26, which is the very thing the guard below is there to catch.
+  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
+  Object.assign(context, {
     document: { getElementById: (id) => (id === "carTile" ? tile : null), documentElement: { dataset: {} } },
     localStorage: {
       getItem(key) {
@@ -2008,4 +2012,35 @@ test("source guard: the empty my-cars note stays in the accessibility tree", () 
   assert.ok(note, "the note moved or was renamed");
   assert.match(note, /aria-live/, "the note stopped being a live region");
   assert.doesNotMatch(note, /\shidden[\s>]/, "the note is hidden in the markup, which is display:none by another name");
+});
+
+test("source guard: switching to a saved car blanks the numbers it does not have", () => {
+  // A custom car saved with a field blank has no dataset row to fill it, so a
+  // switch that only laid the record over prefs left that field showing the
+  // previous car's figure. Nothing here can run main.js, so what holds the fix
+  // is that every car number is cleared before the record's are laid on.
+  const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
+  const start = src.indexOf("function switchToMyCar(");
+  assert.notEqual(start, -1, "switchToMyCar moved or was renamed");
+  const body = src.slice(start, src.indexOf("\n}", start));
+  const write = body.split("\n").find((l) => l.includes("savedCarNumbers(saved"));
+  assert.ok(write, "the switch no longer takes its numbers from the record");
+  const blanks = write.indexOf("...blank");
+  assert.ok(blanks !== -1 && blanks < write.indexOf("savedCarNumbers("), "the previous car's numbers can show through on a car that lacks them");
+  assert.match(body, /CAR_EDIT_FIELDS\.map\(\(k\) => \[k, NaN\]\)/, "the blanks no longer cover every car number");
+});
+
+test("source guard: a custom car is saved with the numbers on screen", () => {
+  // A custom car has no dataset row, so numbers left out of its seed come back
+  // as whatever car was on screen in between. Both branches of the seed, a new
+  // car and a copy of a saved one, have to take the screen's numbers.
+  const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
+  const start = src.indexOf("function addCurrentCar(");
+  assert.notEqual(start, -1, "addCurrentCar moved or was renamed");
+  const body = src.slice(start, src.indexOf("\n}", start));
+  const seed = body.split("\n").find((l) => l.trim().startsWith("const seed"));
+  assert.ok(seed, "the seed moved or was renamed");
+  const [copy, fresh] = seed.split(" : ");
+  assert.match(copy, /customNumbersOnScreen\(\).*savedCarDraft\(saved\)/, "a copy is missing the numbers on screen, or they win over the record");
+  assert.match(fresh, /customNumbersOnScreen\(\)/, "a new custom car is saved without the numbers on screen");
 });

@@ -139,6 +139,22 @@ export function timeFeeCost(tiers, minutes) {
  *    still beats gas adds savings, so with a per-hour time fee plus the charge
  *    taper this peak sits below 100%. Only set when some stop actually saves
  *    money (needs `breakeven` > 0); otherwise `bestMin` stays 0.
+ *  - the best confident stop (`bestWorthMin`/`bestWorthSoc`): the same, among
+ *    stops whose all-in price `verdict` calls a clear win ("worth"). A falling
+ *    tier can put the most-savings stop inside the toss-up band, a cent ahead
+ *    of an early stop that is a clear win; the tip names the clear win.
+ *
+ * The session is walked in 0.5% steps, and a step is split wherever a price
+ * or fee changes inside it: `rateChangeMin` (elapsed minutes, e.g. by-duration
+ * tier starts), `rateChangeClock` (minutes of the day, e.g. time-of-day period
+ * starts, repeating every day from `startClockMin`, for the first 31 days of
+ * charging) and the time-fee tier
+ * starts. Each piece is billed at its own rate and a stop can land exactly on
+ * a change. Without them, a step was billed at the rate where it began, so a
+ * stop landed up to a step past a price rise, those minutes were billed at the
+ * old rate, and a short price window inside one step was missed. Both lists
+ * are optional; a caller that leaves them out (such as an older cached
+ * main.js) gets the step-start rates it always got.
  *
  * `batteryKwh` is the energy a charger delivers to fill the battery from empty
  * to full, charging losses included. For a car from the list it is the EPA's
@@ -171,6 +187,8 @@ export function chargeCurve({
   startClockMin = 0,
   kneePct = 92.5,
   taperEndFactor = 0.25,
+  rateChangeMin = [],
+  rateChangeClock = [],
 }) {
   const taxFactor = 1 + (taxRate > 0 ? taxRate : 0);
   const start = Math.max(0, Math.min(100, startPct));
@@ -179,68 +197,109 @@ export function chargeCurve({
     kwhIntoBattery: 0, kwhFromCharger: 0, minutes: 0, soc: start,
     energyCost: 0, timeFee: 0, totalCost: sessionFee * taxFactor, effectivePerKwh: NaN,
     fullMinutes: 0, fullSoc: start, worthLimitMin: 0, worthLimitSoc: start, everWorth: false,
-    bestMin: 0, bestSoc: start, bestEffectivePerKwh: NaN,
+    bestMin: 0, bestSoc: start, bestEffectivePerKwh: NaN, bestWorthMin: 0, bestWorthSoc: start,
   };
   if (!(target > start) || !(batteryKwh > 0) || !(powerKw > 0)) return empty;
 
   const stepPct = 0.5;
   const kwhPerStep = batteryKwh * (stepPct / 100);
-  const capHours = capMinutes / 60;
   const socOf = (kwhIn) => start + (kwhIn / batteryKwh) * 100;
+  const clockOf = (min) => (((startClockMin + min) % 1440) + 1440) % 1440;
+
+  // Where a price or fee changes, for splitting steps (see above). EPS keeps a
+  // change that a piece just ended on (to rounding) from making an empty piece.
+  const EPS = 1e-7;
+  const elapsedChanges = [...(rateChangeMin || []), ...(timeTiers || []).map((t) => t.start)]
+    .filter((x) => Number.isFinite(x) && x > 0)
+    .sort((a, b) => a - b);
+  const clockChanges = (rateChangeClock || []).filter(Number.isFinite).map((c) => ((c % 1440) + 1440) % 1440);
+  // A time-of-day price recurs every day, so a charge slowed to a crawl (a
+  // speed of 0.000001 kW typed in) crossed a million of them on every keypress
+  // and froze the page. No real charge runs a month, so past that a step is
+  // billed at the price where it starts, as before the split, and the work
+  // stays bounded whatever speed is typed.
+  const clockSplitEndMin = 31 * 1440;
+  const nextChange = (min) => {
+    let next = Infinity;
+    for (const x of elapsedChanges) if (x > min + EPS) { next = x; break; }
+    if (min >= clockSplitEndMin) return next;
+    const clock = clockOf(min);
+    for (const c of clockChanges) {
+      let wait = (((c - clock) % 1440) + 1440) % 1440;
+      if (wait <= EPS) wait += 1440; // starting now (or just passed): next is tomorrow
+      next = Math.min(next, min + wait);
+    }
+    return next;
+  };
 
   // One energy total, reported as both kwhFromCharger and kwhIntoBattery.
-  let kwh = 0, hours = 0, energyCost = 0;
+  let kwh = 0, minutes = 0, energyCost = 0;
   let snap = null; // partial result at the cap
   let everWorth = false, worthLimitMin = 0, worthLimitSoc = start;
   // Most-savings point. bestSav starts at 0 so it's only recorded when a stop
   // actually saves money vs gas; if nothing does, bestMin stays 0 / bestEff NaN.
   let bestSav = 0, bestMin = 0, bestSoc = start, bestEff = NaN;
+  let bestWorthSav = 0, bestWorthMin = 0, bestWorthSoc = start;
 
   for (let soc = start; soc < target; soc += stepPct) {
     const frac = Math.min(stepPct, target - soc) / stepPct;
     const p = powerAtSoc(soc, powerKw, kneePct, taperEndFactor);
-    const stepHours = (kwhPerStep * frac) / p;
-    const elapsedMin = hours * 60;
-    const clockMin = (((startClockMin + elapsedMin) % 1440) + 1440) % 1440;
-    const rate = rateOf(clockMin, elapsedMin);
-
-    // If the cap lands inside this step, snapshot the partial charge there.
-    if (!snap && hours + stepHours >= capHours) {
-      const rem = Math.max(0, capHours - hours);
-      const f2 = stepHours > 0 ? rem / stepHours : 0;
-      const kwhCap = kwh + kwhPerStep * frac * f2;
-      const energyCap = energyCost + (Number.isFinite(rate) ? rate : 0) * kwhPerStep * frac * f2;
-      const timeFeeCap = timeFeeCost(timeTiers, capHours * 60);
-      const totalCap = (sessionFee + energyCap + timeFeeCap) * taxFactor;
-      snap = {
-        kwhIntoBattery: kwhCap, kwhFromCharger: kwhCap, minutes: capHours * 60,
-        soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, totalCost: totalCap,
-        effectivePerKwh: kwhCap > 0 ? totalCap / kwhCap : NaN,
-      };
-    }
-
-    // Advance the full integration by the whole step.
     const kwhStep = kwhPerStep * frac;
-    kwh += kwhStep;
-    energyCost += (Number.isFinite(rate) ? rate : 0) * kwhStep;
-    hours += stepHours;
+    const stepMin = (kwhStep / p) * 60;
 
-    // Walk the all-in price along the charge (needs a break-even to compare to):
-    //  - best value: the stop that maximises total money saved vs gas. Every kWh
-    //    whose marginal cost still beats gas adds savings, so the peak sits where
-    //    the marginal kWh crosses break-even (past the taper knee, below 100%).
-    //  - worth limit: the last point whose running average still beats gas.
-    if (breakeven > 0 && kwh > 0) {
-      const connectedMin = hours * 60;
-      const total = (sessionFee + energyCost + timeFeeCost(timeTiers, connectedMin)) * taxFactor;
-      const eff = total / kwh;
-      const sav = breakeven * kwh - total;
-      if (sav > bestSav) { bestSav = sav; bestMin = connectedMin; bestSoc = socOf(kwh); bestEff = eff; }
-      if (eff <= breakeven) { everWorth = true; worthLimitMin = connectedMin; worthLimitSoc = socOf(kwh); }
+    // Power is constant across the step, so a piece's energy is its share of
+    // the step's time.
+    let minLeft = stepMin, kwhLeft = kwhStep;
+    while (minLeft > 0) {
+      const toChange = nextChange(minutes) - minutes;
+      const whole = !(toChange < minLeft - EPS);
+      const pieceMin = whole ? minLeft : toChange;
+      const kwhPiece = whole ? kwhLeft : kwhStep * (pieceMin / stepMin);
+      minLeft = whole ? 0 : minLeft - pieceMin;
+      kwhLeft -= kwhPiece;
+      // Read the rate just inside the piece, past any rounding at its start.
+      const at = minutes + Math.min(pieceMin / 2, 1e-6);
+      const r = rateOf(clockOf(at), at);
+      const rate = Number.isFinite(r) ? r : 0;
+
+      // If the cap lands inside this piece, snapshot the partial charge there.
+      if (!snap && minutes + pieceMin >= capMinutes) {
+        const f2 = pieceMin > 0 ? Math.max(0, capMinutes - minutes) / pieceMin : 0;
+        const kwhCap = kwh + kwhPiece * f2;
+        const energyCap = energyCost + rate * kwhPiece * f2;
+        const timeFeeCap = timeFeeCost(timeTiers, capMinutes);
+        const totalCap = (sessionFee + energyCap + timeFeeCap) * taxFactor;
+        snap = {
+          kwhIntoBattery: kwhCap, kwhFromCharger: kwhCap, minutes: capMinutes,
+          soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, totalCost: totalCap,
+          effectivePerKwh: kwhCap > 0 ? totalCap / kwhCap : NaN,
+        };
+      }
+
+      kwh += kwhPiece;
+      energyCost += rate * kwhPiece;
+      minutes += pieceMin;
+
+      // Walk the all-in price along the charge (needs a break-even to compare to):
+      //  - best value: the stop that maximises total money saved vs gas. Every kWh
+      //    whose marginal cost still beats gas adds savings, so the peak sits where
+      //    the marginal kWh crosses break-even (past the taper knee, below 100%).
+      //    Savings change linearly inside a piece, so the peak is at a piece end.
+      //  - worth limit: the last point whose running average still beats gas.
+      if (breakeven > 0 && kwh > 0) {
+        const total = (sessionFee + energyCost + timeFeeCost(timeTiers, minutes)) * taxFactor;
+        const eff = total / kwh;
+        const sav = breakeven * kwh - total;
+        if (sav > bestSav) { bestSav = sav; bestMin = minutes; bestSoc = socOf(kwh); bestEff = eff; }
+        if (sav > bestWorthSav && verdict(eff, breakeven) === "worth") {
+          bestWorthSav = sav; bestWorthMin = minutes; bestWorthSoc = socOf(kwh);
+        }
+        if (eff <= breakeven) { everWorth = true; worthLimitMin = minutes; worthLimitSoc = socOf(kwh); }
+      }
     }
   }
 
-  const fullMinutes = hours * 60;
+  const fullMinutes = minutes;
   const fullTimeFee = timeFeeCost(timeTiers, fullMinutes);
   const fullTotal = (sessionFee + energyCost + fullTimeFee) * taxFactor;
   const full = {
@@ -251,6 +310,6 @@ export function chargeCurve({
   const display = snap || full; // cap beyond the full charge → show the full charge
   return {
     ...display, fullMinutes, fullSoc: target, worthLimitMin, worthLimitSoc, everWorth,
-    bestMin, bestSoc, bestEffectivePerKwh: bestEff,
+    bestMin, bestSoc, bestEffectivePerKwh: bestEff, bestWorthMin, bestWorthSoc,
   };
 }

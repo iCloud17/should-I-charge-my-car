@@ -603,6 +603,29 @@ export function findMyCarByCarId(state, carId) {
   return cars.find((c) => c.carId === carId) ?? null;
 }
 
+// What an edit of one number field writes to the saved car on screen: that
+// field, plus any number the record does not hold yet.
+//
+// NOT the whole form. A tab only re-reads the record when another tab writes
+// it (see refreshMyCarsFromStore in main.js), and it leaves its own fields
+// alone, so its other two fields can be older than the record. Writing them
+// back undid another tab's edit of a different field: change MPG in one tab,
+// then efficiency in the other, and the MPG change was gone. The numbers the
+// record lacks still come from the form, so a custom car's first edit still
+// keeps the numbers it started from, as it always has.
+//
+// With no saved car on screen there is no record to be older than, so the
+// whole form goes through, unchanged.
+export function carEditPatch(saved, field, inputs) {
+  if (!saved || !CAR_NUMBER_KEYS.includes(field)) return inputs;
+  const src = inputs && typeof inputs === "object" ? inputs : {};
+  const out = { [field]: src[field] };
+  for (const k of CAR_NUMBER_KEYS) {
+    if (positiveNumber(saved[k]) === undefined) out[k] = src[k];
+  }
+  return out;
+}
+
 // Fold freshly typed numbers into one saved car, to the SAME OUTCOME
 // mergeCarOverride produces for the legacy override: positiveNumber on the way
 // in, and a value that fails it keeps the last good one rather than erasing

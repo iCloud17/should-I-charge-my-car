@@ -7,8 +7,12 @@ export async function loadCars() {
     const res = await fetch("data/phevs.json", { cache: "no-cache" });
     const json = await res.json();
     const list = Array.isArray(json.cars) ? json.cars : [];
-    // Sort by name (make, then model), then newest year first.
-    list.sort((a, b) => a.make.localeCompare(b.make) || a.model.localeCompare(b.model) || b.year - a.year);
+    // Sort by name (make, then model), then newest year first. Names compare
+    // regardless of case: the EPA spells one model "Plug-in" in some years and
+    // "Plug-In" in others, and a case-sensitive compare listed every year of
+    // one spelling before any year of the other.
+    const byName = (x, y) => x.localeCompare(y, undefined, { sensitivity: "accent" });
+    list.sort((a, b) => byName(a.make, b.make) || byName(a.model, b.model) || b.year - a.year);
     cars = list;
   } catch {
     cars = [];

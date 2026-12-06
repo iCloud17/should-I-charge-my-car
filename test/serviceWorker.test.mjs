@@ -104,3 +104,27 @@ test("a slow asset with nothing cached waits for the network instead of failing"
   sw.networkAnswers("css/guide.css", page("guide.css"));
   assert.equal((await answer).name, "guide.css", "the asset should arrive once the network answers");
 });
+
+// A server hiccup on the car list must not hide the copy the app already has: the saved cars are read off it.
+test("a server error serves the cached copy instead", async () => {
+  const sw = loadWorker({ "data/phevs.json": page("car list") });
+  const answer = sw.request("data/phevs.json", "cors");
+  sw.networkAnswers("data/phevs.json", { ok: false, status: 503, name: "503 page" });
+  assert.equal((await answer).name, "car list", "a 503 replaced the cached car list");
+});
+
+// A server error with nothing cached is still the server's answer, and better than an empty failure.
+test("a server error with nothing cached passes through", async () => {
+  const sw = loadWorker({});
+  const answer = sw.request("data/phevs.json", "cors");
+  sw.networkAnswers("data/phevs.json", { ok: false, status: 503, name: "503 page" });
+  assert.equal((await answer).name, "503 page", "a 503 with no cached copy was not passed on");
+});
+
+// A guide that was taken down answers 404, and an old cached copy must not bring it back.
+test("a 404 stands even when an old copy is cached", async () => {
+  const sw = loadWorker({ "guides/old-guide/": page("old guide") });
+  const answer = sw.request("guides/old-guide/");
+  sw.networkAnswers("guides/old-guide/", { ok: false, status: 404, name: "not found" });
+  assert.equal((await answer).name, "not found", "a removed guide came back from the cache");
+});

@@ -8,7 +8,7 @@
 // here takes values and returns values, touches no DOM, and is exercised in
 // test/cardUi.test.mjs.
 
-import { verdict, rateAtTime, cheapestPeriod } from "./calc.js";
+import { verdict, rateAtTime, cheapestPeriod, chargeCurve } from "./calc.js";
 import { money, formatDuration } from "./ui.js";
 import { gasPriceForDisplay, kmFromMiles, labels } from "./units.js";
 import { presetMatchesKw } from "./cars.js";
@@ -17,7 +17,12 @@ const BRIEF_MAX_MIN = 60;
 // What the effective rate includes beyond the entered price. Sales tax is not a
 // fee, so it is named as itself; "fees" stays plural because it covers the
 // per-session and per-hour ones together.
-export function inclusionNote(hasTax, hasFee) {
+//
+// feesLeftOut: the charger has fees, but with no battery size or no charge
+// power there is no kWh to spread them over, so the rate is judged without
+// them (effectivePerKwh) and says so rather than claiming to include them.
+export function inclusionNote(hasTax, hasFee, feesLeftOut = false) {
+  if (feesLeftOut) return hasTax ? " incl. tax, before fees" : " before fees";
   if (hasTax && hasFee) return " incl. tax and fees";
   if (hasTax) return " incl. tax";
   if (hasFee) return " incl. fees";
@@ -25,10 +30,10 @@ export function inclusionNote(hasTax, hasFee) {
 }
 
 // The price per kWh the card judges. A sized charge uses its all-in average
-// (energy, fees and tax). With no battery size there is no kWh to spread the
-// session and hourly fees over, so it is the energy rate the charge starts
-// on, plus tax, which is per kWh either way. That rate comes from the active
-// mode: outside Flat, Energy rate is hidden and can hold an old price.
+// (energy, fees and tax). With no battery size or charge power there is no kWh
+// to spread the session and hourly fees over, so it is the energy rate the
+// charge starts on, plus tax, which is per kWh either way. That rate comes from
+// the active mode: outside Flat, Energy rate is hidden and can hold an old price.
 export function effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate }) {
   if (!hasRate) return NaN;
   return kwh > 0 ? session.effectivePerKwh : rateOf(startClockMin, 0) * (1 + taxRate);
@@ -119,6 +124,17 @@ const batteryFull = (m) => m.targetPct >= 100 || m.startPct >= 100;
 // size and a charge power there is no energy or time to put a cost on.
 const canSizeCharge = (m, drawKw) => m.batteryKwh > 0 && drawKw > 0;
 
+// What to add so the fees count, named for what is actually missing. A list
+// car always has a battery size, so there it is the charge power.
+function feesLeftOutHint(m, drawKw) {
+  const battery = "your battery size under Adjust details";
+  const power = "a charge power under Charger speed";
+  const noBattery = !(m.batteryKwh > 0);
+  const noPower = !(drawKw > 0);
+  const add = noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
+  return `Add ${add} to include the fees.`;
+}
+
 // Battery is already at (or above) the charge target - there's nothing to
 // charge, so a gas/charge verdict would be misleading. Show a neutral state.
 // Built here once because the gas and no-gas arms both return it. Without a
@@ -196,7 +212,7 @@ export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
     effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen,
+    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut,
   } = model;
 
   if (!Number.isFinite(be)) {
@@ -357,7 +373,12 @@ export function cardFor(model) {
         : `You pay ${money(m.yourRate, cur)}/kWh \u00b7 break-even ${money(be, cur)}/kWh`,
     },
     // "How long" at a glance, using your saved battery / power / charge target.
-    timeline: !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
+    // With no battery size or charge power there is no time to give, and the
+    // fees are left out of the verdict (inclusionNote), so the line says what
+    // lets them in.
+    timeline: feesLeftOut
+      ? { hidden: false, text: feesLeftOutHint(m, drawKw) }
+      : !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
       ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
       : hiddenLine(),
     touNote,
@@ -385,8 +406,10 @@ export function advancedFor(model) {
 
   return {
     // Without a mi/kWh figure the row can only show energy, so it is not
-    // called range. A dash names no unit, so the default heading stands.
-    rangeLabel: { hidden: false, text: hasKwh && !hasDistance(m.miPerKwh) ? "Energy added" : "Range added" },
+    // called range. That energy is what the charger delivers and bills, more
+    // than the usable size the Battery box shows, so it is named as the
+    // charger's. A dash names no unit, so the default heading stands.
+    rangeLabel: { hidden: false, text: hasKwh && !hasDistance(m.miPerKwh) ? "Energy from charger" : "Range added" },
     range: { hidden: false, text: range },
     timeLabel: {
       hidden: false,
@@ -395,6 +418,55 @@ export function advancedFor(model) {
     time: { hidden: false, text: formatDuration(session.minutes) },
     timeFee: timeFeeRow,
     total: totalRow,
+  };
+}
+
+// --- Best-value stop ----------------------------------------------------------
+//
+// The partial charge that saves the most against gas when charging longer gets
+// pricier: rising by-duration tiers, or a by-the-hour time fee past the taper.
+// The stop is chargeCurve's bestWorthMin, the stop that saves the most among
+// those that are a clear win, walking the ALL-IN price (energy, every fee and
+// tax), the same price the verdict and break-even use. By duration used
+// to stop where a tier's bare energy rate first passed break-even, which left
+// out tax and the time fee: a tier already pricier than gas after tax read as
+// cheap, so the tip vanished or named a later, worse stop, and with a time fee
+// it could recommend a stop that cost more than gas ("-68% cheaper").
+//
+// A tip is only offered when its stop is a confident win against gas (a free
+// stop counts). By duration offers it whenever a full charge runs past the
+// worth-it limit, for a stop at least half a minute early, as the gate is; a
+// time fee alone only when the stop beats topping off by 3 points or more and
+// is at least 2 minutes early. Null otherwise.
+export function bestValueTip({ full, curveArgs, m, units, cur, breakeven, rateMode, hasTimeTiers, worthLimitMin }) {
+  const durGate = rateMode === "dur" && worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5;
+  if (!durGate && !hasTimeTiers) return null;
+  if (!(breakeven > 0) || !(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
+  // An older cached calc.js has no bestWorthMin; its bestMin is the old stop.
+  const stopMin = full.bestWorthMin ?? full.bestMin;
+  const earlyBy = durGate ? 0.5 : 2;
+  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - earlyBy)) return null;
+  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
+  const eff = best.effectivePerKwh;
+  if (!(eff >= 0) || verdict(eff, breakeven) !== "worth") return null;
+
+  const gpm = m.gasPrice / m.mpg;
+  const pctOf = (e) => (gpm > 0 ? Math.round(((gpm - e / m.miPerKwh) / gpm) * 100) : 0);
+  const pct = pctOf(eff);
+  const fullPct = Number.isFinite(full.effectivePerKwh) ? pctOf(full.effectivePerKwh) : 0;
+  if (!durGate && pct - fullPct < 3) return null;
+
+  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
+  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
+  const metricDist = units === "metric" || units === "kmL";
+  return {
+    min: stopMin,
+    soc: Math.round(best.soc),
+    range: Math.round(metricDist ? kmFromMiles(distMiles) : distMiles),
+    rangeUnit: labels(units).distance,
+    equiv: money(gasPriceForDisplay(equivGas, units), cur),
+    unit: units === "imperial" ? "/gal" : "/L",
+    pct,
   };
 }
 

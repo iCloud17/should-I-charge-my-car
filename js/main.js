@@ -26,7 +26,10 @@ import {
   resetConfirmQuestion, resetDoneMessage,
 } from "./myCarsUi.js";
 import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
+import * as UI from "./ui.js";
 import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "./cardUi.js";
+import * as Card from "./cardUi.js";
+import * as MyCars from "./myCars.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
 import {
@@ -58,15 +61,30 @@ const setText = (el, text) => { if (text !== null) el.textContent = text; };
 // Above this, a stop-early recommendation reads as "partway", not "briefly".
 
 // The battery box shows usable size and stores charger energy (see units.js).
-// A slow first load after an update can pair this file with a cached units.js
-// from before the box converted, and calling a missing export would stop the
-// app from starting. That load then runs the old way throughout: the box
-// shows and stores the number as typed, and the one-time fix below waits for
-// a load that has it. Converting here without the fix would store a number
-// typed in that load the new way, and the fix would later add the loss again.
+// The exception is a load that comes before the one-time fix below has noted
+// the saved numbers: it shows and stores the number as typed, and the note
+// taken on the next load with the car list catches it. Converting there would
+// show an old typed number about 12% low, and store a number typed then the
+// new way for the fix to add the loss to again. setUpBatteryBox decides.
+//
+// A slow first load after an update can also pair this file with a cached
+// units.js from before the box converted, and calling a missing export would
+// stop the app from starting. That load stays the old way too.
 const BATTERY = U.batteryForDisplay && U.batteryPairs && U.fixTypedBatteries ? U : null;
-const batteryForDisplay = BATTERY ? BATTERY.batteryForDisplay : (v) => v;
-const batteryToCanonical = BATTERY ? BATTERY.batteryToCanonical : (v) => v;
+let batteryLive = false;
+const batteryForDisplay = (v) => (batteryLive ? BATTERY.batteryForDisplay(v) : v);
+const batteryToCanonical = (v) => (batteryLive ? BATTERY.batteryToCanonical(v) : v);
+
+// The same goes for the newer exports below: a named import of one that a
+// cached cardUi.js or ui.js lacks would stop the app from starting. Such a
+// load shows no best-value tip, commits number fields at 2 decimals and saves
+// the whole car form on an edit, as before; the next load has every file.
+const bestValueTip = Card.bestValueTip || (() => null);
+const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
+const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
+const committedFieldText = UI.committedNumText
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2)
+  : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
@@ -90,9 +108,42 @@ function readInputs() {
 
 // Persist a render pass. `m` must carry the RAW outlet power: persistableFrom
 // stores powerKw as typed, and the car's cap belongs downstream at drawKw.
-function persistFrom(m) {
+function persistFrom(m, save = true) {
   prefs = persistableFrom(prefs, m);
-  savePrefs(prefs);
+  if (save) savePrefs(prefs);
+}
+
+// --- Keeping a time-of-day price current -------------------------------------
+//
+// Time of day prices the charge at the minute render() reads, so a page left
+// open went on judging the price of whenever it was last drawn: a 4 PM rate
+// rise did not show until the next keystroke. While Time of day is on screen
+// and the page is visible, the card is redrawn when the minute turns, and on
+// coming back to the page.
+//
+// That redraw writes nothing to storage. prefs is one blob per tab, written
+// whole, so an idle tab saving it every minute would undo what another tab
+// changed in between. Nothing on this page changed either, so there is nothing
+// of its own to save.
+let renderedAtMin = null;
+let clockRedraw = false;
+let clockTimer = 0;
+
+// Arms the next minute's check for the mode on screen, or disarms it. Never
+// draws, so render() can call it.
+function followClock() {
+  clearTimeout(clockTimer);
+  clockTimer = 0;
+  if (rateMode !== "tod" || document.hidden) return;
+  clockTimer = setTimeout(redrawIfClockMoved, 60_000 - (Date.now() % 60_000) + 250);
+}
+
+function redrawIfClockMoved() {
+  if (rateMode === "tod" && !document.hidden && nowMinutes() !== renderedAtMin) {
+    clockRedraw = true;
+    try { render(); } finally { clockRedraw = false; }
+  }
+  followClock();
 }
 
 // --- Render everything from current inputs ---
@@ -116,7 +167,7 @@ function render() {
   // session. tod prices by the clock (starting now); dur by elapsed charging
   // time; flat is a single rate. The by-the-hour time fee is layered on top.
   const timeTiers = readTimeFee();
-  const hasTimeTiers = timeTiers.length > 0;
+  const hasTimeTiers = timeTiers.some((t) => t.perHour > 0); // a $0/hr row alone is no fee
   const taxRate = readTaxRate();
   const hasTax = taxRate > 0;
   let rateOf = null, schedule = null, hasRate = false, startClockMin = 0, durTiers = null;
@@ -142,7 +193,10 @@ function render() {
   // all the way to persistFrom below.
   const drawKw = chargeDrawKw(m.powerKw, ceilingCar());
 
-  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin };
+  // Where the energy rate changes, so the curve bills each change at its minute.
+  const rateChangeMin = durTiers ? durTiers.map((t) => t.start) : [];
+  const rateChangeClock = schedule ? schedule.map((p) => p.start) : [];
+  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin, rateChangeMin, rateChangeClock };
 
   // Full charge first: its duration is the far end of the "charge for" slider.
   const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
@@ -159,18 +213,12 @@ function render() {
   const worthLimitMin = canStopEarly && full.everWorth ? full.worthLimitMin : null;
   const fullNotWorth = canStopEarly && !full.everWorth;
 
-  // Best-value stop: the partial charge that saves the most vs gas. For rising
-  // by-duration tiers, stop where the rate crosses gas; for a per-hour time fee,
-  // chargeCurve's most-savings point. Only surface it when it's a confident win
-  // and meaningfully better than topping off (>= 3 points more savings).
+  // Best-value stop: the partial charge that saves the most vs gas, all-in.
+  // bestValueTip (cardUi.js) owns the rule and says when it is offered.
   const vFull = verdict(full.effectivePerKwh, be);
-  let tip = (rateMode === "dur" && worthLimitMin != null && worthLimitMin < fullChargeMin - 0.5)
-    ? durSweetSpot(durTiers, be, curveArgs, m, cur)
-    : null;
-  if (!tip && hasTimeTiers) {
-    const s = timeFeeSweetSpot(full, curveArgs, m, cur, be);
-    if (s && s.worth && s.improvesBy >= 3) tip = s;
-  }
+  const tip = bestValueTip({
+    full, curveArgs, m, units: prefs.units, cur, breakeven: be, rateMode, hasTimeTiers, worthLimitMin,
+  });
   // Steer to the partial charge ("charge briefly/partway") when topping off to
   // the target isn't itself a confident win but the best-value stop is.
   const showBriefly = !!(tip && vFull !== "worth");
@@ -188,9 +236,12 @@ function render() {
   const kwh = session.kwhFromCharger;
   const timeFee = session.timeFee;
   const hasTimeFee = timeFee > 0;
-  const hasFees = m.sessionFee > 0 || hasTimeFee || hasTax;
+  // An unsized charge is judged on its energy rate alone (effectivePerKwh), so
+  // a fee the charger has is named as left out, not as included.
+  const feesLeftOut = !(kwh > 0) && (m.sessionFee > 0 || hasTimeTiers);
+  const hasFees = m.sessionFee > 0 || hasTimeFee || hasTax || feesLeftOut;
   // One wording for both cards, so they cannot drift apart.
-  const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee);
+  const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee, feesLeftOut);
 
   const effective = effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate });
   const showEffective = rateMode !== "flat" || hasFees;
@@ -211,7 +262,7 @@ function render() {
   const view = cardFor({
     m, be, cur, units: prefs.units, hasRate, session, full,
     drawKw, effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly,
+    worthLimitMin, fullNotWorth, tip, showBriefly, feesLeftOut,
     carChosen: Boolean(prefs.carId),
     now: nowMin,
   });
@@ -242,8 +293,10 @@ function render() {
 
   renderAdvanced(m, cur, session, effective, timeFee, drawKw);
   updatePresetActive();
-  persistFrom(m);
+  persistFrom(m, !clockRedraw);
   offerNewCharger();
+  renderedAtMin = nowMin;
+  followClock();
 }
 
 // The dataset entry for the selected car, or null for a custom car (or none
@@ -330,10 +383,11 @@ function initMyCars() {
 // kept, and adding the loss to either is worse than the rare write-back.
 const BATTERY_FIX_KEY = "sicc.batteryfix.v1";
 
-// On this build's first run, before anything can be typed, note every battery
-// number already saved. Those are the only ones the fix may change, so a
-// number typed later can never get the loss added twice. Needs no car list,
-// so it is taken even on a load whose dataset fetch failed.
+// On this build's first run with the car list, before anything can be typed,
+// note every battery number already saved. Those are the only ones the fix
+// may change, so a number typed later can never get the loss added twice.
+// A load without the car list takes no note: the box stays the old way on
+// that load, so a number typed there is one the note should catch next time.
 function noteBatteriesOnArrival() {
   if (!BATTERY) return;
   try {
@@ -364,12 +418,59 @@ function fixTypedBatteries() {
   try { localStorage.setItem(BATTERY_FIX_KEY, JSON.stringify({ done: true })); } catch { /* retried next load */ }
 }
 
+// Whether this build's note has been taken. Once it has, the numbers the fix
+// may change are fixed in the note, so a number typed from then on must be
+// stored the new way: the fix will never pick it up. An unreadable key counts
+// as taken, because nothing could be saved there for the fix to protect.
+function batteryNoteTaken() {
+  try {
+    return localStorage.getItem(BATTERY_FIX_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
+
+// Runs the fix if this load can, then sets whether the box converts. The one
+// load that keeps the old way is a load without the car list before any note:
+// a number typed there is stored as typed, and the note taken on the next
+// load with the car list catches it along with the older ones.
+function setUpBatteryBox() {
+  if (!BATTERY) return;
+  if (myCarsLive) {
+    noteBatteriesOnArrival();
+    fixTypedBatteries();
+  }
+  batteryLive = myCarsLive || batteryNoteTaken();
+}
+
 // The saved record for the car on screen, and only when both stores agree that
 // it IS the car on screen. See the mismatch rule above.
 function activeSavedCar() {
   if (!prefs.carId) return null;
   const saved = activeMyCar(myCars);
   return saved && saved.carId === prefs.carId ? saved : null;
+}
+
+// The battery size picking this car fills in, in setCar's order: the saved
+// record's if there is one, else the user's edit or the list's. NaN for My own
+// car or a car the list no longer has: there is no list figure to fall back on.
+function carOwnBattery() {
+  const car = prefs.carId && prefs.carId !== CUSTOM_CAR_ID ? getCar(prefs.carId) : null;
+  if (!car) return NaN;
+  const saved = activeSavedCar();
+  return (saved ? savedCarNumbers(saved, getCar) : applyCarSelection(prefs, car)).batteryKwh;
+}
+
+// A car from the list always has a battery size, so a box left empty (or at 0)
+// gets the car's own back instead of pricing the charge with no kWh, which
+// leaves the charger's fees out of the verdict. The saved stores never took the
+// blank (a blank keeps the last good number), so nothing needs writing back.
+function putBackCarBattery() {
+  const kwh = carOwnBattery();
+  if (!(kwh > 0)) return;
+  prefs = { ...prefs, batteryKwh: kwh };
+  paint("batteryKwh", batteryForDisplay(kwh), 2, kwh);
+  render();
 }
 
 // Point the store at the record for `carId`, or at nothing when no record holds
@@ -400,6 +501,14 @@ function selectMyCar(carId) {
   // survives.
   const wrote = saveMyCars(myCars);
   return { saved: activeMyCar(myCars), wrote };
+}
+
+// A custom car's numbers as the form shows them, canonical, blanks left out.
+// Nothing for a car from the list: its unedited numbers follow the dataset.
+function customNumbersOnScreen() {
+  if (prefs.carId !== CUSTOM_CAR_ID) return {};
+  const m = readInputs();
+  return Object.fromEntries(CAR_EDIT_FIELDS.filter((k) => m[k] > 0).map((k) => [k, m[k]]));
 }
 
 // Put the car on screen into the list, and say what happened either way. THE
@@ -450,7 +559,14 @@ function addCurrentCar() {
   // unambiguous by construction: a saved car is always switched to rather than
   // shown unsaved, so an unsaved car on screen is the only car of its model
   // this user has.
-  const seed = saved ? savedCarDraft(saved) : prefs.carOverrides?.[prefs.carId];
+  //
+  // A custom car has no row to inherit from, so its numbers are the ones on
+  // screen, typed or kept from the car shown before. Seeded from the override
+  // alone, an unedited one was saved with none, and switching back to it later
+  // showed whatever car had been on screen in between. The same holds for the
+  // numbers a saved custom car has not been given yet: the record wins where it
+  // has a number, and the screen fills the rest.
+  const seed = saved ? { ...customNumbersOnScreen(), ...savedCarDraft(saved) } : { ...prefs.carOverrides?.[prefs.carId], ...customNumbersOnScreen() };
   const res = addMyCar(myCars, { ...seed, ...draft, carId: prefs.carId }, getCar);
   if (!res.ok) {
     sayMyCarsNote(addRefusalMessage(res.reason, MAX_MY_CARS));
@@ -814,7 +930,11 @@ function switchToMyCar(id) {
     if (prefs.carId === CUSTOM_CAR_ID) prefs.customName = saved.name || "";
     $("carSearch").value = saved.carId === CUSTOM_CAR_ID ? "My own car" : (saved.label || "");
   }
-  prefs = { ...prefs, ...savedCarNumbers(saved, getCar) };
+  // Every number comes from this car. One the record does not hold and no
+  // dataset row fills (a custom car saved with a field blank) shows blank, not
+  // the figure the previous car left in the field.
+  const blank = Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN]));
+  prefs = { ...prefs, ...blank, ...savedCarNumbers(saved, getCar) };
   savePrefs(prefs);
 
   $("carName").textContent = carSummaryText(saved, car);
@@ -1116,76 +1236,6 @@ function updatePresetActive() {
   $("speedRate").textContent = view.rate;
 }
 
-// The "sweet spot" for rising by-duration tiers: charge through the cheap tiers
-// and stop where the next tier's rate first crosses break-even. Every kWh past
-// that point costs more than gas, so this maximizes dollars saved. Returns the
-// partial charge's gas-equivalent framing (same as the hero), or null when
-// there's no clean cheap->pricey crossover.
-function durSweetSpot(tiers, breakeven, curveArgs, m, cur) {
-  if (!tiers || !(breakeven > 0)) return null;
-  if (!(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
-  const sorted = tiers
-    .filter((t) => Number.isFinite(t.start) && Number.isFinite(t.rate))
-    .sort((a, b) => a.start - b.start);
-  let stopMin = null;
-  for (const t of sorted) { if (t.rate > breakeven) { stopMin = t.start; break; } }
-  if (!(stopMin > 0)) return null; // first tier already over gas, or all tiers cheap
-  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
-  const eff = best.effectivePerKwh;
-  if (!(eff > 0)) return null;
-  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
-  const equivDisp = U.gasPriceForDisplay(equivGas, prefs.units);
-  const gpm = m.gasPrice / m.mpg;
-  const epm = eff / m.miPerKwh;
-  const pct = gpm > 0 ? Math.round(((gpm - epm) / gpm) * 100) : 0;
-  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
-  const distDisp = (prefs.units === "metric" || prefs.units === "kmL") ? U.kmFromMiles(distMiles) : distMiles;
-  return {
-    min: stopMin,
-    soc: Math.round(best.soc),
-    range: Math.round(distDisp),
-    rangeUnit: U.labels(prefs.units).distance,
-    equiv: money(equivDisp, cur),
-    unit: prefs.units === "imperial" ? "/gal" : "/L",
-    pct,
-  };
-}
-
-// The best-value stop for a per-hour time fee. Past the charge taper you pull
-// little energy while the clock keeps running, so the all-in $/kWh bottoms out
-// before 100% (chargeCurve tracks that point as bestMin). Returns the same
-// gas-equivalent framing as the hero, plus whether that stop is a confident win
-// (`worth`) and how many points it beats a full charge by (`improvesBy`), so
-// the caller can pick "charge it + note" vs "charge briefly". Null when there's
-// no meaningfully-earlier stop to recommend.
-function timeFeeSweetSpot(full, curveArgs, m, cur, breakeven) {
-  if (!(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
-  const stopMin = full.bestMin;
-  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - 2)) return null; // not meaningfully earlier
-  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
-  const eff = best.effectivePerKwh;
-  if (!(eff > 0)) return null;
-  const gpm = m.gasPrice / m.mpg;
-  const pctOf = (e) => (gpm > 0 ? Math.round(((gpm - e / m.miPerKwh) / gpm) * 100) : 0);
-  const pct = pctOf(eff);
-  const fullPct = Number.isFinite(full.effectivePerKwh) ? pctOf(full.effectivePerKwh) : 0;
-  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
-  const equivDisp = U.gasPriceForDisplay(equivGas, prefs.units);
-  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
-  const distDisp = (prefs.units === "metric" || prefs.units === "kmL") ? U.kmFromMiles(distMiles) : distMiles;
-  return {
-    min: stopMin,
-    soc: Math.round(best.soc),
-    range: Math.round(distDisp),
-    rangeUnit: U.labels(prefs.units).distance,
-    equiv: money(equivDisp, cur),
-    unit: prefs.units === "imperial" ? "/gal" : "/L",
-    pct,
-    worth: verdict(eff, breakeven) === "worth",
-    improvesBy: pct - fullPct,
-  };
-}
-
 // The "Charge for" slider spans 0 to the full-charge time. It only shows when a
 // time fee makes a shorter charge worth considering. Untouched, it sits at the
 // full charge so nothing changes; drag it back to price a partial top-up.
@@ -1244,10 +1294,12 @@ function applyUnitLabels() {
 
 function writeDisplayValues() {
   const s = prefs.units;
-  // Prices show at up to 6 decimals (trailing zeros trimmed) so switching
-  // currency/units or picking a car never rounds away what the user typed
-  // (e.g. 3.899, 0.257). Results are still rounded to 2 dp by money().
-  paint("gasPrice", U.gasPriceForDisplay(prefs.gasPrice, s), 6, prefs.gasPrice);
+  // Prices show at up to PRICE_DIGITS (3) decimals, trailing zeros trimmed, so
+  // switching currency/units or picking a car never rounds away what the user
+  // typed (e.g. 3.899, 0.257). Results are still rounded to 2 dp by money().
+  // Car figures stay at 2: a third decimal there is only conversion noise
+  // (a 2.99 kWh battery box would read 2.992).
+  paint("gasPrice", U.gasPriceForDisplay(prefs.gasPrice, s), PRICE_DIGITS, prefs.gasPrice);
   paint("mpg", U.economyForDisplay(prefs.mpg, s), 2, prefs.mpg);
   paint("miPerKwh", U.efficiencyForDisplay(prefs.miPerKwh, s), 2, prefs.miPerKwh);
   paint("batteryKwh", batteryForDisplay(prefs.batteryKwh), 2, prefs.batteryKwh);
@@ -1270,8 +1322,8 @@ function writeDisplayValues() {
 // paints them along with everything else; New charger and its undo paint these
 // and nothing else.
 function paintChargerFields() {
-  paint("yourRate", prefs.yourRate, 6);
-  paint("sessionFee", prefs.sessionFee, 2);
+  paint("yourRate", prefs.yourRate, PRICE_DIGITS);
+  paint("sessionFee", prefs.sessionFee, PRICE_DIGITS);
   paint("powerKw", prefs.powerKw, 2);
   // Dynamic pricing rows bake the symbol in at creation; refresh them too on a currency change.
   for (const el of document.querySelectorAll("#touRows .input-money__sym, #durRows .input-money__sym, #timeFeeRows .input-money__sym")) {
@@ -1743,7 +1795,8 @@ function attachEvents() {
   for (const id of CAR_EDIT_FIELDS) {
     $(id).addEventListener("input", () => {
       if (!prefs.carId) return;
-      const wrote = saveCarNumbers(readInputs());
+      // This field, not the whole form: see carEditPatch.
+      const wrote = saveCarNumbers(carEditPatch(activeSavedCar(), id, readInputs()));
       if (!wrote.ok) sayWriteRefused(numbersWriteFailedMessage(wrote.reason));
     });
   }
@@ -1777,24 +1830,19 @@ function attachEvents() {
     }
   });
 
-  // Numbers never need more than 2 decimals: round on commit (blur/Enter). This
-  // also normalizes a decimal comma to a dot so the displayed value is canonical.
+  // On commit (blur/Enter) a number field shows its canonical text: a decimal
+  // comma becomes a dot, prices keep up to 3 decimals and everything else 2, and
+  // junk (e.g. "abc" pasted on desktop) is cleared. See committedNumText. A
+  // battery box left empty on a car from the list gets the car's size back.
   document.addEventListener("change", (e) => {
     const el = e.target;
-    if (!isNumField(el) || el.value.trim() === "") return;
-    const n = parseNum(el.value);
-    if (Number.isFinite(n)) {
-      const rounded = Math.round(n * 100) / 100;
-      if (String(rounded) !== el.value) {
-        el.value = String(rounded);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    } else {
-      // No usable number (e.g. "abc") - clear it so the field never keeps junk
-      // once you leave it. (Mobile keypads block letters; this covers desktop.)
-      el.value = "";
+    if (!isNumField(el)) return;
+    const text = el.value.trim() === "" ? el.value : committedFieldText(el);
+    if (text !== el.value) {
+      el.value = text;
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    if (el.id === "batteryKwh" && !(parseNum(el.value) > 0)) putBackCarBattery();
   });
 
   // "Battery now" can't exceed "Charge to" (and vice versa): they can meet but
@@ -1856,6 +1904,8 @@ function attachEvents() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && prefs.themeMode === "auto") applyTheme("auto");
   });
+  // A hidden page stops its minute check; coming back catches up at once.
+  document.addEventListener("visibilitychange", redrawIfClockMoved);
   // Pricing mode (flat / time-of-day / duration) - exclusive, not persisted.
   for (const radio of document.querySelectorAll('input[name="rateMode"]')) {
     radio.addEventListener("change", (e) => {
@@ -2281,6 +2331,12 @@ function boot() {
   const tappedBeforeBoot = prepaintOpen !== undefined && prepaintOpen !== String($("carTile").open);
   // After the record's numbers land, so the rule sees what the fields will show.
   if (!tappedBeforeBoot) $("carTile").open = carTileStartsOpen(source, prefs.mpg, prefs.miPerKwh);
+  // A battery box left empty on a car from the list (the tab closed before the
+  // box was left) gets the car's own size back, as leaving the box does.
+  if (!(prefs.batteryKwh > 0)) {
+    const kwh = carOwnBattery();
+    if (kwh > 0) prefs = { ...prefs, batteryKwh: kwh };
+  }
   writeDisplayValues();
   renderMyCars();
   applyRateMode();
@@ -2302,6 +2358,14 @@ function boot() {
 //
 // Every request appends ?__vcheck=1 so the service worker passes it straight to
 // the network (see service-worker.js) - never cached, never stale.
+//
+// What a new commit is compared with is the build this tab is RUNNING, which
+// the deploy workflow stamps into BUILD_COMMIT below. It used to be the first
+// version.json this tab read, which is the build on the SERVER: a tab started
+// from the offline cache, or on an old main.js still in the browser's cache,
+// took the newer commit as its own and never offered it. "dev" (no stamp, as
+// in a local run) keeps that first-read baseline.
+const BUILD_COMMIT = "dev";
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000; // re-check every 15 min while open
 // EVERY module main.js reaches belongs here, or a release that only touched the
 // missing one raises no toast. test/assets.test.mjs pins this list.
@@ -2352,7 +2416,8 @@ async function fetchVersionSignature() {
 }
 
 function setupUpdateWatch() {
-  let baseline = null;      // signature of the build this tab is running
+  const running = BUILD_COMMIT !== "dev" ? `v:${BUILD_COMMIT}` : null;
+  let baseline = null;      // first signature read, for whatever `running` cannot answer
   let toastVisible = false; // a refresh toast is currently on screen
   let dismissed = false;    // user dismissed - stay quiet for the rest of the session
   let lastCheck = 0;
@@ -2374,7 +2439,24 @@ function setupUpdateWatch() {
     refresh.type = "button";
     refresh.className = "toast__action";
     refresh.textContent = "Refresh";
-    refresh.addEventListener("click", () => window.location.reload());
+    // GitHub Pages lets the browser keep every file for 10 minutes, so a plain
+    // reload soon after a deploy rebuilt the old app from that copy and the
+    // toast came straight back. Each file is fetched past that copy first,
+    // which also refreshes it (and, through the service worker, the offline
+    // one). Offline or slow, the reload still happens within a few seconds.
+    //
+    // The reload waits for each answer to START, not to finish. A reload that
+    // cuts a download short does not bring the old copy back: Chrome, Firefox
+    // and WebKit were each tested with a slow file, and each either finished
+    // it or dropped the old copy and fetched the file again. Waiting for the
+    // whole download bought nothing there and doubled the wait in WebKit,
+    // which fetched the file again on reload either way.
+    refresh.addEventListener("click", () => {
+      refresh.disabled = true;
+      const refetched = UPDATE_FINGERPRINT_ASSETS.map((u) => fetch(u, { cache: "reload" }).catch(() => {}));
+      const giveUp = new Promise((done) => setTimeout(done, 4000));
+      Promise.race([Promise.all(refetched), giveUp]).then(() => window.location.reload());
+    });
 
     const close = document.createElement("button");
     close.type = "button";
@@ -2403,7 +2485,10 @@ function setupUpdateWatch() {
 
     const sig = await fetchVersionSignature();
     if (!sig) return; // no reliable answer (e.g. dropped offline mid-check) - skip, keep baseline
-    if (baseline === null) { baseline = sig; return; } // first read = the build we booted with
+    // A commit is compared with the commit this tab runs. An asset hash (no
+    // version.json this time) cannot be, so it falls back to the first read.
+    if (running && sig.startsWith("v:")) { if (sig !== running) showUpdateToast(); return; }
+    if (baseline === null) { baseline = sig; return; }
     if (sig !== baseline) showUpdateToast();           // anything newer -> offer refresh
   }
 
@@ -2420,9 +2505,8 @@ async function init() {
   // loaded, and this tab's first render would save the old numbers back.
   // Nothing can have been typed here yet, so nothing is lost.
   prefs = loadPrefs();
-  noteBatteriesOnArrival(); // before attachEvents, so nothing can be typed first
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
-  fixTypedBatteries(); // after initMyCars: needs the saved cars and the car list
+  setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   attachEvents();
   boot();
 
