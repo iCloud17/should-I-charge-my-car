@@ -25,7 +25,7 @@ import {
   removeGoneMessage, nameWriteFailedMessage, numbersWriteFailedMessage, selectionWriteFailedMessage,
   resetConfirmQuestion, resetDoneMessage,
 } from "./myCarsUi.js";
-import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
+import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith, committedNumText, EXACT_NUMBER_FIELDS } from "./ui.js";
 import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip } from "./cardUi.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
@@ -1195,7 +1195,7 @@ function writeDisplayValues() {
 // and nothing else.
 function paintChargerFields() {
   paint("yourRate", prefs.yourRate, 6);
-  paint("sessionFee", prefs.sessionFee, 2);
+  paint("sessionFee", prefs.sessionFee, 6);
   paint("powerKw", prefs.powerKw, 2);
   // Dynamic pricing rows bake the symbol in at creation; refresh them too on a currency change.
   for (const el of document.querySelectorAll("#touRows .input-money__sym, #durRows .input-money__sym, #timeFeeRows .input-money__sym")) {
@@ -1701,22 +1701,15 @@ function attachEvents() {
     }
   });
 
-  // Numbers never need more than 2 decimals: round on commit (blur/Enter). This
-  // also normalizes a decimal comma to a dot so the displayed value is canonical.
+  // On commit (blur/Enter) a number field shows its canonical text: a decimal
+  // comma becomes a dot, prices keep up to 6 decimals and everything else 2, and
+  // junk (e.g. "abc" pasted on desktop) is cleared. See committedNumText.
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!isNumField(el) || el.value.trim() === "") return;
-    const n = parseNum(el.value);
-    if (Number.isFinite(n)) {
-      const rounded = Math.round(n * 100) / 100;
-      if (String(rounded) !== el.value) {
-        el.value = String(rounded);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    } else {
-      // No usable number (e.g. "abc") - clear it so the field never keeps junk
-      // once you leave it. (Mobile keypads block letters; this covers desktop.)
-      el.value = "";
+    const text = committedNumText(el.value, el.matches(EXACT_NUMBER_FIELDS) ? 6 : 2);
+    if (text !== el.value) {
+      el.value = text;
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
   });

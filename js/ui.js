@@ -32,6 +32,23 @@ export function parseNum(value) {
   return Number.isFinite(n) && n >= 0 ? n : NaN; // positive-only (0 and above)
 }
 
+// What a number field holds once it is committed (blur or Enter): the number
+// typed, with a decimal comma made a dot, rounded to `digits` decimals and
+// trailing zeros dropped. Empty when it is no number at all, so junk never
+// stays in the field.
+//
+// Prices, rates and tax (EXACT_NUMBER_FIELDS) commit at up to 6 decimals, the
+// same as they are painted. Committing every field at 2 turned a typed $3.899
+// gas price into $3.90, a 0.257/kWh rate into 0.26 and 8.875% tax into 8.88%,
+// and that is enough to flip a close verdict.
+export const EXACT_NUMBER_FIELDS = "#gasPrice, #yourRate, #sessionFee, .tou-rate, .dur-rate, .tf-rate, .tax-pct";
+export function committedNumText(value, digits) {
+  const n = parseNum(value);
+  if (!Number.isFinite(n)) return "";
+  const f = Math.pow(10, digits);
+  return String(Math.round(n * f) / f);
+}
+
 export function money(value, currency = "$", digits = 2) {
   if (!Number.isFinite(value)) return "-";
   const fixed = value.toFixed(digits);
