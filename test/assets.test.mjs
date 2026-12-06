@@ -15,6 +15,7 @@ import { effectivePerKwh, speedSummary } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed } from "../js/calc.js";
 import { parseNum } from "../js/ui.js";
 import { CUSTOM_CAR_ID } from "../js/myCars.js";
+import * as Units from "../js/units.js";
 
 const REPO = new URL("../", import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -455,6 +456,72 @@ test("the deploy stamps main.js with the commit it ships", { skip: process.platf
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// main.js's battery set-up run on stand-in page loads that share one device's
+// storage. Each load starts from what the last one saved, as the page does,
+// and `carsLoaded: false` is a load whose car list failed to download.
+function batteryDevice(saved) {
+  const src = read("../js/main.js");
+  const store = new Map(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]));
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+  };
+  const top = (name) => {
+    const found = stripComments(src).match(new RegExp(`^(?:const|let) ${name}\\b.*$`, "m"));
+    assert.ok(found, `${name} moved or was renamed`);
+    return found[0];
+  };
+  const lift = new Function("BATTERY", "localStorage", "getCar", "carsLoaded", [
+    `let prefs = JSON.parse(localStorage.getItem("prefs"));`,
+    `let myCars = carsLoaded ? JSON.parse(localStorage.getItem("cars")) : { v: 1, activeId: null, cars: [] };`,
+    `let myCarsLive = carsLoaded;`,
+    `const loadMyCars = () => JSON.parse(localStorage.getItem("cars"));`,
+    `const saveMyCars = (s) => { localStorage.setItem("cars", JSON.stringify(s)); return { ok: true }; };`,
+    `const savePrefs = (p) => localStorage.setItem("prefs", JSON.stringify(p));`,
+    ...["BATTERY_FIX_KEY", "batteryLive", "batteryForDisplay", "batteryToCanonical"].map(top),
+    ...["noteBatteriesOnArrival", "fixTypedBatteries", "batteryFixState", "setUpBatteryBox"].map((n) => `${bodyOf(src, n)}\n}`),
+    `setUpBatteryBox();`,
+    `return {`,
+    `  box: () => Math.round(batteryForDisplay(prefs.batteryKwh) * 100) / 100,`,
+    `  billed: () => prefs.batteryKwh,`,
+    `  type(v) { prefs = { ...prefs, batteryKwh: batteryToCanonical(v) }; savePrefs(prefs); },`,
+    `};`,
+  ].join("\n"));
+  return { load: ({ carsLoaded }) => lift(Units, localStorage, () => null, carsLoaded) };
+}
+
+// Someone who typed 10 kWh for their own car before the box started converting.
+const typedBeforeUpdate = () => ({
+  prefs: { carId: CUSTOM_CAR_ID, batteryKwh: 10, carOverrides: {} },
+  cars: { v: 1, activeId: null, cars: [] },
+});
+
+// A first load after the update that cannot fetch the car list still shows the battery size as it was typed.
+test("a typed battery size shows as typed when the car list fails to load", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  assert.equal(device.load({ carsLoaded: false }).box(), 10, "the box should not shrink the 10 its owner typed on a load without the car list");
+  assert.equal(device.load({ carsLoaded: true }).box(), 10, "the next load with the car list should still show 10");
+});
+
+// A size typed on that load is kept, not mistaken for the old number and converted again.
+test("a battery size typed while the car list is missing survives the next load", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  device.load({ carsLoaded: false }).type(8.8);
+  const next = device.load({ carsLoaded: true });
+  assert.equal(next.box(), 8.8, "the 8.8 typed on the load without the car list should still be in the box");
+  assert.ok(Math.abs(next.billed() - 10) < 1e-9, "and 8.8 kWh of battery should be billed as the 10 kWh a charger delivers for it");
+});
+
+// Once the fix has run, a load without the car list converts like any other, so nothing typed there is fixed twice.
+test("after the fix, a load without the car list still converts the battery size", () => {
+  const device = batteryDevice(typedBeforeUpdate());
+  device.load({ carsLoaded: true });
+  const offline = device.load({ carsLoaded: false });
+  assert.equal(offline.box(), 10, "the fixed number should still show as the 10 that was typed");
+  offline.type(12);
+  assert.equal(device.load({ carsLoaded: true }).box(), 12, "a 12 typed after the fix should come back as 12, not with the loss added again");
 });
 
 // The 1 to 2 transition, not the "has two cars" state. A range re-fires on

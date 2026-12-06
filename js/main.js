@@ -60,16 +60,21 @@ const setText = (el, text) => { if (text !== null) el.textContent = text; };
 
 // Above this, a stop-early recommendation reads as "partway", not "briefly".
 
-// The battery box shows usable size and stores charger energy (see units.js).
-// A slow first load after an update can pair this file with a cached units.js
-// from before the box converted, and calling a missing export would stop the
-// app from starting. That load then runs the old way throughout: the box
-// shows and stores the number as typed, and the one-time fix below waits for
-// a load that has it. Converting here without the fix would store a number
-// typed in that load the new way, and the fix would later add the loss again.
+// The battery box shows usable size and stores charger energy (see units.js),
+// but only once the saved numbers mean charger energy, which is after the
+// one-time fix below has run. Until then the load runs the old way
+// throughout: the box shows and stores the number as typed, and the fix
+// notes and converts it on a load that can. Converting before the fix would
+// show an old typed number about 12% low, and store a number typed then the
+// new way for the fix to add the loss to again. setUpBatteryBox decides.
+//
+// A slow first load after an update can also pair this file with a cached
+// units.js from before the box converted, and calling a missing export would
+// stop the app from starting. That load stays the old way too.
 const BATTERY = U.batteryForDisplay && U.batteryPairs && U.fixTypedBatteries ? U : null;
-const batteryForDisplay = BATTERY ? BATTERY.batteryForDisplay : (v) => v;
-const batteryToCanonical = BATTERY ? BATTERY.batteryToCanonical : (v) => v;
+let batteryLive = false;
+const batteryForDisplay = (v) => (batteryLive ? BATTERY.batteryForDisplay(v) : v);
+const batteryToCanonical = (v) => (batteryLive ? BATTERY.batteryToCanonical(v) : v);
 
 // The same goes for the newer exports below: a named import of one that a
 // cached cardUi.js or ui.js lacks would stop the app from starting. Such a
@@ -378,10 +383,11 @@ function initMyCars() {
 // kept, and adding the loss to either is worse than the rare write-back.
 const BATTERY_FIX_KEY = "sicc.batteryfix.v1";
 
-// On this build's first run, before anything can be typed, note every battery
-// number already saved. Those are the only ones the fix may change, so a
-// number typed later can never get the loss added twice. Needs no car list,
-// so it is taken even on a load whose dataset fetch failed.
+// On this build's first run with the car list, before anything can be typed,
+// note every battery number already saved. Those are the only ones the fix
+// may change, so a number typed later can never get the loss added twice.
+// A load without the car list takes no note: the box stays the old way on
+// that load, so a number typed there is one the note should catch next time.
 function noteBatteriesOnArrival() {
   if (!BATTERY) return;
   try {
@@ -410,6 +416,34 @@ function fixTypedBatteries() {
     savePrefs(prefs);
   }
   try { localStorage.setItem(BATTERY_FIX_KEY, JSON.stringify({ done: true })); } catch { /* retried next load */ }
+}
+
+// Where the fix stands: "pending" while a note waits for fixTypedBatteries
+// (the same test it uses to run), "none" before any note, else "done". An
+// unreadable key reads as "done": the fix can never run against it either.
+function batteryFixState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(BATTERY_FIX_KEY));
+    if (s === null) return "none";
+    return s && typeof s === "object" && !s.done && Array.isArray(s.arrived) ? "pending" : "done";
+  } catch {
+    return "done";
+  }
+}
+
+// Runs the fix if this load can, then sets whether the box converts. "none"
+// after a load with the car list means storage refused the note, so there is
+// nothing saved for the fix to protect. Without the car list it means the
+// note is still to come, and a number stored the new way now would get the
+// loss added again when it is taken.
+function setUpBatteryBox() {
+  if (!BATTERY) return;
+  if (myCarsLive) {
+    noteBatteriesOnArrival();
+    fixTypedBatteries();
+  }
+  const fix = batteryFixState();
+  batteryLive = fix === "done" || (fix === "none" && myCarsLive);
 }
 
 // The saved record for the car on screen, and only when both stores agree that
@@ -2435,9 +2469,8 @@ async function init() {
   // loaded, and this tab's first render would save the old numbers back.
   // Nothing can have been typed here yet, so nothing is lost.
   prefs = loadPrefs();
-  noteBatteriesOnArrival(); // before attachEvents, so nothing can be typed first
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
-  fixTypedBatteries(); // after initMyCars: needs the saved cars and the car list
+  setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   attachEvents();
   boot();
 
