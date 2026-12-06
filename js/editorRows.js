@@ -134,7 +134,11 @@ export function readDurationTiers() {
     const start = Number.isFinite(num) ? (unit === "hr" ? num * 60 : num) : 0;
     tiers.push({ start, rate });
   }
-  return tiers;
+  // The price has to be set from the start (0 min), as the editor's hint asks.
+  // Without one, the first later tier would price the minutes before it too
+  // (an "after 60 min" rate billing a 45-minute charge), so the schedule reads
+  // as not priced yet and the card asks for it.
+  return tiers.some((t) => t.start === 0) ? tiers : [];
 }
 
 // Build by-the-hour time-fee tiers from the editor rows: [{ start(min), perHour }].
