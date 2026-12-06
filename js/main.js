@@ -29,6 +29,7 @@ import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, described
 import * as UI from "./ui.js";
 import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "./cardUi.js";
 import * as Card from "./cardUi.js";
+import * as MyCars from "./myCars.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
 import {
@@ -72,9 +73,10 @@ const batteryToCanonical = BATTERY ? BATTERY.batteryToCanonical : (v) => v;
 
 // The same goes for the newer exports below: a named import of one that a
 // cached cardUi.js or ui.js lacks would stop the app from starting. Such a
-// load shows no best-value tip and commits number fields at 2 decimals, as
-// before; the next load has both files.
+// load shows no best-value tip, commits number fields at 2 decimals and saves
+// the whole car form on an edit, as before; the next load has every file.
 const bestValueTip = Card.bestValueTip || (() => null);
+const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const committedFieldText = UI.committedNumText
   ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? 6 : 2)
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
@@ -1681,7 +1683,8 @@ function attachEvents() {
   for (const id of CAR_EDIT_FIELDS) {
     $(id).addEventListener("input", () => {
       if (!prefs.carId) return;
-      const wrote = saveCarNumbers(readInputs());
+      // This field, not the whole form: see carEditPatch.
+      const wrote = saveCarNumbers(carEditPatch(activeSavedCar(), id, readInputs()));
       if (!wrote.ok) sayWriteRefused(numbersWriteFailedMessage(wrote.reason));
     });
   }

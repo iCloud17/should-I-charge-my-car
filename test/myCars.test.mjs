@@ -14,7 +14,7 @@ import {
   addMyCar, removeMyCar, setActiveMyCar, newMyCarId,
   reconcileMyCars, refreshMyCars,
   savedCarCeilingKw, savedCarNumbers, savedCarDraft,
-  activeMyCar, findMyCarByCarId, applyMyCarEdit, renameMyCar,
+  activeMyCar, findMyCarByCarId, applyMyCarEdit, renameMyCar, carEditPatch,
   CARS_V, MAX_MY_CARS,
 } from "../js/myCars.js";
 import { defaultPrefs, applyCarSelection, applyCarEdit, CAR_EDIT_FIELDS, MAX_CUSTOM_NAME_LEN, MAX_STORED_NUMBER } from "../js/storage.js";
@@ -1619,6 +1619,26 @@ test("DIVERGENCE PIN: the two stores hold the same numbers after every keystroke
 
   assert.deepEqual(prefs.carOverrides["volt-2018"], { mpg: 41, miPerKwh: 3.9, batteryKwh: 18 });
   assert.equal(prefs.carOverrides["volt-2018"].powerKw, undefined, "the outlet stayed out of the rollback store too");
+});
+
+// Another tab's edit of one number survives an edit of a different number in a tab whose form is older.
+test("an edit writes the field typed in, not the rest of an older form", () => {
+  const disk = addMyCar(emptyCarsState(), { carId: CUSTOM_CAR_ID, name: "Van", mpg: 50, miPerKwh: 3, batteryKwh: 10 }, getCar).state;
+  const record = disk.cars[0];
+  // This tab still shows the 40 MPG it had before the other tab changed it to 50.
+  const form = { mpg: 40, miPerKwh: 4, batteryKwh: 10, powerKw: 7.2 };
+  const out = applyMyCarEdit(disk, record.id, carEditPatch(record, "miPerKwh", form)).state.cars[0];
+  assert.equal(out.miPerKwh, 4, "the efficiency typed in this tab was not saved");
+  assert.equal(out.mpg, 50, "the other tab's MPG was overwritten by this tab's older form");
+});
+
+// A custom car saved before its numbers were filled in takes the rest from the form on its first edit, as it always has.
+test("an edit also saves the numbers the car has none of yet", () => {
+  const disk = addMyCar(emptyCarsState(), { carId: CUSTOM_CAR_ID, name: "Van", mpg: 40 }, getCar).state;
+  const record = disk.cars[0];
+  const form = { mpg: 41, miPerKwh: 3.45, batteryKwh: 2.8 };
+  const out = applyMyCarEdit(disk, record.id, carEditPatch(record, "mpg", form)).state.cars[0];
+  assert.deepEqual([out.mpg, out.miPerKwh, out.batteryKwh], [41, 3.45, 2.8], "the car did not keep the numbers it was shown with");
 });
 
 test("source guard: main.js writes both car stores from exactly one place", () => {
