@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
+import { readFileSync } from "node:fs";
 import {
   breakevenKwhPrice,
   powerAtSoc,
@@ -85,24 +85,26 @@ test("rateAtElapsed steps up by charging duration", () => {
   assert.equal(rateAtElapsed(tiers, 90), 0.50);
 });
 
+// A full charge bills exactly the energy the battery figure names, and with no fees the average price is the rate.
 test("chargeCurve: flat rate with no fees yields effective == rate", () => {
   const c = chargeCurve({
     batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 10,
     rateOf: () => 0.30, sessionFee: 0, timeTiers: [], breakeven: NaN,
   });
-  assert.ok(near(c.kwhIntoBattery, 10, 1e-3));
-  assert.ok(near(c.kwhFromCharger, 10 / 0.88, 1e-3)); // post-loss energy
-  assert.ok(near(c.effectivePerKwh, 0.30, 1e-6));      // fee-free average == rate
-  assert.ok(c.fullMinutes > 0);
-  assert.equal(c.soc, 100);
+  assert.ok(near(c.kwhFromCharger, 10, 1e-3), `a 10 kWh full charge should bill 10 kWh, got ${c.kwhFromCharger}: charging losses are already in the figure`);
+  assert.ok(near(c.kwhIntoBattery, c.kwhFromCharger, 1e-9), "the range reads kwhIntoBattery, so it must be the same energy the charger bills");
+  assert.ok(near(c.effectivePerKwh, 0.30, 1e-6), "with no fees the average price should equal the rate");
+  assert.ok(c.fullMinutes > 0, "a charge with energy and power should take time");
+  assert.equal(c.soc, 100, "an uncapped charge should reach its target");
 });
 
+// A one-time fee is spread over the energy actually billed.
 test("chargeCurve: a session fee raises the effective price by fee/kWh", () => {
   const c = chargeCurve({
     batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 10,
     rateOf: () => 0.30, sessionFee: 2, timeTiers: [], breakeven: NaN,
   });
-  assert.ok(near(c.effectivePerKwh, 0.30 + 2 / (10 / 0.88), 1e-6));
+  assert.ok(near(c.effectivePerKwh, 0.30 + 2 / 10, 1e-6), `a $2 fee over 10 kWh should add 20 cents per kWh, got ${c.effectivePerKwh}`);
 });
 
 test("chargeCurve: tax scales the whole bill (energy + fees)", () => {
@@ -213,4 +215,77 @@ test("chargeCurve: no best-value stop when charging never beats gas", () => {
   assert.equal(c.everWorth, false);
   assert.equal(c.bestMin, 0);
   assert.ok(Number.isNaN(c.bestEffectivePerKwh));
+});
+
+// --- A listed car's battery figure is wall energy, counted once ---------------
+//
+// The dataset's batteryKwh is EPA electric range x EPA kWh per 100 miles, and
+// the EPA measures that at the wall, charging losses included. These pin that
+// a charge bills it once, on the dataset's own rows.
+
+const DATASET = JSON.parse(readFileSync(new URL("../data/phevs.json", import.meta.url), "utf8")).cars;
+const listedCar = (id) => {
+  const car = DATASET.find((c) => c.id === id);
+  assert.ok(car, `${id} is no longer in data/phevs.json, so this test checks nothing`);
+  return car;
+};
+const fullCharge = (car, over = {}) => chargeCurve({
+  batteryKwh: car.batteryKwh, startPct: 0, targetPct: 100, powerKw: car.chargeKw, rateOf: () => 0.18, ...over,
+});
+
+// An empty-to-full RAV4 Prime at 18 cents costs what the EPA's own numbers say: 15.1 kWh, $2.72.
+test("a listed car's full charge bills its EPA wall energy once", () => {
+  const c = fullCharge(listedCar("toyota-rav4-phev-awd-2025"));
+  assert.ok(near(c.kwhFromCharger, 15.1, 1e-9), `42 mi x 36 kWh/100 mi is 15.1 kWh at the wall, but the charge billed ${c.kwhFromCharger.toFixed(2)}`);
+  assert.ok(near(c.totalCost, 15.1 * 0.18, 1e-9), `15.1 kWh at 18 cents is $2.72, but the total was $${c.totalCost.toFixed(2)}`);
+});
+
+// The estimated full-charge time stays close to the EPA's measured 240 V time instead of running a fifth over.
+test("a listed car's full charge takes about the EPA's 240 V charging time", () => {
+  const epaHours = { "toyota-rav4-phev-awd-2025": 4.5, "toyota-prius-phev-2025": 4.0, "chrysler-pacifica-hybrid-2026": 2.0 };
+  for (const [id, hours] of Object.entries(epaHours)) {
+    const ratio = fullCharge(listedCar(id)).fullMinutes / 60 / hours;
+    assert.ok(ratio > 1 && ratio < 1.1, `${id} took ${ratio.toFixed(3)}x the EPA's ${hours} h; only the taper near full should add time`);
+  }
+});
+
+// Every car on the list bills what its EPA range and efficiency imply for a full charge, and that energy still drives its EPA range.
+test("every listed car bills its EPA full-charge energy and reaches its EPA range", () => {
+  const sized = DATASET.filter((c) => c.batteryKwh > 0);
+  assert.ok(sized.length > 400, `only ${sized.length} sized cars found: the dataset scan broke`);
+  for (const car of sized) {
+    const c = chargeCurve({ batteryKwh: car.batteryKwh, startPct: 0, targetPct: 100, powerKw: car.chargeKw || 6.6, rateOf: () => 0.2 });
+    // Range divided by miles per wall kWh is the wall energy; the dataset rounds both, so allow 2%. A second loss factor is 13.6%.
+    const epaKwh = car.evRangeMi / car.miPerKwh;
+    assert.ok(Math.abs(c.kwhFromCharger / epaKwh - 1) < 0.02, `${car.id} billed ${c.kwhFromCharger.toFixed(2)} kWh, but ${car.evRangeMi} mi at ${car.miPerKwh} mi/kWh is ${epaKwh.toFixed(2)}`);
+    assert.equal(Math.round(car.miPerKwh * c.kwhIntoBattery), car.evRangeMi, `${car.id} no longer adds its EPA range on a full charge`);
+  }
+});
+
+// A session fee is spread over the energy really billed, so a $1.10 fee on a 17-cent charge is a toss-up, not a clear win.
+test("a session fee is spread over the real energy and can tip the verdict", () => {
+  const c = fullCharge(listedCar("toyota-rav4-phev-awd-2025"), { rateOf: () => 0.17, sessionFee: 1.10 });
+  assert.ok(near(c.effectivePerKwh, 0.17 + 1.10 / 15.1, 1e-9), `$1.10 over 15.1 kWh adds 7.3 cents, but the effective price was ${c.effectivePerKwh.toFixed(4)}`);
+  assert.equal(verdict(c.effectivePerKwh, 0.25), "close", "at a 25 cent break-even, 24.3 cents is within the toss-up band");
+});
+
+// A Prius that finishes in under four hours pays nothing at a "free for 4 hours, then $5/hr" station.
+test("a charge that finishes inside a free-hours window pays no time fee", () => {
+  const prius = listedCar("toyota-prius-phev-2025");
+  const be = breakevenKwhPrice({ gasPrice: 4, mpg: prius.mpg, miPerKwh: prius.miPerKwh });
+  const c = fullCharge(prius, {
+    startPct: 10, rateOf: () => 0.20, breakeven: be,
+    timeTiers: [{ start: 0, perHour: 0 }, { start: 240, perHour: 5 }],
+  });
+  assert.ok(c.fullMinutes < 240, `10% to full at 2.9 kW should finish inside the free 4 hours, took ${c.fullMinutes.toFixed(0)} min`);
+  assert.equal(c.timeFee, 0, "a charge that ends inside the free window must not pay the hourly rate");
+  assert.equal(verdict(c.effectivePerKwh, be), "worth", "20 cents with no time fee beats a 28.8 cent break-even");
+});
+
+// Two hours on a capped charge credits all the energy drawn, so the battery reaches 45%, not 40%.
+test("a time-capped charge credits all the energy drawn to the state of charge", () => {
+  const c = fullCharge(listedCar("toyota-rav4-phev-awd-2025"), { capMinutes: 120 });
+  assert.ok(near(c.kwhFromCharger, 6.8, 1e-9), `two hours at 3.4 kW draws 6.8 kWh, got ${c.kwhFromCharger}`);
+  assert.ok(near(c.kwhIntoBattery, c.kwhFromCharger, 1e-9), "the range reads kwhIntoBattery, so it must be the energy drawn");
+  assert.ok(near(c.soc, (6.8 / 15.1) * 100, 1e-6), `6.8 of 15.1 kWh is 45%, but the charge reached ${c.soc.toFixed(1)}%`);
 });

@@ -57,6 +57,17 @@ const setText = (el, text) => { if (text !== null) el.textContent = text; };
 
 // Above this, a stop-early recommendation reads as "partway", not "briefly".
 
+// The battery box shows usable size and stores charger energy (see units.js).
+// A slow first load after an update can pair this file with a cached units.js
+// from before the box converted, and calling a missing export would stop the
+// app from starting. That load then runs the old way throughout: the box
+// shows and stores the number as typed, and the one-time fix below waits for
+// a load that has it. Converting here without the fix would store a number
+// typed in that load the new way, and the fix would later add the loss again.
+const BATTERY = U.batteryForDisplay && U.batteryPairs && U.fixTypedBatteries ? U : null;
+const batteryForDisplay = BATTERY ? BATTERY.batteryForDisplay : (v) => v;
+const batteryToCanonical = BATTERY ? BATTERY.batteryToCanonical : (v) => v;
+
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
   const system = prefs.units;
@@ -69,7 +80,7 @@ function readInputs() {
     yourRate: read("yourRate", asTyped), // $/kWh is universal
     mpg: read("mpg", (v) => U.economyToCanonical(v, system)),
     miPerKwh: read("miPerKwh", (v) => U.efficiencyToCanonical(v, system)),
-    batteryKwh: read("batteryKwh", asTyped),
+    batteryKwh: read("batteryKwh", batteryToCanonical),
     sessionFee: read("sessionFee", asTyped) || 0,
     powerKw: read("powerKw", asTyped),
     startPct: parseNum($("startPct").value),
@@ -305,6 +316,52 @@ function initMyCars() {
     myCars = emptyCarsState();
     myCarsLive = false;
   }
+}
+
+// --- One-time fix for battery sizes typed before the box converted ----------
+// See units.js. Its own key, which older builds never touch, holds
+// { arrived: [[carId, kWh], ...] } until the fix has run, then { done: true }.
+//
+// It runs once and is never re-applied. A tab left open since before the
+// update can still save its old numbers back over the fixed ones (every
+// render saves the whole in-memory prefs), and those would stay about 12%
+// low. Re-applying the fix to repair that was tried and dropped: by then an
+// old number can also be one the fix produced, or a list number a custom car
+// kept, and adding the loss to either is worse than the rare write-back.
+const BATTERY_FIX_KEY = "sicc.batteryfix.v1";
+
+// On this build's first run, before anything can be typed, note every battery
+// number already saved. Those are the only ones the fix may change, so a
+// number typed later can never get the loss added twice. Needs no car list,
+// so it is taken even on a load whose dataset fetch failed.
+function noteBatteriesOnArrival() {
+  if (!BATTERY) return;
+  try {
+    if (localStorage.getItem(BATTERY_FIX_KEY) !== null) return;
+    localStorage.setItem(BATTERY_FIX_KEY, JSON.stringify({ arrived: BATTERY.batteryPairs(prefs, loadMyCars()) }));
+  } catch { /* storage unavailable: nothing was saved to fix either */ }
+}
+
+// Adds the loss to the typed numbers noted on arrival. Needs the car list to
+// tell a list number from a typed one, so it waits for a load that has it.
+// The saved cars are written first because that store can refuse; on a
+// refusal nothing is marked done and the next load tries again.
+function fixTypedBatteries() {
+  if (!BATTERY || !myCarsLive) return;
+  let state;
+  try { state = JSON.parse(localStorage.getItem(BATTERY_FIX_KEY)); } catch { return; }
+  if (!state || typeof state !== "object" || state.done || !Array.isArray(state.arrived)) return;
+  const fixed = BATTERY.fixTypedBatteries(prefs, myCars, state.arrived, getCar);
+  if (fixed.carsChanged) {
+    const wrote = saveMyCars(fixed.cars);
+    if (!wrote.ok) return;
+    myCars = fixed.cars;
+  }
+  if (fixed.prefsChanged) {
+    prefs = fixed.prefs;
+    savePrefs(prefs);
+  }
+  try { localStorage.setItem(BATTERY_FIX_KEY, JSON.stringify({ done: true })); } catch { /* retried next load */ }
 }
 
 // The saved record for the car on screen, and only when both stores agree that
@@ -1193,7 +1250,7 @@ function writeDisplayValues() {
   paint("gasPrice", U.gasPriceForDisplay(prefs.gasPrice, s), 6, prefs.gasPrice);
   paint("mpg", U.economyForDisplay(prefs.mpg, s), 2, prefs.mpg);
   paint("miPerKwh", U.efficiencyForDisplay(prefs.miPerKwh, s), 2, prefs.miPerKwh);
-  paint("batteryKwh", prefs.batteryKwh, 2);
+  paint("batteryKwh", batteryForDisplay(prefs.batteryKwh), 2, prefs.batteryKwh);
   paintChargerFields();
   $("startPct").value = prefs.startPct;
   $("targetPct").value = prefs.targetPct;
@@ -2359,7 +2416,13 @@ function setupUpdateWatch() {
 
 async function init() {
   await loadCars();
+  // Read again: another tab may have run the battery fix while the car list
+  // loaded, and this tab's first render would save the old numbers back.
+  // Nothing can have been typed here yet, so nothing is lost.
+  prefs = loadPrefs();
+  noteBatteriesOnArrival(); // before attachEvents, so nothing can be typed first
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
+  fixTypedBatteries(); // after initMyCars: needs the saved cars and the car list
   attachEvents();
   boot();
 

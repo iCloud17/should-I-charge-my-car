@@ -6,7 +6,9 @@
 //   mpg        = comb08  (combined gasoline MPG, charge-sustaining)
 //   miPerKwh   = 100 / combE  (combE is combined electricity use, kWh per 100 mi)
 //   evRangeMi  = 0.55*rangeCityA + 0.45*rangeHwyA  (EPA electric-only range)
-//   batteryKwh = evRangeMi * combE / 100  (estimated *usable* pack energy)
+//   batteryKwh = evRangeMi * combE / 100  (energy from the wall for a full
+//                charge: the EPA measures combE at the wall, so charging losses
+//                are already in it, and the app adds none on top)
 //
 // Usage:  node scripts/seed.mjs            (downloads the CSV if not cached)
 //         node scripts/seed.mjs --year 2021 (min model year; default 2021)
@@ -121,7 +123,8 @@ async function main() {
     _note:
       "PHEVs (atvType='Plug-in Hybrid'), every model year >= " +
       MIN_YEAR + ". mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA " +
-      "electric range, batteryKwh=estimated usable energy. All values user-editable.",
+      "electric range, batteryKwh=energy from the wall for a full charge (losses included). " +
+      "All values user-editable.",
     cars,
   };
 

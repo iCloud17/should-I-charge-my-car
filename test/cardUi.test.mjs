@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "../js/cardUi.js";
-import { rateAtTime, rateAtElapsed } from "../js/calc.js";
+import { rateAtTime, rateAtElapsed, chargeCurve } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
 
@@ -818,7 +818,7 @@ const ADVANCED_MODEL = () => ({
   m: { miPerKwh: 3.5, powerKw: 7.2 },
   cur: "$",
   units: "imperial",
-  session: { kwhIntoBattery: 10, kwhFromCharger: 11.36, minutes: 90, totalCost: 3.25 },
+  session: { kwhIntoBattery: 10, kwhFromCharger: 10, minutes: 90, totalCost: 3.25 },
   effective: 0.15,
   timeFee: 0,
   drawKw: 7.2,
@@ -878,6 +878,13 @@ test("a charger at the cap tolerance keeps the generic time label", () => {
 test("metric and kmL units show distance in kilometers with the matching label", () => {
   assert.equal(advanced({ units: "metric" }).range.text, "56 km \u00b7 10.0 kWh");
   assert.equal(advanced({ units: "kmL" }).range.text, "56 km \u00b7 10.0 kWh");
+});
+
+// Two hours at 3.4 kW on a RAV4 Prime adds all 6.8 kWh it drew, about 19 miles, not the 17 a second loss factor left.
+test("a capped charge shows the range of all the energy the charger delivered", () => {
+  const session = chargeCurve({ batteryKwh: 15.1, startPct: 0, targetPct: 100, powerKw: 3.4, rateOf: () => 0.18, capMinutes: 120 });
+  const view = advanced({ m: { miPerKwh: 2.78, powerKw: 3.4 }, drawKw: 3.4, session });
+  assert.equal(view.range.text, "19 mi \u00b7 6.8 kWh", "2.78 mi/kWh x 6.8 kWh is 18.9 mi, and the kWh shown should be what the charger billed");
 });
 
 test("a known battery without miPerKwh calls the row energy, not range", () => {

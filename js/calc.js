@@ -140,6 +140,16 @@ export function timeFeeCost(tiers, minutes) {
  *    taper this peak sits below 100%. Only set when some stop actually saves
  *    money (needs `breakeven` > 0); otherwise `bestMin` stays 0.
  *
+ * `batteryKwh` is the energy a charger delivers to fill the battery from empty
+ * to full, charging losses included. For a car from the list it is the EPA's
+ * electric range times its kWh per 100 miles, which the EPA measures at the
+ * wall outlet. So no loss factor goes on top: a 0.88 here used to count the
+ * losses a second time and billed 13.6% too much energy and time. The share
+ * of it this charge adds is what the charger bills, and `kwhIntoBattery` and
+ * `kwhFromCharger` are the same number. Both stay in the result because the
+ * service worker can pair this file with an older cached cardUi.js or main.js,
+ * which read `kwhIntoBattery` for the range.
+ *
  * `rateOf(clockMin, elapsedMin)` returns the energy $/kWh at a point in the
  * session (constant for flat pricing). Fees included: a one-time `sessionFee`
  * and a by-the-hour `timeTiers` fee. Everything is billed against energy pulled
@@ -159,7 +169,6 @@ export function chargeCurve({
   breakeven = NaN,
   capMinutes = Infinity,
   startClockMin = 0,
-  chargeEfficiency = 0.88,
   kneePct = 92.5,
   taperEndFactor = 0.25,
 }) {
@@ -175,12 +184,12 @@ export function chargeCurve({
   if (!(target > start) || !(batteryKwh > 0) || !(powerKw > 0)) return empty;
 
   const stepPct = 0.5;
-  const battPerStep = batteryKwh * (stepPct / 100);
-  const chargerPerStep = chargeEfficiency > 0 ? battPerStep / chargeEfficiency : battPerStep;
+  const kwhPerStep = batteryKwh * (stepPct / 100);
   const capHours = capMinutes / 60;
-  const socOf = (kwhInto) => start + (kwhInto / batteryKwh) * 100;
+  const socOf = (kwhIn) => start + (kwhIn / batteryKwh) * 100;
 
-  let kwhIntoBattery = 0, kwhFromCharger = 0, hours = 0, energyCost = 0;
+  // One energy total, reported as both kwhFromCharger and kwhIntoBattery.
+  let kwh = 0, hours = 0, energyCost = 0;
   let snap = null; // partial result at the cap
   let everWorth = false, worthLimitMin = 0, worthLimitSoc = start;
   // Most-savings point. bestSav starts at 0 so it's only recorded when a stop
@@ -190,7 +199,7 @@ export function chargeCurve({
   for (let soc = start; soc < target; soc += stepPct) {
     const frac = Math.min(stepPct, target - soc) / stepPct;
     const p = powerAtSoc(soc, powerKw, kneePct, taperEndFactor);
-    const stepHours = (chargerPerStep * frac) / p;
+    const stepHours = (kwhPerStep * frac) / p;
     const elapsedMin = hours * 60;
     const clockMin = (((startClockMin + elapsedMin) % 1440) + 1440) % 1440;
     const rate = rateOf(clockMin, elapsedMin);
@@ -199,23 +208,21 @@ export function chargeCurve({
     if (!snap && hours + stepHours >= capHours) {
       const rem = Math.max(0, capHours - hours);
       const f2 = stepHours > 0 ? rem / stepHours : 0;
-      const kwhFromCap = kwhFromCharger + chargerPerStep * frac * f2;
-      const kwhIntoCap = kwhIntoBattery + battPerStep * frac * f2;
-      const energyCap = energyCost + (Number.isFinite(rate) ? rate : 0) * chargerPerStep * frac * f2;
+      const kwhCap = kwh + kwhPerStep * frac * f2;
+      const energyCap = energyCost + (Number.isFinite(rate) ? rate : 0) * kwhPerStep * frac * f2;
       const timeFeeCap = timeFeeCost(timeTiers, capHours * 60);
       const totalCap = (sessionFee + energyCap + timeFeeCap) * taxFactor;
       snap = {
-        kwhIntoBattery: kwhIntoCap, kwhFromCharger: kwhFromCap, minutes: capHours * 60,
-        soc: socOf(kwhIntoCap), energyCost: energyCap, timeFee: timeFeeCap, totalCost: totalCap,
-        effectivePerKwh: kwhFromCap > 0 ? totalCap / kwhFromCap : NaN,
+        kwhIntoBattery: kwhCap, kwhFromCharger: kwhCap, minutes: capHours * 60,
+        soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, totalCost: totalCap,
+        effectivePerKwh: kwhCap > 0 ? totalCap / kwhCap : NaN,
       };
     }
 
     // Advance the full integration by the whole step.
-    const kwhStep = chargerPerStep * frac;
-    kwhFromCharger += kwhStep;
+    const kwhStep = kwhPerStep * frac;
+    kwh += kwhStep;
     energyCost += (Number.isFinite(rate) ? rate : 0) * kwhStep;
-    kwhIntoBattery += battPerStep * frac;
     hours += stepHours;
 
     // Walk the all-in price along the charge (needs a break-even to compare to):
@@ -223,13 +230,13 @@ export function chargeCurve({
     //    whose marginal cost still beats gas adds savings, so the peak sits where
     //    the marginal kWh crosses break-even (past the taper knee, below 100%).
     //  - worth limit: the last point whose running average still beats gas.
-    if (breakeven > 0 && kwhFromCharger > 0) {
+    if (breakeven > 0 && kwh > 0) {
       const connectedMin = hours * 60;
       const total = (sessionFee + energyCost + timeFeeCost(timeTiers, connectedMin)) * taxFactor;
-      const eff = total / kwhFromCharger;
-      const sav = breakeven * kwhFromCharger - total;
-      if (sav > bestSav) { bestSav = sav; bestMin = connectedMin; bestSoc = socOf(kwhIntoBattery); bestEff = eff; }
-      if (eff <= breakeven) { everWorth = true; worthLimitMin = connectedMin; worthLimitSoc = socOf(kwhIntoBattery); }
+      const eff = total / kwh;
+      const sav = breakeven * kwh - total;
+      if (sav > bestSav) { bestSav = sav; bestMin = connectedMin; bestSoc = socOf(kwh); bestEff = eff; }
+      if (eff <= breakeven) { everWorth = true; worthLimitMin = connectedMin; worthLimitSoc = socOf(kwh); }
     }
   }
 
@@ -237,9 +244,9 @@ export function chargeCurve({
   const fullTimeFee = timeFeeCost(timeTiers, fullMinutes);
   const fullTotal = (sessionFee + energyCost + fullTimeFee) * taxFactor;
   const full = {
-    kwhIntoBattery, kwhFromCharger, minutes: fullMinutes, soc: target,
+    kwhIntoBattery: kwh, kwhFromCharger: kwh, minutes: fullMinutes, soc: target,
     energyCost, timeFee: fullTimeFee, totalCost: fullTotal,
-    effectivePerKwh: kwhFromCharger > 0 ? fullTotal / kwhFromCharger : NaN,
+    effectivePerKwh: kwh > 0 ? fullTotal / kwh : NaN,
   };
   const display = snap || full; // cap beyond the full charge → show the full charge
   return {

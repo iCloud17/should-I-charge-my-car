@@ -15,10 +15,16 @@ import {
   miPerKwhFromKmPerKwh,
   efficiencyToCanonical,
   canonicalFromField,
+  batteryForDisplay,
+  batteryToCanonical,
+  batteryPairs,
+  fixTypedBatteries,
   LITERS_PER_GALLON,
   KM_PER_MILE,
   IMP_PER_US_MPG,
 } from "../js/units.js";
+import { chargeCurve } from "../js/calc.js";
+import { numText } from "../js/cardUi.js";
 
 const approx = (a, b, eps = 1e-6) =>
   assert.ok(Math.abs(a - b) <= eps, `expected ${a} ~= ${b}`);
@@ -196,4 +202,107 @@ test("an empty or unset field falls through to the conversion in every system", 
     assert.ok(!Number.isFinite(got), `blank stays unset in ${system}`);
   }
   assert.equal(canonicalFromField("7", undefined, (t) => Number(t)), 7, "no painted record at all");
+});
+
+// --- The battery box: usable size on screen, charger energy underneath -------
+
+// One writeDisplayValues pass over the battery field, then the full charge the
+// math bills for whatever the field holds afterwards.
+const paintBattery = (stored) => ({ text: show(batteryForDisplay(stored)), value: stored });
+const fullChargeKwh = (field, shown) => chargeCurve({
+  batteryKwh: canonicalFromField(shown, field, (t) => batteryToCanonical(Number(t))),
+  startPct: 0, targetPct: 100, powerKw: 100,
+}).kwhFromCharger;
+
+// A RAV4 from the list shows its usable size in the box, and leaving it alone still bills the EPA's 15.1 kWh.
+test("a listed car shows its usable battery size without changing the bill", () => {
+  const field = paintBattery(15.1);
+  assert.equal(field.text, "13.29", "the box should show the battery size an owner recognises, not the charger's 15.1");
+  approx(fullChargeKwh(field, field.text), 15.1);
+});
+
+// Someone who types their own battery size gets the charging loss added on top, as the app did before the fix.
+test("a typed battery size is billed with charging losses on top", () => {
+  const field = paintBattery(15.1);
+  const billed = fullChargeKwh(field, "13.3");
+  assert.ok(Math.abs(billed - 13.3 / 0.88) < 1e-9, `a typed 13.3 kWh battery should take about 15.11 kWh from the charger, got ${billed}`);
+});
+
+// A battery size someone typed must read back exactly as typed after a reload, not as a rounded neighbour.
+test("a typed battery size comes back as typed", () => {
+  for (const typed of ["13.3", "8.8", "17.25", "62"]) {
+    const stored = batteryToCanonical(Number(typed));
+    assert.equal(paintBattery(stored).text, typed, `typing ${typed} and reloading should show ${typed} again`);
+  }
+});
+
+// An empty battery box means "no battery size", so it must stay empty instead of becoming 0.
+test("an empty battery box stays empty", () => {
+  assert.equal(numText(batteryForDisplay(null), 2), "", "an unset battery should paint as a blank box, not 0");
+  assert.ok(Number.isNaN(batteryToCanonical(NaN)), "a blank box should read back as unset, not 0");
+});
+
+// --- The one-time fix for battery sizes typed before the box converted ------
+
+const RAV4_ROW = { id: "rav4", batteryKwh: 15.1 };
+const rowOf = (id) => (id === RAV4_ROW.id ? RAV4_ROW : null);
+const CUSTOM = "__custom__";
+
+// What an old build left behind: a RAV4 picked from the list with an edited
+// battery, a custom car on screen, and saved cars both edited and untouched.
+const oldPrefs = () => ({
+  carId: CUSTOM, mpg: 40, miPerKwh: 3, batteryKwh: 12,
+  carOverrides: { rav4: { mpg: 41, miPerKwh: 2.78, batteryKwh: 13.3 }, [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: 12 } },
+});
+const oldCars = () => ({ v: 1, activeId: null, cars: [
+  { id: "a1", carId: CUSTOM, label: "", name: "Mine", batteryKwh: 12 },
+  { id: "a2", carId: "rav4", label: "RAV4", name: "", batteryKwh: 15.1 },
+  { id: "a3", carId: "rav4", label: "RAV4", name: "Spare" },
+] });
+
+// Someone who typed 12 before the update still sees 12 in the box, and is now billed for 12 plus the charging loss.
+test("a battery size typed before the update keeps showing as typed", () => {
+  const arrived = batteryPairs(oldPrefs(), oldCars());
+  const { prefs, cars, prefsChanged, carsChanged } = fixTypedBatteries(oldPrefs(), oldCars(), arrived, rowOf);
+  assert.ok(prefsChanged && carsChanged, "there were typed sizes to fix in both stores");
+  assert.equal(paintBattery(prefs.batteryKwh).text, "12", "the custom car on screen should still show the 12 its owner typed");
+  assert.equal(paintBattery(prefs.carOverrides[CUSTOM].batteryKwh).text, "12", "its saved override should show 12 too");
+  assert.equal(paintBattery(cars.cars[0].batteryKwh).text, "12", "the saved custom car should show 12 when switched to");
+  assert.equal(paintBattery(prefs.carOverrides.rav4.batteryKwh).text, "13.3", "an edited RAV4 battery should still show the 13.3 that was typed");
+  approx(fullChargeKwh(paintBattery(prefs.batteryKwh), "12"), 12 / 0.88);
+});
+
+// A number from the car list already includes the loss, so the fix must leave every copy of it alone.
+test("list numbers are left alone", () => {
+  const arrived = batteryPairs(oldPrefs(), oldCars());
+  const { cars } = fixTypedBatteries(oldPrefs(), oldCars(), arrived, rowOf);
+  assert.equal(cars.cars[1].batteryKwh, 15.1, "a saved RAV4 holding the list's 15.1 must keep billing 15.1");
+  assert.equal("batteryKwh" in cars.cars[2], false, "a saved car with no number of its own must keep inheriting the list's");
+});
+
+// A battery size typed after the update already went through the new conversion, so the fix must never add the loss to it again.
+test("a number typed after the update is never fixed", () => {
+  const arrived = batteryPairs(oldPrefs(), oldCars());
+  const typedLater = batteryToCanonical(12);
+  const later = { ...oldPrefs(), batteryKwh: typedLater, carOverrides: { [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: typedLater } } };
+  const { prefs } = fixTypedBatteries(later, { v: 1, activeId: null, cars: [] }, arrived, rowOf);
+  assert.equal(prefs.batteryKwh, typedLater, "a size typed on the new build is already right and must stay exactly as stored");
+  assert.equal(paintBattery(prefs.batteryKwh).text, "12", "and the box should still show the 12 that was typed");
+});
+
+// Nothing saved, or only list numbers, means there is nothing to fix and nothing should change.
+test("a fresh install or an untouched list car changes nothing", () => {
+  const fresh = { carId: null, mpg: null, miPerKwh: null, batteryKwh: null, carOverrides: {} };
+  assert.deepEqual(batteryPairs(fresh, { v: 1, activeId: null, cars: [] }), [], "a fresh install has no battery numbers to note");
+  const listOnly = { carId: "rav4", mpg: 38, miPerKwh: 2.78, batteryKwh: 15.1, carOverrides: {} };
+  const result = fixTypedBatteries(listOnly, { v: 1, activeId: null, cars: [] }, batteryPairs(listOnly, null), rowOf);
+  assert.ok(!result.prefsChanged && !result.carsChanged, "an untouched list car has nothing typed to fix, so nothing is rewritten");
+  assert.equal(result.prefs.batteryKwh, 15.1, "and its number stays the list's");
+});
+
+// Adjust details works before any car is picked, so a battery size typed there on the old build must keep showing as typed too.
+test("a battery size typed with no car picked is fixed too", () => {
+  const noCar = { carId: null, mpg: 40, miPerKwh: 3, batteryKwh: 12, carOverrides: {} };
+  const { prefs } = fixTypedBatteries(noCar, null, batteryPairs(noCar, null), rowOf);
+  assert.equal(paintBattery(prefs.batteryKwh).text, "12", "the 12 typed with no car picked should still show 12");
 });

@@ -2,7 +2,7 @@
   "_source": "US DOE/EPA fueleconomy.gov bulk data (vehicles.csv)",
   "_sourceUrl": "https://www.fueleconomy.gov/feg/epadata/vehicles.csv",
   "_generatedAt": "2026-07-23",
-  "_note": "PHEVs (atvType='Plug-in Hybrid'), every model year >= 2012. mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=estimated usable energy. chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated battery), user-editable.",
+  "_note": "PHEVs (atvType='Plug-in Hybrid'), every model year >= 2012. mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=energy from the wall for a full charge (EPA range x combE/100; EPA measures combE at the wall, so charging losses are included). chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated full charge), user-editable.",
   "cars": [
     {
       "id": "alfa-romeo-tonale-eawd-2025",

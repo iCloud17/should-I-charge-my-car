@@ -118,6 +118,94 @@ export function gasPriceForDisplay(perGallon, system) {
   return system === "imperial" ? perGallon : perLiterFromPerGallon(perGallon);
 }
 
+// The battery box shows the car's usable battery size, the number owners know.
+// Underneath, every stored number, the car list and calc.js keep what a
+// charger delivers for a full charge (the list builds it from EPA figures
+// measured at the wall), so only the box converts. About 12% is lost as heat
+// on the way in, so the battery keeps 0.88 of what the charger delivers.
+export const CHARGE_EFFICIENCY = 0.88;
+export function batteryForDisplay(chargerKwh) {
+  if (!Number.isFinite(chargerKwh)) return chargerKwh;
+  return chargerKwh * CHARGE_EFFICIENCY;
+}
+export function batteryToCanonical(batteryKwh) {
+  if (!Number.isFinite(batteryKwh)) return batteryKwh;
+  return batteryKwh / CHARGE_EFFICIENCY;
+}
+
+// --- One-time fix for battery sizes typed before the box converted ----------
+//
+// Before December 2026 the app stored what the box showed: a list car's
+// number (already what a charger delivers) or a battery size someone typed
+// (not). Now every stored number means what a charger delivers, so each
+// battery size typed back then needs the loss added, once. The box then shows
+// exactly what was typed, and nobody has to do anything.
+//
+// It runs against the numbers saved when this build arrived, never against
+// whatever is saved now. Checking "same as the list?" on every load instead
+// would break the next time the car list changes: a saved copy of an old list
+// number would stop matching and get the loss added on top of the one it
+// already has.
+
+// "" stands in for "no car picked": Adjust details works on that screen too,
+// so a battery size can be saved there with no carId.
+const isPair = (p) => Array.isArray(p) && typeof p[0] === "string" && Number.isFinite(p[1]) && p[1] > 0;
+
+// The same number on the same car. Stored numbers come back bit for bit, so
+// this only has to absorb float noise.
+const samePair = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 1e-9;
+
+// Every battery number saved anywhere, as [carId, kWh] pairs: the per-model
+// overrides, the on-screen mirror, and every saved car.
+export function batteryPairs(prefs, carsState) {
+  const overrides = prefs?.carOverrides && typeof prefs.carOverrides === "object" ? prefs.carOverrides : {};
+  const saved = Array.isArray(carsState?.cars) ? carsState.cars : [];
+  const out = [];
+  for (const pair of [
+    ...Object.entries(overrides).map(([carId, ov]) => [carId, ov?.batteryKwh]),
+    [prefs?.carId || "", prefs?.batteryKwh],
+    ...saved.map((car) => [car?.carId, car?.batteryKwh]),
+  ]) {
+    if (isPair(pair) && !out.some((p) => samePair(p, pair))) out.push(pair);
+  }
+  return out;
+}
+
+// A list number sits within 0.01 kWh of its car's row (the list has one
+// decimal). Anything else was typed: a custom car, a car the list has since
+// dropped, or a number that differs from the row.
+const wasTyped = ([carId, kwh], getCar) => {
+  const row = getCar(carId);
+  return !(row && row.batteryKwh > 0 && Math.abs(kwh - row.batteryKwh) <= 0.01);
+};
+
+// Adds the loss to every saved copy of a typed number noted on arrival. Only
+// exact copies change, so a number typed after the update, which already went
+// through batteryToCanonical, is never touched. Pure: returns new prefs and
+// saved-cars state, and which of the two changed.
+export function fixTypedBatteries(prefs, carsState, arrived, getCar) {
+  const typed = (Array.isArray(arrived) ? arrived : []).filter((p) => isPair(p) && wasTyped(p, getCar));
+  let hit = false;
+  const fix = (carId, kwh) => {
+    if (!typed.some((p) => isPair([carId, kwh]) && samePair(p, [carId, kwh]))) return kwh;
+    hit = true;
+    return batteryToCanonical(kwh);
+  };
+
+  const overrides = prefs?.carOverrides && typeof prefs.carOverrides === "object" ? prefs.carOverrides : {};
+  const nextOverrides = {};
+  for (const [carId, ov] of Object.entries(overrides)) {
+    nextOverrides[carId] = ov && typeof ov === "object" && "batteryKwh" in ov ? { ...ov, batteryKwh: fix(carId, ov.batteryKwh) } : ov;
+  }
+  const nextPrefs = { ...prefs, carOverrides: nextOverrides, batteryKwh: fix(prefs?.carId || "", prefs?.batteryKwh) };
+  const prefsChanged = hit;
+
+  hit = false;
+  const saved = Array.isArray(carsState?.cars) ? carsState.cars : [];
+  const nextCars = { ...carsState, cars: saved.map((car) => ("batteryKwh" in (car || {}) ? { ...car, batteryKwh: fix(car.carId, car.batteryKwh) } : car)) };
+  return { prefs: nextPrefs, cars: nextCars, prefsChanged, carsChanged: hit };
+}
+
 // --- Reading a display field back -------------------------------------------
 // The canonical value behind a field, given `painted` ({ text, value }) as it
 // was last written. A field still holding exactly that text has not been

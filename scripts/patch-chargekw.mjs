@@ -8,7 +8,7 @@ import https from "node:https";
 // Field: charge240 = "time to charge an electric vehicle in hours at 240 V".
 //
 // Method: chargeKw = batteryKwh / charge240 - the effective AC power that moves
-// the (usable) battery energy in the EPA-measured time. Validated against known
+// a full charge's wall energy in the EPA-measured time. Validated against known
 // nameplate specs, this tracks the sticker value within ~15% for most models
 // (EPA's charge240 behaves like a simple energy/power figure, so no extra taper
 // correction is applied here - the app's own charge curve adds the near-full
@@ -78,7 +78,7 @@ async function main() {
     set++;
   }
 
-  j._note = "PHEVs (atvType='Plug-in Hybrid'), every model year >= 2012. mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=estimated usable energy. chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated battery), user-editable.";
+  j._note = "PHEVs (atvType='Plug-in Hybrid'), every model year >= 2012. mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=energy from the wall for a full charge (EPA range x combE/100; EPA measures combE at the wall, so charging losses are included). chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated full charge), user-editable.";
 
   fs.writeFileSync(DATA, JSON.stringify(j, null, 2) + "\n");
   console.log(`chargeKw set on ${set}/${j.cars.length} cars (${miss} without EPA charge240 match)`);
