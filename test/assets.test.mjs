@@ -481,7 +481,7 @@ function batteryDevice(saved) {
     `const saveMyCars = (s) => { localStorage.setItem("cars", JSON.stringify(s)); return { ok: true }; };`,
     `const savePrefs = (p) => localStorage.setItem("prefs", JSON.stringify(p));`,
     ...["BATTERY_FIX_KEY", "batteryLive", "batteryForDisplay", "batteryToCanonical"].map(top),
-    ...["noteBatteriesOnArrival", "fixTypedBatteries", "batteryFixState", "setUpBatteryBox"].map((n) => `${bodyOf(src, n)}\n}`),
+    ...["noteBatteriesOnArrival", "fixTypedBatteries", "batteryNoteTaken", "setUpBatteryBox"].map((n) => `${bodyOf(src, n)}\n}`),
     `setUpBatteryBox();`,
     `return {`,
     `  box: () => Math.round(batteryForDisplay(prefs.batteryKwh) * 100) / 100,`,
@@ -522,6 +522,15 @@ test("after the fix, a load without the car list still converts the battery size
   assert.equal(offline.box(), 10, "the fixed number should still show as the 10 that was typed");
   offline.type(12);
   assert.equal(device.load({ carsLoaded: true }).box(), 12, "a 12 typed after the fix should come back as 12, not with the loss added again");
+});
+
+// An earlier build could note the saved numbers on a load without the car list; a size typed after that note must still be billed in full.
+test("a battery size typed after an earlier build's note keeps its charging loss", () => {
+  const device = batteryDevice({ ...typedBeforeUpdate(), "sicc.batteryfix.v1": { arrived: [[CUSTOM_CAR_ID, 10]] } });
+  device.load({ carsLoaded: false }).type(9);
+  const next = device.load({ carsLoaded: true });
+  assert.equal(next.box(), 9, "the 9 typed after the note should still show as 9");
+  assert.ok(Math.abs(next.billed() - 9 / 0.88) < 1e-9, "and 9 kWh of battery should be billed with the charging loss added, not as 9");
 });
 
 // The 1 to 2 transition, not the "has two cars" state. A range re-fires on

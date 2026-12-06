@@ -60,11 +60,10 @@ const setText = (el, text) => { if (text !== null) el.textContent = text; };
 
 // Above this, a stop-early recommendation reads as "partway", not "briefly".
 
-// The battery box shows usable size and stores charger energy (see units.js),
-// but only once the saved numbers mean charger energy, which is after the
-// one-time fix below has run. Until then the load runs the old way
-// throughout: the box shows and stores the number as typed, and the fix
-// notes and converts it on a load that can. Converting before the fix would
+// The battery box shows usable size and stores charger energy (see units.js).
+// The exception is a load that comes before the one-time fix below has noted
+// the saved numbers: it shows and stores the number as typed, and the note
+// taken on the next load with the car list catches it. Converting there would
 // show an old typed number about 12% low, and store a number typed then the
 // new way for the fix to add the loss to again. setUpBatteryBox decides.
 //
@@ -418,32 +417,29 @@ function fixTypedBatteries() {
   try { localStorage.setItem(BATTERY_FIX_KEY, JSON.stringify({ done: true })); } catch { /* retried next load */ }
 }
 
-// Where the fix stands: "pending" while a note waits for fixTypedBatteries
-// (the same test it uses to run), "none" before any note, else "done". An
-// unreadable key reads as "done": the fix can never run against it either.
-function batteryFixState() {
+// Whether this build's note has been taken. Once it has, the numbers the fix
+// may change are fixed in the note, so a number typed from then on must be
+// stored the new way: the fix will never pick it up. An unreadable key counts
+// as taken, because nothing could be saved there for the fix to protect.
+function batteryNoteTaken() {
   try {
-    const s = JSON.parse(localStorage.getItem(BATTERY_FIX_KEY));
-    if (s === null) return "none";
-    return s && typeof s === "object" && !s.done && Array.isArray(s.arrived) ? "pending" : "done";
+    return localStorage.getItem(BATTERY_FIX_KEY) !== null;
   } catch {
-    return "done";
+    return true;
   }
 }
 
-// Runs the fix if this load can, then sets whether the box converts. "none"
-// after a load with the car list means storage refused the note, so there is
-// nothing saved for the fix to protect. Without the car list it means the
-// note is still to come, and a number stored the new way now would get the
-// loss added again when it is taken.
+// Runs the fix if this load can, then sets whether the box converts. The one
+// load that keeps the old way is a load without the car list before any note:
+// a number typed there is stored as typed, and the note taken on the next
+// load with the car list catches it along with the older ones.
 function setUpBatteryBox() {
   if (!BATTERY) return;
   if (myCarsLive) {
     noteBatteriesOnArrival();
     fixTypedBatteries();
   }
-  const fix = batteryFixState();
-  batteryLive = fix === "done" || (fix === "none" && myCarsLive);
+  batteryLive = myCarsLive || batteryNoteTaken();
 }
 
 // The saved record for the car on screen, and only when both stores agree that
