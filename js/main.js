@@ -116,7 +116,7 @@ function render() {
   // session. tod prices by the clock (starting now); dur by elapsed charging
   // time; flat is a single rate. The by-the-hour time fee is layered on top.
   const timeTiers = readTimeFee();
-  const hasTimeTiers = timeTiers.length > 0;
+  const hasTimeTiers = timeTiers.some((t) => t.perHour > 0); // a $0/hr row alone is no fee
   const taxRate = readTaxRate();
   const hasTax = taxRate > 0;
   let rateOf = null, schedule = null, hasRate = false, startClockMin = 0, durTiers = null;
