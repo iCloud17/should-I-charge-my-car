@@ -250,6 +250,29 @@ test("chargeCurve: a time-of-day window is billed each day the charge passes it"
   assert.ok(near(c.totalCost, 3 + (1 / 3) * 0.4), `the 30-hour charge cost $${c.totalCost}, missing a pricey window`);
 });
 
+// A speed typed far below any real charger still prices the charge in a bounded number of price lookups, so the page does not freeze.
+test("chargeCurve: a crawl-speed charge with time-of-day prices does not look up a price for every day it would take", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 420, rate: 0.3 }, { start: 1380, rate: 0.1 }];
+  let lookups = 0;
+  const c = chargeCurve({
+    batteryKwh: 15.1, startPct: 0, targetPct: 80, powerKw: 0.000001, breakeven: 0.2, // about 1,400 years
+    rateOf: (clock) => { lookups++; return rateAtTime(schedule, clock); }, rateChangeClock: schedule.map((p) => p.start),
+  });
+  assert.ok(lookups < 10000, `the charge looked up ${lookups} prices, about one per price change it would cross, which freezes the page`);
+  assert.ok(c.totalCost > 0 && Number.isFinite(c.totalCost), `the crawl-speed charge has no usable cost: ${c.totalCost}`);
+});
+
+// A month-long charge, the longest the split covers, still pays its time-of-day window every day.
+test("chargeCurve: a time-of-day window is billed every day of a month-long charge", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 1430, rate: 0.5 }]; // $0.50 from 23:50 to midnight
+  const c = chargeCurve({
+    batteryKwh: 744, startPct: 0, targetPct: 30, powerKw: 0.31, startClockMin: 0, // 223.2 kWh: exactly 30 days
+    rateOf: (clock) => rateAtTime(schedule, clock), rateChangeClock: schedule.map((p) => p.start),
+  });
+  // Thirty 10-minute windows each draw 0.31/6 kWh at $0.40 more than the rest.
+  assert.ok(near(c.totalCost, 22.32 + 30 * (0.31 / 6) * 0.4), `the 30-day charge cost $${c.totalCost}, so some days' pricey window went unbilled`);
+});
+
 // The best stop before a rate rise or a time fee is the minute it starts, not a step later.
 test("chargeCurve: the best-value stop lands on the price change", () => {
   const be = 0.3;

@@ -147,7 +147,8 @@ export function timeFeeCost(tiers, minutes) {
  * The session is walked in 0.5% steps, and a step is split wherever a price
  * or fee changes inside it: `rateChangeMin` (elapsed minutes, e.g. by-duration
  * tier starts), `rateChangeClock` (minutes of the day, e.g. time-of-day period
- * starts, repeating every day from `startClockMin`) and the time-fee tier
+ * starts, repeating every day from `startClockMin`, for the first 31 days of
+ * charging) and the time-fee tier
  * starts. Each piece is billed at its own rate and a stop can land exactly on
  * a change. Without them, a step was billed at the rate where it began, so a
  * stop landed up to a step past a price rise, those minutes were billed at the
@@ -212,9 +213,16 @@ export function chargeCurve({
     .filter((x) => Number.isFinite(x) && x > 0)
     .sort((a, b) => a - b);
   const clockChanges = (rateChangeClock || []).filter(Number.isFinite).map((c) => ((c % 1440) + 1440) % 1440);
+  // A time-of-day price recurs every day, so a charge slowed to a crawl (a
+  // speed of 0.000001 kW typed in) crossed a million of them on every keypress
+  // and froze the page. No real charge runs a month, so past that a step is
+  // billed at the price where it starts, as before the split, and the work
+  // stays bounded whatever speed is typed.
+  const clockSplitEndMin = 31 * 1440;
   const nextChange = (min) => {
     let next = Infinity;
     for (const x of elapsedChanges) if (x > min + EPS) { next = x; break; }
+    if (min >= clockSplitEndMin) return next;
     const clock = clockOf(min);
     for (const c of clockChanges) {
       let wait = (((c - clock) % 1440) + 1440) % 1440;
