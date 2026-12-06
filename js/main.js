@@ -25,8 +25,10 @@ import {
   removeGoneMessage, nameWriteFailedMessage, numbersWriteFailedMessage, selectionWriteFailedMessage,
   resetConfirmQuestion, resetDoneMessage,
 } from "./myCarsUi.js";
-import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith, committedNumText, EXACT_NUMBER_FIELDS } from "./ui.js";
-import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip } from "./cardUi.js";
+import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
+import * as UI from "./ui.js";
+import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "./cardUi.js";
+import * as Card from "./cardUi.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
 import {
@@ -67,6 +69,15 @@ const setText = (el, text) => { if (text !== null) el.textContent = text; };
 const BATTERY = U.batteryForDisplay && U.batteryPairs && U.fixTypedBatteries ? U : null;
 const batteryForDisplay = BATTERY ? BATTERY.batteryForDisplay : (v) => v;
 const batteryToCanonical = BATTERY ? BATTERY.batteryToCanonical : (v) => v;
+
+// The same goes for the newer exports below: a named import of one that a
+// cached cardUi.js or ui.js lacks would stop the app from starting. Such a
+// load shows no best-value tip and commits number fields at 2 decimals, as
+// before; the next load has both files.
+const bestValueTip = Card.bestValueTip || (() => null);
+const committedFieldText = UI.committedNumText
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? 6 : 2)
+  : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
@@ -1707,7 +1718,7 @@ function attachEvents() {
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!isNumField(el) || el.value.trim() === "") return;
-    const text = committedNumText(el.value, el.matches(EXACT_NUMBER_FIELDS) ? 6 : 2);
+    const text = committedFieldText(el);
     if (text !== el.value) {
       el.value = text;
       el.dispatchEvent(new Event("input", { bubbles: true }));
