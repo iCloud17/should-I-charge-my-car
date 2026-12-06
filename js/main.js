@@ -198,9 +198,12 @@ function render() {
   const kwh = session.kwhFromCharger;
   const timeFee = session.timeFee;
   const hasTimeFee = timeFee > 0;
-  const hasFees = m.sessionFee > 0 || hasTimeFee || hasTax;
+  // An unsized charge is judged on its energy rate alone (effectivePerKwh), so
+  // a fee the charger has is named as left out, not as included.
+  const feesLeftOut = !(kwh > 0) && (m.sessionFee > 0 || hasTimeTiers);
+  const hasFees = m.sessionFee > 0 || hasTimeFee || hasTax || feesLeftOut;
   // One wording for both cards, so they cannot drift apart.
-  const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee);
+  const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee, feesLeftOut);
 
   const effective = effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate });
   const showEffective = rateMode !== "flat" || hasFees;

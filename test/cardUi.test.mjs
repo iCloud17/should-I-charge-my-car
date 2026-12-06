@@ -53,6 +53,13 @@ test("the effective-rate note names a tax as a tax", () => {
   assert.equal(inclusionNote(false, false), "", "the note appears with neither a tax nor a fee behind it");
 });
 
+// A charge with no battery size is judged without its fees, so the rate shown says they are left out instead of claiming them.
+test("a rate judged without the charger's fees says they are left out", () => {
+  assert.equal(inclusionNote(false, true, true), " before fees", "the rate claims fees it never counted");
+  assert.equal(inclusionNote(true, true, true), " incl. tax, before fees", "the tax that is counted lost its name, or the fees are claimed");
+  assert.equal(inclusionNote(false, false, true), " before fees", "an hourly fee that could not be counted for an unsized charge went unmentioned");
+});
+
 // --- Trimming a number for the field it is painted into ---------------------
 
 test("numText trims to the decimals asked for, halves going up", () => {

@@ -17,7 +17,12 @@ const BRIEF_MAX_MIN = 60;
 // What the effective rate includes beyond the entered price. Sales tax is not a
 // fee, so it is named as itself; "fees" stays plural because it covers the
 // per-session and per-hour ones together.
-export function inclusionNote(hasTax, hasFee) {
+//
+// feesLeftOut: the charger has fees, but with no battery size there is no kWh
+// to spread them over, so the rate is judged without them (effectivePerKwh)
+// and says so rather than claiming to include them.
+export function inclusionNote(hasTax, hasFee, feesLeftOut = false) {
+  if (feesLeftOut) return hasTax ? " incl. tax, before fees" : " before fees";
   if (hasTax && hasFee) return " incl. tax and fees";
   if (hasTax) return " incl. tax";
   if (hasFee) return " incl. fees";
