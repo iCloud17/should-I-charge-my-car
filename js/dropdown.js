@@ -70,14 +70,18 @@ export function createDropdown({
   });
 
   // Focus moving to anything outside the trigger and the list closes it, so a
-  // Tab out does not leave a menu open that the arrow keys still steer. A blur
-  // with nowhere to go (relatedTarget null: a click on plain page, or Safari
-  // not focusing a clicked button) is left to the click handlers, or a click on
-  // the trigger would close the menu here and open it again on the click.
-  ul.addEventListener("focusout", (e) => {
+  // Tab out does not leave a menu open that the arrow keys still steer. Heard on
+  // the trigger too: Shift+Tab from an option lands on the trigger (kept open),
+  // and the next Tab or Shift+Tab leaves from there, which the list never sees.
+  // A blur with nowhere to go (relatedTarget null: a click on plain page, or
+  // Safari not focusing a clicked button) is left to the click handlers, or a
+  // click on the trigger would close the menu here and open it again on the click.
+  const closeOnLeave = (e) => {
     const to = e.relatedTarget;
     if (to && !ul.contains(to) && !btn.contains(to)) close();
-  });
+  };
+  ul.addEventListener("focusout", closeOnLeave);
+  btn.addEventListener("focusout", closeOnLeave);
 
   const api = { open, close, render, choose, menu: ul, trigger: btn };
   return api;

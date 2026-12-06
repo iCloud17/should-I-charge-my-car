@@ -90,6 +90,18 @@ test("moving focus out of an open menu closes it", () => {
   assert.equal(btn.getAttribute("aria-expanded"), "false", "the trigger still reports the menu as open");
 });
 
+// Shift+Tab from an option back to the trigger keeps the menu open, and the next move off the trigger closes it.
+test("leaving an open menu by way of its trigger closes it", () => {
+  const { btn, ul, next } = setup();
+  btn.focus();
+  click(btn);
+  btn.focus();
+  assert.equal(ul.hidden, false, "stepping back from an option to the trigger closed the menu");
+  next.focus();
+  assert.equal(ul.hidden, true, "the menu stayed open after focus left the trigger for another control");
+  assert.equal(btn.getAttribute("aria-expanded"), "false", "the trigger still reports the menu as open");
+});
+
 // Arrow keys pressed on another control move nothing in a menu that is still open.
 test("arrow keys outside an open menu leave focus where it is", () => {
   const { btn, ul, next } = setup();
