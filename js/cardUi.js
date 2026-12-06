@@ -18,9 +18,9 @@ const BRIEF_MAX_MIN = 60;
 // fee, so it is named as itself; "fees" stays plural because it covers the
 // per-session and per-hour ones together.
 //
-// feesLeftOut: the charger has fees, but with no battery size there is no kWh
-// to spread them over, so the rate is judged without them (effectivePerKwh)
-// and says so rather than claiming to include them.
+// feesLeftOut: the charger has fees, but with no battery size or no charge
+// power there is no kWh to spread them over, so the rate is judged without
+// them (effectivePerKwh) and says so rather than claiming to include them.
 export function inclusionNote(hasTax, hasFee, feesLeftOut = false) {
   if (feesLeftOut) return hasTax ? " incl. tax, before fees" : " before fees";
   if (hasTax && hasFee) return " incl. tax and fees";
@@ -30,10 +30,10 @@ export function inclusionNote(hasTax, hasFee, feesLeftOut = false) {
 }
 
 // The price per kWh the card judges. A sized charge uses its all-in average
-// (energy, fees and tax). With no battery size there is no kWh to spread the
-// session and hourly fees over, so it is the energy rate the charge starts
-// on, plus tax, which is per kWh either way. That rate comes from the active
-// mode: outside Flat, Energy rate is hidden and can hold an old price.
+// (energy, fees and tax). With no battery size or charge power there is no kWh
+// to spread the session and hourly fees over, so it is the energy rate the
+// charge starts on, plus tax, which is per kWh either way. That rate comes from
+// the active mode: outside Flat, Energy rate is hidden and can hold an old price.
 export function effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate }) {
   if (!hasRate) return NaN;
   return kwh > 0 ? session.effectivePerKwh : rateOf(startClockMin, 0) * (1 + taxRate);
@@ -123,6 +123,17 @@ const batteryFull = (m) => m.targetPct >= 100 || m.startPct >= 100;
 // Whether a charge to a higher target could be sized at all: without a battery
 // size and a charge power there is no energy or time to put a cost on.
 const canSizeCharge = (m, drawKw) => m.batteryKwh > 0 && drawKw > 0;
+
+// What to add so the fees count, named for what is actually missing. A list
+// car always has a battery size, so there it is the charge power.
+function feesLeftOutHint(m, drawKw) {
+  const battery = "your battery size under Adjust details";
+  const power = "a charge power under Charger speed";
+  const noBattery = !(m.batteryKwh > 0);
+  const noPower = !(drawKw > 0);
+  const add = noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
+  return `Add ${add} to include the fees.`;
+}
 
 // Battery is already at (or above) the charge target - there's nothing to
 // charge, so a gas/charge verdict would be misleading. Show a neutral state.
@@ -362,10 +373,11 @@ export function cardFor(model) {
         : `You pay ${money(m.yourRate, cur)}/kWh \u00b7 break-even ${money(be, cur)}/kWh`,
     },
     // "How long" at a glance, using your saved battery / power / charge target.
-    // With no battery size there is no time to give, and the fees are left out
-    // of the verdict (inclusionNote), so the line says what lets them in.
+    // With no battery size or charge power there is no time to give, and the
+    // fees are left out of the verdict (inclusionNote), so the line says what
+    // lets them in.
     timeline: feesLeftOut
-      ? { hidden: false, text: "Add your battery size under Adjust details to include the fees." }
+      ? { hidden: false, text: feesLeftOutHint(m, drawKw) }
       : !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
       ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
       : hiddenLine(),

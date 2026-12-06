@@ -478,6 +478,19 @@ test("a verdict judged without its fees says to add the battery size", () => {
     "a charge with no fees to leave out was told to add a battery size");
 });
 
+// A car with a battery size but no charge power is told to add the power, not a battery it already has.
+test("a verdict judged without its fees names the charge power when that is what is missing", () => {
+  const leftOut = { feesLeftOut: true, showEffective: true, inclNote: " before fees", session: { minutes: NaN, kwhFromCharger: NaN } };
+  for (const drawKw of [NaN, 0]) {
+    assert.deepEqual(card({ ...leftOut, m: { batteryKwh: 10.21 }, drawKw }).timeline,
+      { hidden: false, text: "Add a charge power under Charger speed to include the fees." },
+      `a car with a battery size and charge power ${drawKw} was not pointed at the charge power`);
+  }
+  assert.deepEqual(card({ ...leftOut, drawKw: NaN }).timeline,
+    { hidden: false, text: "Add your battery size under Adjust details and a charge power under Charger speed to include the fees." },
+    "a charge missing both figures named only one, so adding it still left the fees out");
+});
+
 // --- Arm 4: the time-of-day note --------------------------------------------
 
 const SCHEDULE = [{ start: 0, rate: 0.30 }, { start: 1380, rate: 0.10 }];
