@@ -8,7 +8,7 @@
 // here takes values and returns values, touches no DOM, and is exercised in
 // test/cardUi.test.mjs.
 
-import { verdict, rateAtTime, cheapestPeriod } from "./calc.js";
+import { verdict, rateAtTime, cheapestPeriod, chargeCurve } from "./calc.js";
 import { money, formatDuration } from "./ui.js";
 import { gasPriceForDisplay, kmFromMiles, labels } from "./units.js";
 import { presetMatchesKw } from "./cars.js";
@@ -395,6 +395,51 @@ export function advancedFor(model) {
     time: { hidden: false, text: formatDuration(session.minutes) },
     timeFee: timeFeeRow,
     total: totalRow,
+  };
+}
+
+// --- Best-value stop ----------------------------------------------------------
+//
+// The partial charge that saves the most against gas when charging longer gets
+// pricier: rising by-duration tiers, or a by-the-hour time fee past the taper.
+// The stop is chargeCurve's bestMin, which walks the ALL-IN price (energy, every
+// fee and tax), the same price the verdict and break-even use. By duration used
+// to stop where a tier's bare energy rate first passed break-even, which left
+// out tax and the time fee: a tier already pricier than gas after tax read as
+// cheap, so the tip vanished or named a later, worse stop, and with a time fee
+// it could recommend a stop that cost more than gas ("-68% cheaper").
+//
+// A tip is only offered when its stop is a confident win against gas. By
+// duration offers it whenever a full charge runs past the worth-it limit; a time
+// fee alone only when the stop beats topping off by 3 points or more. Null
+// otherwise, including when there is no meaningfully earlier stop.
+export function bestValueTip({ full, curveArgs, m, units, cur, breakeven, rateMode, hasTimeTiers, worthLimitMin }) {
+  const durGate = rateMode === "dur" && worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5;
+  if (!durGate && !hasTimeTiers) return null;
+  if (!(breakeven > 0) || !(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
+  const stopMin = full.bestMin;
+  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - 2)) return null;
+  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
+  const eff = best.effectivePerKwh;
+  if (!(eff > 0) || verdict(eff, breakeven) !== "worth") return null;
+
+  const gpm = m.gasPrice / m.mpg;
+  const pctOf = (e) => (gpm > 0 ? Math.round(((gpm - e / m.miPerKwh) / gpm) * 100) : 0);
+  const pct = pctOf(eff);
+  const fullPct = Number.isFinite(full.effectivePerKwh) ? pctOf(full.effectivePerKwh) : 0;
+  if (!durGate && pct - fullPct < 3) return null;
+
+  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
+  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
+  const metricDist = units === "metric" || units === "kmL";
+  return {
+    min: stopMin,
+    soc: Math.round(best.soc),
+    range: Math.round(metricDist ? kmFromMiles(distMiles) : distMiles),
+    rangeUnit: labels(units).distance,
+    equiv: money(gasPriceForDisplay(equivGas, units), cur),
+    unit: units === "imperial" ? "/gal" : "/L",
+    pct,
   };
 }
 

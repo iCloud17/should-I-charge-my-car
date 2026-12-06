@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "../js/cardUi.js";
+import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed, chargeCurve } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
@@ -994,3 +994,76 @@ test("the For this charge block reads the same whatever Flat's Energy rate holds
   }
 });
 
+
+// --- Best-value stop ----------------------------------------------------------
+
+// A 2024 RAV4 Prime (38 mpg, 2.78 mi/kWh, 15.1 kWh, 3.4 kW) from empty to full.
+const RAV4 = { mpg: 38, miPerKwh: 2.78, batteryKwh: 15.1, powerKw: 3.4 };
+
+// Prices one charger the way render() does and asks for its best-value tip.
+function tipFor({ gasPrice, tiers, taxRate = 0, timeTiers = [], car = RAV4, units = "imperial", rateMode = "dur" }) {
+  const m = { gasPrice, mpg: car.mpg, miPerKwh: car.miPerKwh };
+  const breakeven = gasPrice * (car.miPerKwh / car.mpg);
+  const rateOf = (_clock, elapsed) => rateAtElapsed(tiers, elapsed);
+  const curveArgs = { batteryKwh: car.batteryKwh, startPct: 0, targetPct: 100, powerKw: car.powerKw, rateOf, sessionFee: 0, timeTiers, taxRate, breakeven, startClockMin: 0 };
+  const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
+  const worthLimitMin = full.everWorth ? full.worthLimitMin : null;
+  const hasTimeTiers = timeTiers.some((t) => t.perHour > 0);
+  return bestValueTip({ full, curveArgs, m, units, cur: "USD", breakeven, rateMode, hasTimeTiers, worthLimitMin });
+}
+
+// Tax can push a tier past gas when its bare rate is still under break-even, and the tip must still say to stop before it.
+test("the best-value tip counts tax when it decides where a rising rate stops paying", () => {
+  // Break-even is $0.256/kWh; the $0.25 tier is $0.275 once 10% tax is on it.
+  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.25 }], taxRate: 0.1 });
+  assert.ok(tip, "no best-value tip, though the taxed second tier costs more than gas");
+  assert.ok(Math.abs(tip.min - 60) < 2, `the tip stops at ${tip.min} min, not where the taxed rate passes gas`);
+  assert.ok(tip.pct > 0, "the tip's stop does not beat gas");
+});
+
+// An hourly fee makes the middle tier lose to gas, so the tip must stop before it, not at the tier whose bare rate first passes gas.
+test("the best-value tip counts the hourly fee when it decides where a rising rate stops paying", () => {
+  const tip = tipFor({
+    gasPrice: 3.89,
+    tiers: [{ start: 0, rate: 0.05 }, { start: 60, rate: 0.2 }, { start: 180, rate: 0.45 }],
+    timeTiers: [{ start: 0, perHour: 0.5 }],
+  });
+  assert.ok(tip, "no best-value tip for a charger that is cheap for the first hour");
+  assert.ok(Math.abs(tip.min - 60) < 2, `the tip stops at ${tip.min} min, past the hour where the all-in price passes gas`);
+  assert.ok(tip.pct > 0, "the tip's stop does not beat gas");
+});
+
+// A fee that starts before the rate rises can make the first rate change a losing stop; the tip must name the stop that saves the most instead.
+test("the best-value tip never recommends a stop that costs more than gas", () => {
+  const car = { mpg: 40, miPerKwh: 3, batteryKwh: 16, powerKw: 6.6 };
+  const tip = tipFor({
+    gasPrice: 4, car,
+    tiers: [{ start: 0, rate: 0.05 }, { start: 60, rate: 0.6 }],
+    timeTiers: [{ start: 0, perHour: 0 }, { start: 30, perHour: 6 }],
+  });
+  assert.ok(tip, "no best-value tip, though the first half hour is far cheaper than gas");
+  assert.ok(Math.abs(tip.min - 30) < 2, `the tip stops at ${tip.min} min, not when the $6/hr fee starts`);
+  assert.ok(tip.pct > 0, `the tip says ${tip.pct}% cheaper, which is dearer than gas`);
+});
+
+// When the whole charge beats gas at every point, there is no earlier stop to steer to.
+test("the best-value tip stays away when charging to the target never stops paying", () => {
+  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.1 }, { start: 60, rate: 0.15 }] });
+  assert.equal(tip, null, "a tip appeared for a charge that beats gas all the way to the target");
+});
+
+// Every tier costs more than gas, so no stop saves anything and there is nothing to recommend.
+test("the best-value tip stays away when no stop beats gas", () => {
+  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.4 }, { start: 60, rate: 0.6 }] });
+  assert.equal(tip, null, "a tip appeared though every minute of the charge costs more than gas");
+});
+
+// Metric drivers read the stop's range in km and its gas comparison per litre.
+test("the best-value tip speaks the driver's units", () => {
+  const tiers = [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.3 }];
+  const mi = tipFor({ gasPrice: 3.5, tiers });
+  const km = tipFor({ gasPrice: 3.5, tiers, units: "metric" });
+  assert.equal(km.rangeUnit, "km", "metric range is not in km");
+  assert.equal(km.unit, "/L", "metric gas comparison is not per litre");
+  assert.equal(km.range, Math.round(mi.range * 1.609344), "the km range is not the mile range converted");
+});

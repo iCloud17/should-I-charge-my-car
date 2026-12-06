@@ -26,7 +26,7 @@ import {
   resetConfirmQuestion, resetDoneMessage,
 } from "./myCarsUi.js";
 import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
-import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary } from "./cardUi.js";
+import { cardFor, advancedFor, inclusionNote, numText, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip } from "./cardUi.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
 import {
@@ -159,18 +159,12 @@ function render() {
   const worthLimitMin = canStopEarly && full.everWorth ? full.worthLimitMin : null;
   const fullNotWorth = canStopEarly && !full.everWorth;
 
-  // Best-value stop: the partial charge that saves the most vs gas. For rising
-  // by-duration tiers, stop where the rate crosses gas; for a per-hour time fee,
-  // chargeCurve's most-savings point. Only surface it when it's a confident win
-  // and meaningfully better than topping off (>= 3 points more savings).
+  // Best-value stop: the partial charge that saves the most vs gas, all-in.
+  // bestValueTip (cardUi.js) owns the rule and says when it is offered.
   const vFull = verdict(full.effectivePerKwh, be);
-  let tip = (rateMode === "dur" && worthLimitMin != null && worthLimitMin < fullChargeMin - 0.5)
-    ? durSweetSpot(durTiers, be, curveArgs, m, cur)
-    : null;
-  if (!tip && hasTimeTiers) {
-    const s = timeFeeSweetSpot(full, curveArgs, m, cur, be);
-    if (s && s.worth && s.improvesBy >= 3) tip = s;
-  }
+  const tip = bestValueTip({
+    full, curveArgs, m, units: prefs.units, cur, breakeven: be, rateMode, hasTimeTiers, worthLimitMin,
+  });
   // Steer to the partial charge ("charge briefly/partway") when topping off to
   // the target isn't itself a confident win but the best-value stop is.
   const showBriefly = !!(tip && vFull !== "worth");
@@ -1114,76 +1108,6 @@ function updatePresetActive() {
   $("speedPreset").hidden = view.name === null;
   $("speedName").textContent = view.name ?? "";
   $("speedRate").textContent = view.rate;
-}
-
-// The "sweet spot" for rising by-duration tiers: charge through the cheap tiers
-// and stop where the next tier's rate first crosses break-even. Every kWh past
-// that point costs more than gas, so this maximizes dollars saved. Returns the
-// partial charge's gas-equivalent framing (same as the hero), or null when
-// there's no clean cheap->pricey crossover.
-function durSweetSpot(tiers, breakeven, curveArgs, m, cur) {
-  if (!tiers || !(breakeven > 0)) return null;
-  if (!(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
-  const sorted = tiers
-    .filter((t) => Number.isFinite(t.start) && Number.isFinite(t.rate))
-    .sort((a, b) => a.start - b.start);
-  let stopMin = null;
-  for (const t of sorted) { if (t.rate > breakeven) { stopMin = t.start; break; } }
-  if (!(stopMin > 0)) return null; // first tier already over gas, or all tiers cheap
-  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
-  const eff = best.effectivePerKwh;
-  if (!(eff > 0)) return null;
-  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
-  const equivDisp = U.gasPriceForDisplay(equivGas, prefs.units);
-  const gpm = m.gasPrice / m.mpg;
-  const epm = eff / m.miPerKwh;
-  const pct = gpm > 0 ? Math.round(((gpm - epm) / gpm) * 100) : 0;
-  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
-  const distDisp = (prefs.units === "metric" || prefs.units === "kmL") ? U.kmFromMiles(distMiles) : distMiles;
-  return {
-    min: stopMin,
-    soc: Math.round(best.soc),
-    range: Math.round(distDisp),
-    rangeUnit: U.labels(prefs.units).distance,
-    equiv: money(equivDisp, cur),
-    unit: prefs.units === "imperial" ? "/gal" : "/L",
-    pct,
-  };
-}
-
-// The best-value stop for a per-hour time fee. Past the charge taper you pull
-// little energy while the clock keeps running, so the all-in $/kWh bottoms out
-// before 100% (chargeCurve tracks that point as bestMin). Returns the same
-// gas-equivalent framing as the hero, plus whether that stop is a confident win
-// (`worth`) and how many points it beats a full charge by (`improvesBy`), so
-// the caller can pick "charge it + note" vs "charge briefly". Null when there's
-// no meaningfully-earlier stop to recommend.
-function timeFeeSweetSpot(full, curveArgs, m, cur, breakeven) {
-  if (!(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
-  const stopMin = full.bestMin;
-  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - 2)) return null; // not meaningfully earlier
-  const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
-  const eff = best.effectivePerKwh;
-  if (!(eff > 0)) return null;
-  const gpm = m.gasPrice / m.mpg;
-  const pctOf = (e) => (gpm > 0 ? Math.round(((gpm - e / m.miPerKwh) / gpm) * 100) : 0);
-  const pct = pctOf(eff);
-  const fullPct = Number.isFinite(full.effectivePerKwh) ? pctOf(full.effectivePerKwh) : 0;
-  const equivGas = (eff * m.mpg) / m.miPerKwh; // canonical $/gallon
-  const equivDisp = U.gasPriceForDisplay(equivGas, prefs.units);
-  const distMiles = m.miPerKwh * best.kwhIntoBattery; // canonical miles added
-  const distDisp = (prefs.units === "metric" || prefs.units === "kmL") ? U.kmFromMiles(distMiles) : distMiles;
-  return {
-    min: stopMin,
-    soc: Math.round(best.soc),
-    range: Math.round(distDisp),
-    rangeUnit: U.labels(prefs.units).distance,
-    equiv: money(equivDisp, cur),
-    unit: prefs.units === "imperial" ? "/gal" : "/L",
-    pct,
-    worth: verdict(eff, breakeven) === "worth",
-    improvesBy: pct - fullPct,
-  };
 }
 
 // The "Charge for" slider spans 0 to the full-charge time. It only shows when a
