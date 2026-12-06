@@ -424,6 +424,26 @@ test("source guard: render() reads the clock once", () => {
   );
 });
 
+// --- A time-of-day card follows the clock -----------------------------------
+
+// A Time of day card judged the minute it was drawn until the next keystroke,
+// so a rate rise at 4 PM went unseen on a page left open. Not testable by
+// import (render() is in main.js, which touches the DOM at load), so what is
+// pinned is that every render arms the next minute's redraw, coming back to the
+// page redraws, and that redraw is the one render that writes nothing: prefs
+// is one blob per tab, and an idle tab saving it every minute would undo
+// another tab's changes.
+test("source guard: a time-of-day card is redrawn as the clock moves, and that redraw saves nothing", () => {
+  const src = read("../js/main.js");
+  const render = bodyOf(src, "render");
+  assert.match(render, /\n  followClock\(\);$/, "render() no longer arms the next minute's redraw last");
+  assert.match(render, /persistFrom\(m, !clockRedraw\)/, "the clock's redraw saves prefs, overwriting other tabs every minute");
+  const redraw = bodyOf(src, "redrawIfClockMoved");
+  assert.match(redraw, /clockRedraw = true;\s*try \{ render\(\); \} finally \{ clockRedraw = false; \}/, "the clock's redraw is not marked, or the mark can outlive it");
+  assert.match(bodyOf(src, "followClock"), /rateMode !== "tod" \|\| document\.hidden\) return;/, "the minute check runs outside Time of day or on a hidden page");
+  assert.match(stripComments(src), /addEventListener\("visibilitychange", redrawIfClockMoved\)/, "coming back to the page does not catch the card up");
+});
+
 // --- New charger ------------------------------------------------------------
 //
 // storage.test.mjs runs the rule for what it clears. What is left is in

@@ -103,9 +103,42 @@ function readInputs() {
 
 // Persist a render pass. `m` must carry the RAW outlet power: persistableFrom
 // stores powerKw as typed, and the car's cap belongs downstream at drawKw.
-function persistFrom(m) {
+function persistFrom(m, save = true) {
   prefs = persistableFrom(prefs, m);
-  savePrefs(prefs);
+  if (save) savePrefs(prefs);
+}
+
+// --- Keeping a time-of-day price current -------------------------------------
+//
+// Time of day prices the charge at the minute render() reads, so a page left
+// open went on judging the price of whenever it was last drawn: a 4 PM rate
+// rise did not show until the next keystroke. While Time of day is on screen
+// and the page is visible, the card is redrawn when the minute turns, and on
+// coming back to the page.
+//
+// That redraw writes nothing to storage. prefs is one blob per tab, written
+// whole, so an idle tab saving it every minute would undo what another tab
+// changed in between. Nothing on this page changed either, so there is nothing
+// of its own to save.
+let renderedAtMin = null;
+let clockRedraw = false;
+let clockTimer = 0;
+
+// Arms the next minute's check for the mode on screen, or disarms it. Never
+// draws, so render() can call it.
+function followClock() {
+  clearTimeout(clockTimer);
+  clockTimer = 0;
+  if (rateMode !== "tod" || document.hidden) return;
+  clockTimer = setTimeout(redrawIfClockMoved, 60_000 - (Date.now() % 60_000) + 250);
+}
+
+function redrawIfClockMoved() {
+  if (rateMode === "tod" && !document.hidden && nowMinutes() !== renderedAtMin) {
+    clockRedraw = true;
+    try { render(); } finally { clockRedraw = false; }
+  }
+  followClock();
 }
 
 // --- Render everything from current inputs ---
@@ -255,8 +288,10 @@ function render() {
 
   renderAdvanced(m, cur, session, effective, timeFee, drawKw);
   updatePresetActive();
-  persistFrom(m);
+  persistFrom(m, !clockRedraw);
   offerNewCharger();
+  renderedAtMin = nowMin;
+  followClock();
 }
 
 // The dataset entry for the selected car, or null for a custom car (or none
@@ -1812,6 +1847,8 @@ function attachEvents() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && prefs.themeMode === "auto") applyTheme("auto");
   });
+  // A hidden page stops its minute check; coming back catches up at once.
+  document.addEventListener("visibilitychange", redrawIfClockMoved);
   // Pricing mode (flat / time-of-day / duration) - exclusive, not persisted.
   for (const radio of document.querySelectorAll('input[name="rateMode"]')) {
     radio.addEventListener("change", (e) => {
