@@ -402,26 +402,30 @@ export function advancedFor(model) {
 //
 // The partial charge that saves the most against gas when charging longer gets
 // pricier: rising by-duration tiers, or a by-the-hour time fee past the taper.
-// The stop is chargeCurve's bestMin, which walks the ALL-IN price (energy, every
-// fee and tax), the same price the verdict and break-even use. By duration used
+// The stop is chargeCurve's bestWorthMin, the stop that saves the most among
+// those that are a clear win, walking the ALL-IN price (energy, every fee and
+// tax), the same price the verdict and break-even use. By duration used
 // to stop where a tier's bare energy rate first passed break-even, which left
 // out tax and the time fee: a tier already pricier than gas after tax read as
 // cheap, so the tip vanished or named a later, worse stop, and with a time fee
 // it could recommend a stop that cost more than gas ("-68% cheaper").
 //
-// A tip is only offered when its stop is a confident win against gas. By
-// duration offers it whenever a full charge runs past the worth-it limit; a time
-// fee alone only when the stop beats topping off by 3 points or more. Null
-// otherwise, including when there is no meaningfully earlier stop.
+// A tip is only offered when its stop is a confident win against gas (a free
+// stop counts). By duration offers it whenever a full charge runs past the
+// worth-it limit, for a stop at least half a minute early, as the gate is; a
+// time fee alone only when the stop beats topping off by 3 points or more and
+// is at least 2 minutes early. Null otherwise.
 export function bestValueTip({ full, curveArgs, m, units, cur, breakeven, rateMode, hasTimeTiers, worthLimitMin }) {
   const durGate = rateMode === "dur" && worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5;
   if (!durGate && !hasTimeTiers) return null;
   if (!(breakeven > 0) || !(m.mpg > 0) || !(m.miPerKwh > 0)) return null;
-  const stopMin = full.bestMin;
-  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - 2)) return null;
+  // An older cached calc.js has no bestWorthMin; its bestMin is the old stop.
+  const stopMin = full.bestWorthMin ?? full.bestMin;
+  const earlyBy = durGate ? 0.5 : 2;
+  if (!(stopMin > 0) || !(stopMin < full.fullMinutes - earlyBy)) return null;
   const best = chargeCurve({ ...curveArgs, capMinutes: stopMin });
   const eff = best.effectivePerKwh;
-  if (!(eff > 0) || verdict(eff, breakeven) !== "worth") return null;
+  if (!(eff >= 0) || verdict(eff, breakeven) !== "worth") return null;
 
   const gpm = m.gasPrice / m.mpg;
   const pctOf = (e) => (gpm > 0 ? Math.round(((gpm - e / m.miPerKwh) / gpm) * 100) : 0);

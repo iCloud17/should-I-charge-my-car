@@ -217,6 +217,61 @@ test("chargeCurve: no best-value stop when charging never beats gas", () => {
   assert.ok(Number.isNaN(c.bestEffectivePerKwh));
 });
 
+// --- Price changes are billed at the minute they happen -----------------------
+
+// 160 kWh at 1.2 kW makes each 0.5% step 40 minutes long, so a $1 window from
+// 10 to 20 minutes sits wholly inside the first step.
+const SLOW_BIG = { batteryKwh: 160, startPct: 0, targetPct: 100, powerKw: 1.2 };
+const WINDOW = [{ start: 0, rate: 0.1 }, { start: 10, rate: 1 }, { start: 20, rate: 0.1 }];
+const byElapsed = (tiers) => ({ rateOf: (_clock, elapsed) => rateAtElapsed(tiers, elapsed), rateChangeMin: tiers.map((t) => t.start) });
+
+// A pricey window shorter than a step still costs what it costs, not the rate the step began at.
+test("chargeCurve: a short price window inside one step is billed", () => {
+  const c = chargeCurve({ ...SLOW_BIG, ...byElapsed(WINDOW), capMinutes: 40 });
+  // 0.2 kWh at $0.10, 0.2 kWh at $1, then 0.4 kWh at $0.10.
+  assert.ok(near(c.totalCost, 0.26), `40 minutes cost $${c.totalCost}, not $0.26, so the $1 window went unbilled`);
+});
+
+// Unplugging partway into the pricey window bills the cheap part and the pricey part up to the cap.
+test("chargeCurve: a cap inside a split step bills each piece up to the cap", () => {
+  const c = chargeCurve({ ...SLOW_BIG, ...byElapsed(WINDOW), capMinutes: 15 });
+  assert.ok(near(c.kwhFromCharger, 0.3), `15 minutes at 1.2 kW drew ${c.kwhFromCharger} kWh, not 0.3`);
+  assert.ok(near(c.totalCost, 0.12), `15 minutes cost $${c.totalCost}, not $0.02 cheap plus $0.10 at $1`);
+});
+
+// A time-of-day window recurs every day, including across midnight, however long the charge runs.
+test("chargeCurve: a time-of-day window is billed each day the charge passes it", () => {
+  const schedule = [{ start: 0, rate: 0.1 }, { start: 1430, rate: 0.5 }]; // $0.50 from 23:50 to midnight
+  const c = chargeCurve({
+    batteryKwh: 100, startPct: 0, targetPct: 30, powerKw: 1, startClockMin: 1410, // 30 kWh from 23:30: 30 hours
+    rateOf: (clock) => rateAtTime(schedule, clock), rateChangeClock: schedule.map((p) => p.start),
+  });
+  // Two 10-minute windows draw 1/3 kWh at $0.50; the other 29 2/3 kWh cost $0.10.
+  assert.ok(near(c.totalCost, 3 + (1 / 3) * 0.4), `the 30-hour charge cost $${c.totalCost}, missing a pricey window`);
+});
+
+// The best stop before a rate rise or a time fee is the minute it starts, not a step later.
+test("chargeCurve: the best-value stop lands on the price change", () => {
+  const be = 0.3;
+  const rising = chargeCurve({ ...SLOW_BIG, ...byElapsed([{ start: 0, rate: 0.2 }, { start: 60, rate: 0.6 }]), breakeven: be });
+  assert.ok(near(rising.bestMin, 60), `the best stop is ${rising.bestMin} min, not when the $0.60 rate starts`);
+  const fee = chargeCurve({ ...SLOW_BIG, rateOf: () => 0.1, timeTiers: [{ start: 0, perHour: 0 }, { start: 30, perHour: 6 }], breakeven: be });
+  assert.ok(near(fee.bestMin, 30), `the best stop is ${fee.bestMin} min, not when the $6/hr fee starts`);
+});
+
+// A falling tier can make the most-savings stop a toss-up; the best clear win is the earlier stop.
+test("chargeCurve: the best confident stop skips a most-savings stop that is a toss-up", () => {
+  // 25 kWh at 6 kW against $0.30 break-even: 20 min at $0.20 saves $0.20, and
+  // 170 min saves $0.21 at $0.288/kWh, inside the 5% band around $0.30.
+  const c = chargeCurve({
+    batteryKwh: 25, startPct: 0, targetPct: 80, powerKw: 6, breakeven: 0.3,
+    ...byElapsed([{ start: 0, rate: 0.2 }, { start: 20, rate: 0.36 }, { start: 40, rate: 0.29 }, { start: 170, rate: 0.6 }]),
+  });
+  assert.ok(near(c.bestMin, 170), `the most-savings stop is ${c.bestMin} min, not 170`);
+  assert.equal(verdict(c.bestEffectivePerKwh, 0.3), "close", "the 170-minute stop is no longer a toss-up, so this test checks nothing");
+  assert.ok(near(c.bestWorthMin, 20), `the best clear-win stop is ${c.bestWorthMin} min, not 20`);
+});
+
 // --- A listed car's battery figure is wall energy, counted once ---------------
 //
 // The dataset's batteryKwh is EPA electric range x EPA kWh per 100 miles, and

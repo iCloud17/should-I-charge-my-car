@@ -153,7 +153,10 @@ function render() {
   // all the way to persistFrom below.
   const drawKw = chargeDrawKw(m.powerKw, ceilingCar());
 
-  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin };
+  // Where the energy rate changes, so the curve bills each change at its minute.
+  const rateChangeMin = durTiers ? durTiers.map((t) => t.start) : [];
+  const rateChangeClock = schedule ? schedule.map((p) => p.start) : [];
+  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin, rateChangeMin, rateChangeClock };
 
   // Full charge first: its duration is the far end of the "charge for" slider.
   const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
