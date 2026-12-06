@@ -262,7 +262,7 @@ function render() {
   const view = cardFor({
     m, be, cur, units: prefs.units, hasRate, session, full,
     drawKw, effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly,
+    worthLimitMin, fullNotWorth, tip, showBriefly, feesLeftOut,
     carChosen: Boolean(prefs.carId),
     now: nowMin,
   });
@@ -449,6 +449,28 @@ function activeSavedCar() {
   if (!prefs.carId) return null;
   const saved = activeMyCar(myCars);
   return saved && saved.carId === prefs.carId ? saved : null;
+}
+
+// The battery size picking this car fills in, in setCar's order: the saved
+// record's if there is one, else the user's edit or the list's. NaN for My own
+// car or a car the list no longer has: there is no list figure to fall back on.
+function carOwnBattery() {
+  const car = prefs.carId && prefs.carId !== CUSTOM_CAR_ID ? getCar(prefs.carId) : null;
+  if (!car) return NaN;
+  const saved = activeSavedCar();
+  return (saved ? savedCarNumbers(saved, getCar) : applyCarSelection(prefs, car)).batteryKwh;
+}
+
+// A car from the list always has a battery size, so a box left empty (or at 0)
+// gets the car's own back instead of pricing the charge with no kWh, which
+// leaves the charger's fees out of the verdict. The saved stores never took the
+// blank (a blank keeps the last good number), so nothing needs writing back.
+function putBackCarBattery() {
+  const kwh = carOwnBattery();
+  if (!(kwh > 0)) return;
+  prefs = { ...prefs, batteryKwh: kwh };
+  paint("batteryKwh", batteryForDisplay(kwh), 2, kwh);
+  render();
 }
 
 // Point the store at the record for `carId`, or at nothing when no record holds
@@ -1810,15 +1832,17 @@ function attachEvents() {
 
   // On commit (blur/Enter) a number field shows its canonical text: a decimal
   // comma becomes a dot, prices keep up to 3 decimals and everything else 2, and
-  // junk (e.g. "abc" pasted on desktop) is cleared. See committedNumText.
+  // junk (e.g. "abc" pasted on desktop) is cleared. See committedNumText. A
+  // battery box left empty on a car from the list gets the car's size back.
   document.addEventListener("change", (e) => {
     const el = e.target;
-    if (!isNumField(el) || el.value.trim() === "") return;
-    const text = committedFieldText(el);
+    if (!isNumField(el)) return;
+    const text = el.value.trim() === "" ? el.value : committedFieldText(el);
     if (text !== el.value) {
       el.value = text;
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    if (el.id === "batteryKwh" && !(parseNum(el.value) > 0)) putBackCarBattery();
   });
 
   // "Battery now" can't exceed "Charge to" (and vice versa): they can meet but
@@ -2307,6 +2331,12 @@ function boot() {
   const tappedBeforeBoot = prepaintOpen !== undefined && prepaintOpen !== String($("carTile").open);
   // After the record's numbers land, so the rule sees what the fields will show.
   if (!tappedBeforeBoot) $("carTile").open = carTileStartsOpen(source, prefs.mpg, prefs.miPerKwh);
+  // A battery box left empty on a car from the list (the tab closed before the
+  // box was left) gets the car's own size back, as leaving the box does.
+  if (!(prefs.batteryKwh > 0)) {
+    const kwh = carOwnBattery();
+    if (kwh > 0) prefs = { ...prefs, batteryKwh: kwh };
+  }
   writeDisplayValues();
   renderMyCars();
   applyRateMode();

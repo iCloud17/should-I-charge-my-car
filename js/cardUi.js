@@ -201,7 +201,7 @@ export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
     effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen,
+    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut,
   } = model;
 
   if (!Number.isFinite(be)) {
@@ -362,7 +362,11 @@ export function cardFor(model) {
         : `You pay ${money(m.yourRate, cur)}/kWh \u00b7 break-even ${money(be, cur)}/kWh`,
     },
     // "How long" at a glance, using your saved battery / power / charge target.
-    timeline: !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
+    // With no battery size there is no time to give, and the fees are left out
+    // of the verdict (inclusionNote), so the line says what lets them in.
+    timeline: feesLeftOut
+      ? { hidden: false, text: "Add your battery size under Adjust details to include the fees." }
+      : !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
       ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
       : hiddenLine(),
     touNote,

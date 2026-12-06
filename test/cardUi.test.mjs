@@ -469,6 +469,15 @@ test("the estimate is dropped when it would only measure a charge we advise agai
   assert.deepEqual(card({ session: { minutes: NaN } }).timeline, { hidden: true, text: null });
 });
 
+// A verdict that had to leave the charger's fees out says what would let them in.
+test("a verdict judged without its fees says to add the battery size", () => {
+  const c = card({ feesLeftOut: true, showEffective: true, inclNote: " before fees", session: { minutes: NaN, kwhFromCharger: NaN } });
+  assert.deepEqual(c.timeline, { hidden: false, text: "Add your battery size under Adjust details to include the fees." },
+    "the card left the fees out without saying how to count them");
+  assert.deepEqual(card({ session: { minutes: NaN } }).timeline, { hidden: true, text: null },
+    "a charge with no fees to leave out was told to add a battery size");
+});
+
 // --- Arm 4: the time-of-day note --------------------------------------------
 
 const SCHEDULE = [{ start: 0, rate: 0.30 }, { start: 1380, rate: 0.10 }];

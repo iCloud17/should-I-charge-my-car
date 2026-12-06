@@ -10,11 +10,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHARGER_KEYS, defaultPrefs, hasChargerInput } from "../js/storage.js";
+import { CHARGER_KEYS, applyCarSelection, defaultPrefs, hasChargerInput } from "../js/storage.js";
 import { effectivePerKwh, speedSummary } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed } from "../js/calc.js";
 import { parseNum } from "../js/ui.js";
-import { CUSTOM_CAR_ID } from "../js/myCars.js";
+import { CUSTOM_CAR_ID, activeMyCar, savedCarNumbers } from "../js/myCars.js";
 import * as Units from "../js/units.js";
 
 const REPO = new URL("../", import.meta.url);
@@ -531,6 +531,51 @@ test("a battery size typed after an earlier build's note keeps its charging loss
   const next = device.load({ carsLoaded: true });
   assert.equal(next.box(), 9, "the 9 typed after the note should still show as 9");
   assert.ok(Math.abs(next.billed() - 9 / 0.88) < 1e-9, "and 9 kWh of battery should be billed with the charging loss added, not as 9");
+});
+
+// main.js's put-back for an emptied battery box, lifted with the real store
+// helpers, on a device holding `prefs` and `cars`. The list has one car, "prius".
+function emptiedBatteryBox({ prefs, cars = { v: 1, activeId: null, cars: [] } }) {
+  const src = read("../js/main.js");
+  const row = { id: "prius", mpg: 52, miPerKwh: 3.1, batteryKwh: 10.21 };
+  const lift = new Function("getCar", "CUSTOM_CAR_ID", "applyCarSelection", "savedCarNumbers", "activeMyCar", "prefs", "myCars", [
+    `const batteryForDisplay = (v) => v;`,
+    `let box = "";`,
+    `const paint = (id, display) => { if (id === "batteryKwh") box = display; };`,
+    `const render = () => {};`,
+    ...["activeSavedCar", "carOwnBattery", "putBackCarBattery"].map((n) => `${bodyOf(src, n)}\n}`),
+    `putBackCarBattery();`,
+    `return { box, billed: prefs.batteryKwh };`,
+  ].join("\n"));
+  const getCar = (id) => (id === row.id ? row : null);
+  return lift(getCar, CUSTOM_CAR_ID, applyCarSelection, savedCarNumbers, activeMyCar, { carOverrides: {}, ...prefs, batteryKwh: NaN }, cars);
+}
+
+// A car from the list always has a battery size, so emptying its box brings the list's size back.
+test("an emptied battery box on a car from the list gets the car's size back", () => {
+  const after = emptiedBatteryBox({ prefs: { carId: "prius" } });
+  assert.equal(after.box, 10.21, "the box should show the Prius's 10.21 again, not stay empty");
+  assert.equal(after.billed, 10.21, "the charge should be sized with the Prius's 10.21, not with no kWh");
+});
+
+// A size the user gave the car earlier is the car's size to them, so that is what comes back.
+test("an emptied battery box brings back the user's own size for the car", () => {
+  const edited = emptiedBatteryBox({ prefs: { carId: "prius", carOverrides: { prius: { batteryKwh: 12 } } } });
+  assert.equal(edited.box, 12, "the 12 the user set for this car should come back, not the list's 10.21");
+  const saved = emptiedBatteryBox({
+    prefs: { carId: "prius" },
+    cars: { v: 1, activeId: "a", cars: [{ id: "a", carId: "prius", batteryKwh: 9 }] },
+  });
+  assert.equal(saved.box, 9, "the 9 saved with this car should come back, not the list's 10.21");
+});
+
+// My own car and a car the list no longer has have no size to fall back on, so their box stays empty.
+test("an emptied battery box stays empty when there is no list size to bring back", () => {
+  const own = emptiedBatteryBox({ prefs: { carId: CUSTOM_CAR_ID } });
+  assert.equal(own.box, "", "My own car has no list size, so nothing should be made up for it");
+  assert.ok(Number.isNaN(own.billed), "My own car's charge should stay unsized until a size is typed");
+  const gone = emptiedBatteryBox({ prefs: { carId: "dropped-from-list" } });
+  assert.equal(gone.box, "", "a car the list no longer has should not get another car's size");
 });
 
 // The 1 to 2 transition, not the "has two cars" state. A range re-fires on
