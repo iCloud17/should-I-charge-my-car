@@ -344,3 +344,23 @@ test("a time-capped charge credits all the energy drawn to the state of charge",
   assert.ok(near(c.kwhIntoBattery, c.kwhFromCharger, 1e-9), "the range reads kwhIntoBattery, so it must be the energy drawn");
   assert.ok(near(c.soc, (6.8 / 15.1) * 100, 1e-6), `6.8 of 15.1 kWh is 45%, but the charge reached ${c.soc.toFixed(1)}%`);
 });
+
+// The fees guide quotes the calculator's answer for its by-duration example, so
+// a change to the pricing has to carry the guide's figures along with it.
+test("the fees guide's by-duration example quotes what the calculator charges", () => {
+  const guide = readFileSync(new URL("../guides/public-charging-fees/index.html", import.meta.url), "utf8");
+  const quoted = guide.match(/RAV4 Prime from (\d+)% to (\d+)% averages (\d+)&cent; per kWh, well above its (\d+)&cent; break-even with gas at \$(\d+\.\d+)/);
+  assert.ok(quoted, "the guide's RAV4 Prime example sentence moved; point this test at its new wording");
+  const [, startPct, targetPct, avgCents, breakevenCents, gasPrice] = quoted.map(Number);
+  const car = listedCar("toyota-rav4-prime-4wd-2024");
+  const tiers = [{ start: 0, rate: 0.20 }, { start: 60, rate: 0.60 }];
+  const charge = fullCharge(car, {
+    startPct, targetPct, rateOf: (_clock, elapsed) => rateAtElapsed(tiers, elapsed), rateChangeMin: tiers.map((t) => t.start),
+  });
+  assert.equal(Math.round(charge.effectivePerKwh * 100), avgCents, `the guide says ${avgCents}¢ a kWh, the calculator charges ${(charge.effectivePerKwh * 100).toFixed(1)}¢`);
+  assert.equal(
+    Math.round(breakevenKwhPrice({ gasPrice, mpg: car.mpg, miPerKwh: car.miPerKwh }) * 100),
+    breakevenCents,
+    "the guide's break-even for this car is not the calculator's",
+  );
+});
