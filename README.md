@@ -20,7 +20,7 @@ The price on the charger is rarely the whole bill. Session fees, hourly fees and
 
 1. **Pick your car.** Search 176 plug-in hybrid models, or choose &ldquo;My own car&rdquo; to enter your own numbers for any car.
 2. **Enter the local gas price.** What you&rsquo;d pay at the pump right now.
-3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists.
+3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists. Or tap **Read price from a screenshot** and pick a screenshot of the charger app's price screen (on Android you can also share it to the app, or paste one): the app reads it on your phone, shows what it found, and fills the fields when you tap Apply.
 4. **Read the verdict.** Charge it, Toss-up, Use gas, or Charge briefly, with what you really pay per kWh, the break-even price, and how much you save or overpay per mile.
 
 That&rsquo;s it. Your cars, the gas price and your settings save on your device, so next time it&rsquo;s glance-and-go, even offline. The battery sliders and the charger&rsquo;s rate, fees and speed start fresh each visit, since those are facts about the stop you&rsquo;re at. At the next stop, **New charger** clears the last charger&rsquo;s details in one tap.
@@ -33,6 +33,7 @@ That&rsquo;s it. Your cars, the gas price and your settings save on your device,
 - Puts it in plain terms, e.g. "like $1.78/gal gas, 54% cheaper."
 - Estimates how long to charge to your target level, and the range you add.
 - Handles real charger pricing: flat, time-of-day (peak/off-peak), or by-duration tiers, plus one-time session fees, per-hour connected-time fees, and percentage sales taxes.
+- Reads the price off a screenshot of a charger app (ChargePoint, EVgo and others) or pasted text, on your phone. It fills what it can map exactly and lists the rest (price caps, idle fees, member prices) instead of guessing.
 - Finds the **sweet spot** when charging gets pricier the longer you go: how long to charge for the best deal, with a "Charge for" slider to price partial charges.
 - Includes 176 plug-in hybrid models from the US EPA (2012 to 2026), searchable, or enter your own numbers for any car.
 - **Saves up to 5 cars**, each with its own nickname and its own numbers. Useful for a two-car household, or for one car you drive two very different ways.
@@ -86,7 +87,7 @@ MPG and electric-efficiency figures come from the US DOE/EPA at [fueleconomy.gov
 
 ## Privacy
 
-Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. The hosted version uses [GoatCounter](https://www.goatcounter.com) for anonymous, cookieless analytics: page views plus a few categorical usage events (e.g. which verdict was shown, which pricing mode was used, whether a car was saved), never your actual numbers and never the names you give your cars. No personal data, no cross-site tracking, and it never counts local dev.
+Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded. The hosted version uses [GoatCounter](https://www.goatcounter.com) for anonymous, cookieless analytics: page views plus a few categorical usage events (e.g. which verdict was shown, which pricing mode was used, whether a car was saved), never your actual numbers and never the names you give your cars. No personal data, no cross-site tracking, and it never counts local dev.
 
 ## License
 

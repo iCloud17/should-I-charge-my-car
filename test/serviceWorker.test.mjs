@@ -128,3 +128,83 @@ test("a 404 stands even when an old copy is cached", async () => {
   sw.networkAnswers("guides/old-guide/", { ok: false, status: 404, name: "not found" });
   assert.equal((await answer).name, "not found", "a removed guide came back from the cache");
 });
+
+// --- Android's share sheet -----------------------------------------------------
+//
+// Loads the worker with named caches and a Response that records what it was
+// built from, so a share can be followed from the POST to what the app reads.
+function loadShareWorker(existingCaches = []) {
+  const handlers = {};
+  const caches = new Map(existingCaches.map((name) => [name, new Map()]));
+  class FakeResponse {
+    constructor(body, init = {}) { this.body = body; this.headers = init.headers || {}; this.status = init.status ?? 200; }
+    static redirect(url, status) { return { redirectTo: url, status }; }
+    static error() { return { type: "error" }; }
+  }
+  const context = vm.createContext({
+    URL,
+    Promise,
+    Response: FakeResponse,
+    self: {
+      location: new URL("service-worker.js", SCOPE),
+      registration: { scope: SCOPE },
+      clients: { claim: async () => {} },
+      addEventListener: (type, fn) => { handlers[type] = fn; },
+    },
+    caches: {
+      open: async (name) => {
+        if (!caches.has(name)) caches.set(name, new Map());
+        const store = caches.get(name);
+        return { put: async (key, res) => store.set(String(key), res), match: async (key) => store.get(String(key)), addAll: async () => {} };
+      },
+      keys: async () => [...caches.keys()],
+      delete: async (name) => caches.delete(name),
+      match: async () => undefined,
+    },
+    fetch: () => new Promise(() => {}),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  });
+  vm.runInContext(SOURCE, context);
+  return {
+    share(file) {
+      let answer;
+      const request = { url: new URL("share-target", SCOPE).href, method: "POST", mode: "navigate", formData: async () => new Map([["screenshot", file]]) };
+      handlers.fetch({ request, respondWith: (p) => { answer = p; } });
+      return answer;
+    },
+    async activate() {
+      let done;
+      handlers.activate({ waitUntil: (p) => { done = p; } });
+      await done;
+    },
+    kept: (name, path) => caches.get(name)?.get(new URL(path, SCOPE).href),
+    cacheNames: () => [...caches.keys()],
+  };
+}
+
+// A screenshot shared from Android is kept for the app, which opens ready to read it.
+test("a shared screenshot is kept for the app and opens it", async () => {
+  const sw = loadShareWorker();
+  const shot = { type: "image/png", name: "Screenshot.png" };
+  const answer = await sw.share(shot);
+  assert.equal(answer.status, 303, "the share should open the app with a normal page load");
+  assert.equal(answer.redirectTo, `${SCOPE}?shared=screenshot`, "the app should open knowing a screenshot is waiting");
+  assert.equal(sw.kept("sicc-share", "__shared-screenshot")?.body, shot, "the screenshot itself should be waiting for the app to read");
+});
+
+// Something shared that is not an image opens the app without keeping anything.
+test("a shared item that is not an image is not kept", async () => {
+  const sw = loadShareWorker();
+  const answer = await sw.share({ type: "text/plain", name: "notes.txt" });
+  assert.equal(answer.redirectTo, `${SCOPE}?shared=other`, "the app should open and say only screenshots can be shared");
+  assert.equal(sw.kept("sicc-share", "__shared-screenshot"), undefined, "nothing should be kept for the app to read");
+});
+
+// An app update that clears old caches keeps a screenshot that has not been read yet.
+test("a worker update keeps a shared screenshot the app has not read yet", async () => {
+  const sw = loadShareWorker(["sicc", "sicc-share", "sicc-v3"]);
+  await sw.activate();
+  assert.ok(sw.cacheNames().includes("sicc-share"), "a waiting screenshot must survive the update");
+  assert.ok(!sw.cacheNames().includes("sicc-v3"), "an old versioned cache should still be dropped");
+});

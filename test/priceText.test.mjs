@@ -1,0 +1,317 @@
+// priceText.test.mjs - reading a charger's prices out of screenshot or pasted
+// text, and what the calculator fills from them. Run with:  node --test
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readPriceText, planPriceFill, currencyFits } from "../js/priceText.js";
+
+const planFor = (text, currency = "$") => planPriceFill(readPriceText(text), currency);
+const shownKinds = (plan) => plan.shown.map((s) => s.kind);
+
+// The text on-phone OCR read off a real ChargePoint price screen (SFMTA
+// Moscone Center), including its one misread: "$2.25" came out as "3225".
+const CHARGEPOINT_MOSCONE = `(J
+CCSF-SFMTA MOSCONE CTR1 X
+Prices set by ChargePoint
+ChargePoint service fee $0.25/session
+
+(i ] As a ChargePoint account holder you are
+receiving lower service fees. Learn More
+Prices set by City and County of San
+Francisco - SFMTA
+Energy rate
+All days $0.27/kWh
+Other
+Session fee $2.00/session
+Maximum cost
+Includes ChargePoint service  $10.25/session
+fee
+Minimum cost
+Includes ChargePoint service fee 3225
+Need pricing help?
+® Ways to Charge Vv
+</ 0.24 mi Start Charge
+`;
+
+// A real ChargePoint screen fills the flat energy rate and both per-session fees.
+test("a ChargePoint price screen fills its energy rate and adds up its session fees", () => {
+  const plan = planFor(CHARGEPOINT_MOSCONE);
+  assert.equal(plan.fill.rateMode, "flat", "an all-days energy rate should be a flat price");
+  assert.equal(plan.fill.yourRate, 0.27, "the energy rate should be the screen's $0.27/kWh");
+  assert.equal(plan.fill.sessionFee, 2.25, "the ChargePoint service fee and the session fee should add up to $2.25");
+});
+
+// A price cap is shown to the user and never added to the bill as a fee.
+test("a maximum cost is shown, not charged as another session fee", () => {
+  const plan = planFor(CHARGEPOINT_MOSCONE);
+  const cap = plan.shown.find((s) => s.kind === "cap");
+  assert.ok(cap, "the maximum cost should be listed for the user to see");
+  assert.equal(cap.item.amount, 10.25, "the cap shown should be the screen's $10.25");
+  assert.notEqual(plan.fill.sessionFee, 12.5, "the cap must not be added to the session fees");
+});
+
+// An amount OCR could not read is reported, never turned into a price.
+test("a misread amount with no currency or unit is flagged, not used", () => {
+  const plan = planFor(CHARGEPOINT_MOSCONE);
+  const unread = plan.shown.find((s) => s.kind === "unread");
+  assert.ok(unread, "the unreadable minimum cost should be reported");
+  assert.equal(unread.item.label, "Minimum cost", "the report should name the line the user needs to check");
+  assert.ok(plan.used.every((i) => i.amount !== 3225), "the misread 3225 must never become a price");
+});
+
+// Text that is not a price, like a distance or a button, is ignored.
+test("a distance and button labels are not read as prices", () => {
+  const read = readPriceText("0.24 mi Start Charge\nWays to Charge\n6.6 kW");
+  assert.deepEqual(read.items, [], "nothing on these lines is a price");
+});
+
+// Time-of-day energy prices become the calculator's daily schedule.
+test("energy prices by time of day fill the time-of-day schedule", () => {
+  const plan = planFor(`Energy rate
+12:00 AM - 4:00 PM $0.20/kWh
+4:00 PM - 9:00 PM $0.45/kWh
+9:00 PM - 12:00 AM $0.20/kWh`);
+  assert.equal(plan.fill.rateMode, "tod", "prices that change with the clock should use Time of day");
+  assert.deepEqual(plan.fill.schedule, [
+    { start: 0, rate: 0.2 }, { start: 960, rate: 0.45 }, { start: 1260, rate: 0.2 },
+  ], "each period should start at its own time with its own price");
+});
+
+// A part of the day with no price is never guessed.
+test("time-of-day prices that leave a gap are not filled", () => {
+  const plan = planFor("4:00 PM - 9:00 PM $0.45/kWh");
+  assert.equal(plan.fill?.rateMode, undefined, "the energy rate should be left for the user when part of the day has no price");
+  assert.ok(plan.checks.some((c) => c.kind === "gapEnergy"), "the user should be told the schedule has a gap");
+});
+
+// An "other times" price fills the hours a peak window does not cover.
+test("a general price fills the hours outside a peak window", () => {
+  const plan = planFor("Peak 4:00 PM - 9:00 PM $0.45/kWh\nAll other times $0.25/kWh");
+  assert.deepEqual(plan.fill.schedule, [
+    { start: 960, rate: 0.45 }, { start: 1260, rate: 0.25 },
+  ], "the off-peak price should take over when the peak window ends");
+});
+
+// Hourly connected-time prices fill the station-time rows, tier by tier.
+test("a connected-time rate that rises after a few hours fills the station-time rows", () => {
+  const plan = planFor(`Station time rate while connected
+$1.00/hr for the first 2 hrs
+$5.00/hr thereafter`);
+  assert.deepEqual(plan.fill.timeTiers, [
+    { start: 0, perHour: 1 }, { start: 120, perHour: 5 },
+  ], "the second rate should start where the first two hours end");
+  assert.ok(!plan.checks.some((c) => c.kind === "timeBasisAssumed"), "a rate that says 'while connected' needs no assumption about what time it counts");
+});
+
+// A per-minute fee is entered per hour, the way the calculator takes it.
+test("a per-minute fee becomes the matching per-hour rate", () => {
+  const plan = planFor("Time fee $0.10/min");
+  assert.ok(Math.abs(plan.fill.timeTiers[0].perHour - 6) < 1e-9, "10 cents a minute should be 6 an hour");
+  assert.ok(plan.checks.some((c) => c.kind === "perMinute"), "the user should be told the minute price was converted");
+});
+
+// A fee for staying after charging is shown, never put in station time.
+test("an idle fee is shown and kept out of the station-time rows", () => {
+  const plan = planFor("Energy $0.48/kWh\nIdle fee $0.40/min after 10 min grace period");
+  assert.equal(plan.fill.timeTiers, undefined, "an idle fee must not fill station time, which bills the minutes spent charging");
+  assert.ok(shownKinds(plan).includes("idle"), "the idle fee should be listed for the user to see");
+});
+
+// A weekday-only price is shown, because the calculator has one schedule for every day.
+test("an energy price for some days only is shown, not filled", () => {
+  const plan = planFor("Weekdays $0.35/kWh");
+  assert.equal(plan.fill?.rateMode, undefined, "a weekday price must not be used on every day");
+  assert.ok(shownKinds(plan).includes("dayRestricted"), "the weekday price should be listed for the user to see");
+});
+
+// When both member and guest prices show, the walk-up guest price is the one filled.
+test("the guest price is filled and the member price only shown", () => {
+  const plan = planFor("Members $0.35/kWh\nGuests $0.45/kWh");
+  assert.equal(plan.fill.yourRate, 0.45, "a driver without the membership pays the guest price");
+  assert.ok(shownKinds(plan).includes("member"), "the member price should be listed for the user to see");
+});
+
+// Prices in another currency than the calculator's are not filled.
+test("euro prices are refused while the calculator is set to dollars", () => {
+  const plan = planFor("Energy 0,59 €/kWh");
+  assert.equal(plan.fill, null, "a euro price must not be entered as dollars");
+  assert.deepEqual(plan.blocked, { kind: "currency", read: "€", app: "$" }, "the user should be told which currencies differ");
+});
+
+// A decimal comma reads as a decimal point.
+test("a euro price with a decimal comma fills when the calculator is in euros", () => {
+  const plan = planFor("Energy 0,59 €/kWh", "€");
+  assert.equal(plan.fill.yourRate, 0.59, "0,59 should be read as 0.59");
+});
+
+// A plain dollar sign fits the calculator's Canadian and Australian dollars.
+test("a dollar sign fits any of the calculator's dollars, and nothing else", () => {
+  assert.ok(currencyFits("$", "C$"), "a Canadian app shows prices with a plain $");
+  assert.ok(currencyFits("$", "A$"), "an Australian app shows prices with a plain $");
+  assert.ok(!currencyFits("€", "$"), "euros are not dollars");
+});
+
+// UK pence prices read as pounds.
+test("a price in pence reads as pounds", () => {
+  const plan = planFor("Tariff 79p/kWh", "£");
+  assert.equal(plan.fill.yourRate, 0.79, "79p should be £0.79");
+});
+
+// OCR that turns "$" into "S" still reads the price.
+test("an S in front of a price is read as a dollar sign", () => {
+  const plan = planFor("Energy S0.27/kWh");
+  assert.equal(plan.fill.yourRate, 0.27, "S0.27 is OCR's spelling of $0.27");
+});
+
+// Listed taxes fill the tax rows; prices that include tax add none.
+test("listed sales taxes fill the tax rows", () => {
+  const plan = planFor("Energy $0.30/kWh\nState tax 6.25%\nCity tax 1%");
+  assert.deepEqual(plan.fill.taxes.map((t) => t.pct), [6.25, 1], "each tax line should become its own tax row");
+});
+
+// Tax already in the price is never added again.
+test("prices that include VAT add no tax rows", () => {
+  const plan = planFor("Energy €0.59/kWh incl. VAT\nVAT 19%", "€");
+  assert.deepEqual(plan.fill.taxes, [], "VAT inside the price must not be added on top");
+  assert.ok(plan.checks.some((c) => c.kind === "taxIncluded"), "the user should be told the prices already include tax");
+});
+
+// A minimum the fees already meet is marked as never changing the price.
+test("a minimum cost no higher than the session fees is marked as never changing the price", () => {
+  const plan = planFor("Session fee $2.00/session\nMinimum cost $1.50\nEnergy $0.30/kWh");
+  const floor = plan.shown.find((s) => s.kind === "floor");
+  assert.ok(floor?.neverBinds, "a $1.50 minimum cannot bind when the fees alone are $2.00");
+});
+
+// Two different flat energy prices with nothing to tell them apart are left for the user.
+test("two unexplained energy prices are not guessed between", () => {
+  const plan = planFor("Energy $0.30/kWh\nEnergy $0.40/kWh");
+  assert.equal(plan.fill?.rateMode, undefined, "the calculator should not pick one of two prices on its own");
+  assert.ok(plan.checks.some((c) => c.kind === "severalEnergy"), "the user should be asked which price applies");
+});
+
+// Energy prices that change after a set charging time fill the by-duration tiers.
+test("an energy price that rises after two hours fills the by-duration tiers", () => {
+  const plan = planFor("$0.30/kWh for the first 2 hours\n$0.50/kWh after 2 hours");
+  assert.equal(plan.fill.rateMode, "dur", "a price that changes with charging time should use By duration");
+  assert.deepEqual(plan.fill.durTiers, [
+    { start: 0, rate: 0.3 }, { start: 120, rate: 0.5 },
+  ], "the higher price should start at 120 minutes");
+});
+
+// A price whose purpose the text does not say is shown, not added to the bill.
+test("an amount with no label is shown, not added to the bill", () => {
+  const plan = planFor("Energy $0.30/kWh\n$4.00");
+  assert.equal(plan.fill.sessionFee, undefined, "an unexplained amount must not become a fee");
+  assert.ok(shownKinds(plan).includes("unknown"), "the unexplained amount should be listed for the user to see");
+});
+
+// A price that starts after the first hours is not read as the price for those hours.
+test("an hourly fee after the first 2 hours is free before and charged after", () => {
+  const plan = planFor("Energy $0.30/kWh\nTime fee $2.00/hr after the first 2 hours");
+  assert.deepEqual(plan.fill.timeTiers, [
+    { start: 0, perHour: 0 }, { start: 120, perHour: 2 },
+  ], "the first 2 hours should cost nothing by the hour, and $2.00/hr after");
+});
+
+// A free period before a price is entered as free time, then the price.
+test("a free first 2 hours then an hourly price fills free, then the price", () => {
+  for (const text of [
+    "Energy $0.30/kWh\nFree for the first 2 hours, then $2.00/hr",
+    "Energy $0.30/kWh\nFirst 2 hours free\n$2.00/hr thereafter",
+  ]) {
+    const plan = planFor(text);
+    assert.deepEqual(plan.fill.timeTiers, [
+      { start: 0, perHour: 0 }, { start: 120, perHour: 2 },
+    ], `the free hours should not be billed in: ${text}`);
+  }
+});
+
+// An energy price that starts after a while keeps the earlier price before it.
+test("a higher energy price after the first 30 min starts at 30 min", () => {
+  const plan = planFor("$0.25/kWh\n$0.45/kWh after the first 30 min");
+  assert.deepEqual(plan.fill.durTiers, [
+    { start: 0, rate: 0.25 }, { start: 30, rate: 0.45 },
+  ], "the higher price should only apply after 30 minutes");
+});
+
+// A price that ends with nothing said about what comes after is not filled.
+test("an hourly price for the first hours only is not filled", () => {
+  const plan = planFor("Energy $0.30/kWh\nTime fee $1.00/hr for the first 4 hrs");
+  assert.equal(plan.fill.timeTiers, undefined, "what is charged after 4 hours is unknown, so nothing should be filled");
+  assert.ok(plan.checks.some((c) => c.kind === "tierEndUnknown"), "the user should be told the price after 4 hours is missing");
+});
+
+// A range whose start has no AM/PM takes the end's.
+test("a peak written as 4:00-9:00 PM starts at 4 PM", () => {
+  for (const text of ["Peak 4:00-9:00 PM $0.45/kWh\nOff-peak $0.25/kWh", "Peak 4-9 PM $0.45/kWh\nOff-peak $0.25/kWh"]) {
+    const plan = planFor(text);
+    assert.deepEqual(plan.fill.schedule, [
+      { start: 960, rate: 0.45 }, { start: 1260, rate: 0.25 },
+    ], `the peak should run 4 PM to 9 PM in: ${text}`);
+  }
+});
+
+// A weekday-only peak leaves the energy price for the user, even with an off-peak price beside it.
+test("an energy schedule with a weekday-only peak is not filled", () => {
+  for (const text of [
+    "Mon-Fri 4-9 PM $0.45/kWh\nAll other times $0.25/kWh",
+    "Weekdays\nPeak 4:00 PM - 9:00 PM $0.45/kWh\nOff-peak $0.25/kWh",
+  ]) {
+    const plan = planFor(text);
+    assert.equal(plan.fill?.rateMode, undefined, `the off-peak price must not be used for every hour in: ${text}`);
+  }
+});
+
+// Every common way of saying a price includes tax adds no tax on top.
+test("prices that say they include VAT add no tax rows, however it is worded", () => {
+  for (const [text, cur] of [
+    ["Energy 0,59 €/kWh\nPrices include 19% VAT", "€"],
+    ["Ad-hoc 0,59 €/kWh\nPreise inkl. 19% MwSt.", "€"],
+    ["Energy 79p/kWh\nPrices inc. 20% VAT", "£"],
+    ["Energy 0,59 €/kWh\nVAT (19%) included", "€"],
+  ]) {
+    assert.deepEqual(planFor(text, cur).fill.taxes, [], `the VAT is already in the price in: ${text}`);
+  }
+});
+
+// A tax written on the price's own line is still read.
+test("a sales tax on the same line as the price fills a tax row", () => {
+  const plan = planFor("Energy $0.30/kWh + 8.25% sales tax");
+  assert.deepEqual(plan.fill.taxes.map((t) => t.pct), [8.25], "the 8.25% should become a tax row");
+});
+
+// When the screen marks its prices with "$", an amount without it is a misread.
+test("an amount without the currency sign the other prices have is not used", () => {
+  const plan = planFor("Energy rate\nAll days $0.27/kWh\nSession fee 32.00/session");
+  assert.equal(plan.fill.sessionFee, undefined, "32.00 is $2.00 misread, and must not become a fee");
+  assert.ok(shownKinds(plan).includes("unread"), "the user should be asked to check the session fee");
+});
+
+// The label of an amount that could not be read stays with that amount.
+test("an unreadable minimum does not turn the next price into a minimum", () => {
+  const plan = planFor("Minimum cost 3225\nSession fee $1.00\nEnergy $0.30/kWh");
+  assert.equal(plan.fill.sessionFee, 1, "the session fee should still be filled");
+  assert.equal(plan.fill.yourRate, 0.3, "the energy rate should still be filled");
+});
+
+// Two prices on one line each keep their own label.
+test("a session fee and an idle fee on one line are told apart", () => {
+  const plan = planFor("Session fee $1.00 Idle fee $0.40/min\nEnergy $0.30/kWh");
+  assert.equal(plan.fill.sessionFee, 1, "the session fee should be filled");
+  assert.ok(shownKinds(plan).includes("idle"), "the idle fee should be shown, not filled");
+});
+
+// Two different prices for the same charging time are not guessed between.
+test("two by-duration prices that start at the same time are not filled", () => {
+  const plan = planFor("CCS $0.40/kWh for the first 30 min\nCHAdeMO $0.35/kWh for the first 30 min\n$0.50/kWh thereafter");
+  assert.equal(plan.fill?.rateMode, undefined, "the calculator should not pick one of two first-30-minute prices");
+});
+
+// A screenshot that lists no fees or taxes leaves the user's own untouched.
+test("a screenshot with only an energy price leaves fees and taxes as the user had them", () => {
+  const plan = planFor("Energy $0.30/kWh");
+  assert.equal(plan.fill.sessionFee, undefined, "a session fee the screenshot doesn't list should not be set");
+  assert.equal(plan.fill.taxes, undefined, "tax rows the screenshot doesn't list should not be cleared");
+  assert.equal(plan.fill.timeTiers, undefined, "station time the screenshot doesn't list should not be cleared");
+});

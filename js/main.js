@@ -37,6 +37,7 @@ import {
   readSchedule, readDurationTiers, readTimeFee, readTaxRate,
 } from "./editorRows.js";
 import { createDropdown } from "./dropdown.js";
+import { initShotImport } from "./shotImport.js";
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -1476,6 +1477,75 @@ function offerNewCharger() {
   if (hasInput) dropChargerUndo();
 }
 
+// --- Price from a screenshot ---------------------------------------------------
+//
+// Apply replaces each part of the charger's prices the screenshot set: the
+// energy pricing, the service fee, the station time rows, the tax rows. A part
+// it did not mention keeps what the user entered (the preview names it), and
+// the speed stays, since a price screen rarely shows it. The charger as it was
+// is kept, nodes and all like New charger's undo, until the user changes the
+// charger again.
+let shotUndo = null;
+
+// A tier start as its row shows it: whole hours in hr, anything else in min,
+// and 0 in the row's own default unit.
+const startText = (min, zeroUnit) => (min === 0 ? [0, zeroUnit] : min % 60 === 0 ? [min / 60, "hr"] : [min, "min"]);
+const clockText = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const rateText = (n) => numText(n, PRICE_DIGITS);
+
+function applyShotFill(fill) {
+  shotUndo = {
+    prefs: { ...prefs }, rateMode, chargeCapMin, capTouched,
+    rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
+  };
+  const cur = prefs.currency;
+  if (fill.rateMode) {
+    $("touRows").replaceChildren();
+    $("durRows").replaceChildren();
+    rateMode = fill.rateMode;
+    prefs = { ...prefs, yourRate: fill.rateMode === "flat" ? fill.yourRate : null };
+    for (const p of fill.schedule || []) addTouRow(cur, clockText(p.start), rateText(p.rate));
+    for (const t of fill.durTiers || []) {
+      const [n, unit] = startText(t.start, "min");
+      addDurRow(cur, n, rateText(t.rate), unit);
+    }
+  }
+  if (fill.timeTiers) {
+    $("timeFeeRows").replaceChildren();
+    for (const t of fill.timeTiers) {
+      const [n, unit] = startText(t.start, "hr");
+      addTimeFeeRow(cur, n, rateText(t.perHour), unit);
+    }
+  }
+  if (fill.taxes) {
+    $("taxRows").replaceChildren();
+    for (const t of fill.taxes) addTaxRow(t.label, numText(t.pct, 3));
+  }
+  if (fill.sessionFee !== undefined) prefs = { ...prefs, sessionFee: fill.sessionFee };
+  chargeCapMin = null;
+  capTouched = false;
+  checkRateModeRadio();
+  applyRateMode();
+  paintChargerFields();
+  if (fill.sessionFee > 0 || fill.timeTiers?.length || fill.taxes?.length) $("chargerFees").open = true;
+  render();
+}
+
+function undoShotFill() {
+  const taken = shotUndo;
+  if (!taken) return;
+  shotUndo = null;
+  prefs = restoreCharger(prefs, taken.prefs);
+  rateMode = taken.rateMode;
+  chargeCapMin = taken.chargeCapMin;
+  capTouched = taken.capTouched;
+  checkRateModeRadio();
+  applyRateMode();
+  CHARGER_ROW_IDS.forEach((id, i) => $(id).replaceChildren(...taken.rows[i]));
+  paintChargerFields();
+  render();
+}
+
 // --- Theme toggle (auto -> light -> dark) ---
 function updateThemeToggle() {
   const { icon, text } = themeLabel(prefs.themeMode);
@@ -2374,7 +2444,8 @@ const UPDATE_FINGERPRINT_ASSETS = [
   "./js/main.js", "./js/calc.js", "./js/units.js", "./js/storage.js",
   "./js/cars.js", "./js/myCars.js", "./js/myCarsUi.js", "./js/ui.js",
   "./js/cardUi.js", "./js/theme.js", "./js/analytics.js", "./js/editorRows.js",
-  "./js/dropdown.js",
+  "./js/dropdown.js", "./js/shotImport.js", "./js/priceText.js", "./js/screenshotOcr.js",
+  "./vendor/tesseract/tesseract.esm.min.js",
   "./data/phevs.json",
 ];
 
@@ -2530,6 +2601,15 @@ async function init() {
       setupUpdateWatch();
     }
   }
+
+  // Last, so a cached index.html from before this feature (no #shotImport)
+  // cannot stop the service worker and the update toast above.
+  initShotImport({
+    currency: () => prefs.currency,
+    apply: applyShotFill,
+    undo: undoShotFill,
+    dropUndo: () => { shotUndo = null; },
+  });
 }
 
 init();

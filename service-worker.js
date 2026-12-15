@@ -36,6 +36,10 @@ const ASSETS = [
   "./js/analytics.js",
   "./js/editorRows.js",
   "./js/dropdown.js",
+  "./js/shotImport.js",
+  "./js/priceText.js",
+  "./js/screenshotOcr.js",
+  "./vendor/tesseract/tesseract.esm.min.js",
   "./data/phevs.json",
   "./icons/icon.svg",
 ];
@@ -51,11 +55,38 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  // Drop any other caches, including older versioned ones (sicc-v*).
+  // Drop any other caches, including older versioned ones (sicc-v*). A
+  // screenshot shared a moment ago waits in SHARE_CACHE for the page to read.
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SHARE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
+
+// --- Android's share sheet ----------------------------------------------------
+// manifest.json's share_target sends a shared screenshot here as a POST. It is
+// kept for the page to read once (js/shotImport.js, which deletes it) and the
+// app opens with ?shared=screenshot. The page reads it on the phone, so the
+// image never leaves it.
+const SHARE_CACHE = "sicc-share";
+const SHARE_ACTION = "share-target";
+const SHARED_FILE = "__shared-screenshot";
+
+function isShareTarget(request) {
+  return request.method === "POST" && request.url.split("?")[0] === new URL(SHARE_ACTION, self.registration.scope).href;
+}
+
+async function receiveShare(request) {
+  const open = (what) => Response.redirect(new URL(`./?shared=${what}`, self.registration.scope).href, 303);
+  try {
+    const file = (await request.formData()).get("screenshot");
+    if (!file || typeof file === "string" || !String(file.type).startsWith("image/")) return open("other");
+    const cache = await caches.open(SHARE_CACHE);
+    await cache.put(new URL(SHARED_FILE, self.registration.scope).href, new Response(file, { headers: { "content-type": file.type } }));
+    return open("screenshot");
+  } catch {
+    return open("other");
+  }
+}
 
 // Only the calculator's own address may fall back to the cached app. The
 // guides and the 404 page are other documents: index.html served under
@@ -100,6 +131,10 @@ function networkFirst(request) {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  if (isShareTarget(request)) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // pass through cross-origin
