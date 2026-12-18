@@ -56,7 +56,7 @@ const WORDS = {
   tax: /\btax(?:es)?\b|\bvat\b|\bgst\b|\bhst\b|\bpst\b|\bqst\b|\bmwst\b|\bust\b/i,
   taxIncluded: /\b(?:incl(?:\.|uded|udes|uding|usive)?|inc\.|include[sd]?|inkl\.?)\s*(?:of\s*)?(?:all\s*)?(?:\d{1,2}(?:[.,]\d{1,3})?\s?%\s*)?(?:vat|tax|taxes|gst|hst|mwst|ust)\b|\b(?:vat|tax|taxes|gst|hst|mwst|ust)\b[^.\n]{0,15}?\b(?:incl(?:\.|uded|usive)?|inkl\.?|included)(?![a-z])/i,
   connected: /connected|plugged|station time|time rate|per hour|hourly|plug-?in time/i,
-  chargingTime: /while charging|charging time|time charging|during charging/i,
+  chargingTime: /while charging|charging time|time charging|during charging|\benergy\b/i,
   cost: /\b(?:fee|fees|cost|price|rate|tax|vat|minimum|maximum)\b/i,
 };
 
@@ -296,6 +296,9 @@ export function readPriceText(text) {
         duration: null,
         guest: WORDS.guest.test(ctx),
         chargingTime: WORDS.chargingTime.test(ctx),
+        // ChargePoint lists a by-the-hour price under "Energy rate" when the
+        // energy itself is billed by charging time, not by kWh.
+        energyLabel: /\benergy\b/i.test(ctx),
         connected: WORDS.connected.test(ctx),
       };
       if (kind === "energy" || kind === "time") {
@@ -487,13 +490,18 @@ export function planPriceFill(read, appCurrency) {
   const e = energyPlan(energy, checks);
   if (e) { Object.assign(fill, e); used.push(...energy); }
   else for (const x of energy) shown.push({ kind: "energyNotUsed", item: x });
-  if (!energyAll.length) checks.push({ kind: "noEnergy" });
 
   if (time.length) {
     const t = timePlan(time, checks);
     if (t === null) for (const x of time) shown.push({ kind: "timeNotUsed", item: x });
     else { fill.timeTiers = t; used.push(...time); }
   }
+  // The screen's energy rate is by the hour and there is no per-kWh price, so
+  // the energy itself costs nothing per kWh: all of it is in station time.
+  if (!energyAll.length && !energyRestricted.length && fill.timeTiers && time.some((x) => x.energyLabel)) {
+    Object.assign(fill, { rateMode: "flat", yourRate: 0 });
+    checks.push({ kind: "energyByTime" });
+  } else if (!energyAll.length) checks.push({ kind: "noEnergy" });
 
   if (sessions.length) {
     fill.sessionFee = sessions.reduce((sum, s) => sum + s.amount, 0);
@@ -559,7 +567,8 @@ const CHECK_TEXT = {
   mixedEnergy: "The energy price changes with both the clock and the charging time. The calculator follows one; enter it yourself.",
   noFirstTier: "No energy price for the start of the charge. Enter the by-duration tiers yourself.",
   severalTime: "More than one hourly price for the same time. Enter the station time rows yourself.",
-  chargingTimeOnly: "The hourly price counts charging time. We used it for the whole time you're plugged in.",
+  chargingTimeOnly: "The hourly price counts charging time. We used it for the whole time you're plugged in, which is the same if you unplug when charging stops.",
+  energyByTime: "The energy is charged by the hour, so it goes in Station time and the per-kWh energy rate is $0.",
   timeBasisAssumed: "We assumed the hourly price counts the whole time you're plugged in.",
   perMinute: "Per-minute prices were turned into per-hour prices (x60).",
   taxIncluded: "The prices include tax, so no tax was added.",

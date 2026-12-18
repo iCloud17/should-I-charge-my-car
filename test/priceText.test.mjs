@@ -315,3 +315,36 @@ test("a screenshot with only an energy price leaves fees and taxes as the user h
   assert.equal(plan.fill.taxes, undefined, "tax rows the screenshot doesn't list should not be cleared");
   assert.equal(plan.fill.timeTiers, undefined, "station time the screenshot doesn't list should not be cleared");
 });
+
+// The text on-phone OCR read off a real logged-in ChargePoint screen (Twin
+// Creeks, Sunnyvale), where the energy is billed by the hour. OCR read the
+// minimum's "$3.25" as "33.25".
+const CHARGEPOINT_TWIN_CREEKS = `TWIN CREEKS D - TWIN
+< CREEKS ©
+969 E Caribbean Dr, Sunnyvale,
+California
+Overview
+® Price A
+Prices set by ChargePoint
+ChargePoint service fee $0.25/session
+(i) As a ChargePoint account holder you are
+receiving lower service fees. Learn More
+Prices set by Twin Creeks Sunnyvale
+Energy rate
+All days $3.00/hr
+Other
+Minimum cost
+Includes ChargePoint service fee 33.25
+Need pricing help?
+<J/ 0.55 mi Start Charge
+`;
+
+// An energy rate charged by the hour fills station time and a $0 per-kWh rate.
+test("a ChargePoint energy rate by the hour fills station time with no per-kWh price", () => {
+  const plan = planFor(CHARGEPOINT_TWIN_CREEKS);
+  assert.equal(plan.fill.rateMode, "flat", "the per-kWh rate should be set, not left for the user");
+  assert.equal(plan.fill.yourRate, 0, "the energy costs nothing per kWh when it is billed by the hour");
+  assert.deepEqual(plan.fill.timeTiers, [{ start: 0, perHour: 3 }], "the $3.00/hr energy rate should be the station time");
+  assert.equal(plan.fill.sessionFee, 0.25, "the account holder's $0.25 service fee should be filled");
+  assert.ok(shownKinds(plan).includes("unread"), "the misread minimum should be flagged for the user to check");
+});
