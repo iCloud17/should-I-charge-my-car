@@ -756,6 +756,7 @@ export function planPriceFill(read, appCurrency) {
     if (x.kind === "member") shown.push({ kind: "member", item: x });
     if (x.kind === "unknown") shown.push({ kind: "unknown", item: x });
     if (x.kind === "percent") shown.push({ kind: "percent", item: x });
+    if (x.kind === "note") shown.push({ kind: "note", item: x });
   }
   for (const u of read.unread) shown.push({ kind: "unread", item: u });
 
@@ -897,6 +898,7 @@ export function describePlan(plan, cur) {
       : `Service fee: ${sum}`);
   }
   if (fill?.timeTiers?.length) used.push(`Station time: ${tiersText(cur, fill.timeTiers, "/hr")}`);
+  else if (fill?.timeTiers) used.push("Station time: none");
   if (fill?.taxes?.length) used.push(`Tax: ${fill.taxes.map((t) => `${t.label} ${amountText(t.pct, 3)}%`).join(", ")}`);
   else if (fill?.taxes) used.push("Tax: none, it's already in the prices");
 
@@ -923,6 +925,7 @@ export function describePlan(plan, cur) {
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;
       case "unknown": return `${priceText(cur, item)}: we couldn't tell what this is for, so it isn't used.`;
+      case "note": return `${label}${priceText(cur, item)}. ${item.note}`;
       case "unread": return `${label}we couldn't read the amount ("${item.line}"). Check the screenshot.`;
       case "dayRestricted": return `${label}${priceText(cur, item)} (${item.days}). The calculator uses one price for every day.`;
       case "timeWindow": return `${label}${priceText(cur, item)}. Only at some times or on some days; not included.`;

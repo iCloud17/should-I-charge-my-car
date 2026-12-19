@@ -1,0 +1,128 @@
+// stationPrice.js - prices looked up from a charging network, planned by the
+// same rules as a screenshot (priceText.js), plus what a network's answer
+// knows and a screenshot doesn't: which parts of the price it lists in full,
+// a question about the user's own situation ("How do you start a charge
+// here?"), the charger's speed, and prices it lists that the calculator
+// can't hold.
+//
+// Every network is a provider module with one contract, so another network
+// is one more file in PROVIDERS:
+//
+//   { id, label, recipient,          // recipient: who is told, in the consent text
+//     sends: { nearby, link },       // what each lookup sends, in plain words
+//     can: { nearby, link },
+//     covers(here),                  // nearby only: whether it serves this point
+//     linkStation(text) -> ref|null, // a station link, read on the phone
+//     nearby(here, { signal }) -> { stations, partial }
+//     stationInfo(ref, { signal }) -> info     // throws LookupError
+//     quote(info, { choices }) -> quote }      // see chargepoint.js quote()
+//
+// A provider checks its own network's answers; nothing here reads a raw one.
+
+import * as chargepoint from "./providers/chargepoint.js";
+import { planPriceFill, describePlan } from "./priceText.js";
+
+export const PROVIDERS = [chargepoint];
+
+export const providerById = (id) => PROVIDERS.find((p) => p.id === id) ?? null;
+
+// The station a pasted text links to, from the first provider that knows the
+// link, or null. Nothing is sent to read it.
+export function stationFromLink(text) {
+  for (const p of PROVIDERS) {
+    if (!p.can.link) continue;
+    const ref = p.linkStation(text);
+    if (ref) return ref;
+  }
+  return null;
+}
+
+export const nearbyProviders = (here) => PROVIDERS.filter((p) => p.can.nearby && p.covers(here));
+
+// The calculator's speed is an AC outlet's, up to 22 kW. A listed speed is
+// set only when it can be nothing else: every port AC and agreeing, and the
+// network saying outright that the power isn't shared or turned down.
+const MAX_AC_KW = 22;
+
+function speedOf(station, settable) {
+  const kw = station?.powerKw;
+  if (!(kw > 0)) return null;
+  const kwText = `${Math.round(kw * 10) / 10} kW`;
+  if (station.level !== "ac") {
+    return { kw, set: false, text: station.level === "dc" ? `Charger speed: up to ${kwText} (DC fast). The calculator's speed is for AC chargers, so it isn't set.` : `Charger speed: up to ${kwText}. Its ports don't agree, so it isn't set.` };
+  }
+  if (kw > MAX_AC_KW) return { kw, set: false, text: `Charger speed: up to ${kwText}. Above ${MAX_AC_KW} kW isn't AC charging, so it isn't set.` };
+  if (station.shared !== false || station.reduced !== false) {
+    return { kw, set: false, text: `Charger speed: up to ${kwText}, which may be shared with other ports or turned down, so it isn't set.` };
+  }
+  if (!settable) return { kw, set: false, text: `Charger speed: ${kwText}. Set only for a car from the list while the speed is still 6.6 kW, so yours is kept.` };
+  return { kw, set: true, text: `Charger speed: ${kwText}` };
+}
+
+const words = (extra = {}) => ({ used: [], shown: [], checks: [], ...extra });
+
+// A plan for the preview from one quote, in the calculator's currency `cur`.
+// `speedSettable` is whether the calculator's speed may be set now (a car
+// from the list, the speed untouched). The plan is planPriceFill's, plus:
+// - station, status, choices, missing: from the quote;
+// - speed: { kw, set, text } or null;
+// - more: extra lines for the preview ({ used, shown, checks }).
+export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
+  const more = words();
+  for (const note of quote.notes ?? []) more.checks.push(note);
+  const who = providerById(quote.station?.ref?.provider)?.label ?? "";
+  const missing = (quote.missing ?? []).map((m) => ({ ...m, who }));
+  const base = { station: quote.station, status: quote.status, choices: quote.choices ?? [], missing, speed: null, more };
+
+  // Nothing to plan yet (a question first), or nothing to plan from. Prices
+  // in another currency are still said first, before any question (G3).
+  if (quote.status === "needsChoice" || quote.status === "unsupported" || quote.status === "invalid") {
+    const blocked = quote.status === "invalid" ? null : planPriceFill(quote.read, cur).blocked;
+    return { ...base, fill: null, blocked, used: [], shown: [], checks: [], unreadLimits: [] };
+  }
+
+  const plan = { ...planPriceFill(quote.read, cur), ...base };
+  if (plan.blocked) return plan;
+
+  // A part the answer lists in full costs nothing beyond what it lists, so
+  // the last charger's entry for it is replaced. A part it lists only in
+  // part keeps the user's entry, and is named in the preview.
+  const fill = { ...(plan.fill ?? {}) };
+  const items = quote.read.items;
+  const notUsed = (kinds) => plan.shown.some((s) => kinds.includes(s.kind));
+  const done = quote.complete ?? {};
+  if (!fill.rateMode && done.energy && !items.some((i) => i.kind === "energy") && !missing.some((m) => m.component === "energy")) {
+    Object.assign(fill, { rateMode: "flat", yourRate: 0 });
+    plan.checks = plan.checks.filter((c) => c.kind !== "noEnergy");
+    more.checks.push(`${who || "The network"} lists no energy price for this charger, so the energy rate is ${cur}0.`);
+  }
+  if (fill.sessionFee === undefined && done.session && !notUsed(["sessionNotUsed"]) && !plan.checks.some((c) => c.kind === "daySession")) fill.sessionFee = 0;
+  if (fill.timeTiers === undefined && done.time && !items.some((i) => i.kind === "time")) fill.timeTiers = [];
+
+  const speed = speedOf(quote.station, speedSettable);
+  plan.speed = speed;
+  if (speed?.set) {
+    fill.powerKw = speed.kw;
+    more.used.push(speed.text);
+  } else if (speed) more.shown.push(speed.text);
+
+  for (const m of missing) {
+    more.shown.push(`Not included: ${m.label}${m.listedAs ? ` (${m.listedAs})` : ""}. ${m.reason}`);
+  }
+  if (missing.length) more.checks.push("After Apply, the result shows a subtotal, without a verdict, until you add each price not included or say it doesn't apply.");
+
+  plan.fill = Object.keys(fill).length ? fill : null;
+  return plan;
+}
+
+// The preview's sentences for a station plan: the planner's, then the
+// station's own.
+export function describeStationPlan(plan, cur) {
+  const w = plan.fill || plan.blocked ? describePlan(plan, cur) : { used: [], shown: [], checks: [], blocked: "" };
+  return {
+    used: [...w.used, ...plan.more.used],
+    shown: [...w.shown, ...plan.more.shown],
+    checks: [...w.checks, ...plan.more.checks],
+    blocked: w.blocked,
+  };
+}

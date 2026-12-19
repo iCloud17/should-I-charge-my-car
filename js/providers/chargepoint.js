@@ -1,0 +1,667 @@
+// chargepoint.js - prices from ChargePoint's public station map, the same map
+// driver.chargepoint.com shows without a login: the chargers near a point, one
+// charger's details, and that charger's prices as the price items
+// priceText.js plans a fill from, so a looked-up price and a screenshot are
+// checked by the same rules. The contract every provider keeps is in
+// stationPrice.js.
+//
+// No login and no cookies: every request omits credentials and the referrer,
+// so a ChargePoint login in this browser is never used and the page the user
+// is on is not sent. The query builders and readers are pure and exported for
+// tests; the requests take `fetch` so tests can stand in for the network.
+//
+// What an answer can hold was learned from real answers: the Twin Creeks
+// station the user recorded on driver.chargepoint.com, and 802 Vancouver
+// stations a public project saved. A part not described here, or one that
+// doesn't have the shape described, is reported and never guessed at.
+
+export const id = "chargepoint";
+export const label = "ChargePoint";
+export const recipient = "ChargePoint";
+export const sends = { nearby: "your approximate location", link: "the charger's number" };
+// Where the asking goes and where it works, in the words the consent uses.
+export const servers = "ChargePoint's US and Canadian servers";
+export const area = "US and Canada";
+export const can = { nearby: true, link: true };
+
+// ChargePoint's map servers. The US one serves the US; Canada has its own,
+// which a public Vancouver project reads its station prices from.
+export const HOSTS = { us: "https://mc-us.chargepoint.com", ca: "https://mc-ca.chargepoint.com" };
+
+// Which servers to ask about a point: the US one in North America, and the
+// Canadian one too north of 41.6° (the southern tip of Canada), since a border
+// is not a line of latitude. Elsewhere ChargePoint uses servers this app has
+// not been checked against, so nothing is asked.
+export function hostsFor({ lat, lon }) {
+  if (!(lat >= 14 && lat <= 72 && lon >= -170 && lon <= -50)) return [];
+  return lat > 41.6 ? ["us", "ca"] : ["us"];
+}
+
+export const covers = (here) => hostsFor(here).length > 0;
+
+const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
+
+// The map's filter, all off: every network, connector and payment type.
+const NO_FILTER = {
+  price_free: false, status_available: false, dc_fast_charging: false, disabled_parking: false,
+  van_accessible: false, network_chargepoint: false, network_mercedes: false, connector_l1: false,
+  connector_l2: false, connector_l2_nema_1450: false, connector_l2_tesla: false,
+  connector_chademo: false, connector_combo: false, connector_tesla: false,
+};
+
+// The station-list request for a square about `km` each way from `here`. The
+// point is rounded to 3 decimals (about 100 m) before it leaves the phone.
+export function listUrl(host, here, km) {
+  const lat = round(here.lat, 3);
+  const lon = round(here.lon, 3);
+  const dLat = km / 111.32;
+  const dLon = km / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+  const query = {
+    station_list: {
+      screen_width: 645, screen_height: 661,
+      ne_lat: round(lat + dLat, 5), ne_lon: round(lon + dLon, 5),
+      sw_lat: round(lat - dLat, 5), sw_lon: round(lon - dLon, 5),
+      page_size: 20, page_offset: "", sort_by: "distance",
+      reference_lat: lat, reference_lon: lon,
+      include_map_bound: true, filter: NO_FILTER, bound_output: true,
+    },
+  };
+  return `${HOSTS[host]}/map-prod/v2?${encodeURIComponent(JSON.stringify(query))}`;
+}
+
+export function infoUrl(host, deviceId) {
+  return `${HOSTS[host]}/map-prod/v3/station/info?deviceId=${encodeURIComponent(deviceId)}`;
+}
+
+const text = (v) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) : "");
+const idOf = (v) => (Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === "string" && /^\d{1,12}$/.test(v) ? v : null);
+
+function kmBetween(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// The chargers in a station-list answer, nearest first, or null when the
+// answer is not a station list at all.
+export function readStationList(json, here, host) {
+  const list = json?.station_list?.stations;
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const s of list) {
+    const deviceId = idOf(s?.device_id);
+    if (!deviceId) continue;
+    const lat = Number(s.lat);
+    const lon = Number(s.lon);
+    const power = Number(s.max_power?.max);
+    const level = String(s.display_level || "").toUpperCase();
+    const network = text(s.network_display_name);
+    out.push({
+      provider: id,
+      id: deviceId,
+      host,
+      site: text(s.name1) || "ChargePoint charger",
+      label: text(s.name2),
+      address: [text(s.address1), text(s.city)].filter(Boolean).join(", "),
+      km: Number.isFinite(lat) && Number.isFinite(lon) ? kmBetween(here, { lat, lon }) : null,
+      powerKw: power > 0 && power < 1000 ? power : null,
+      dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
+      network: network && network !== "ChargePoint Network" ? network : "",
+    });
+  }
+  return out.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+}
+
+// A station link the user pasted, as the station it names, or null. Only
+// https://driver.chargepoint.com/stations/<id>: a look-alike host, another
+// path or plain http names nothing. Read on the phone; nothing is sent.
+export function linkStation(value) {
+  const found = String(value ?? "").match(/https?:\/\/[^\s<>"']+/g) ?? [];
+  for (const candidate of found) {
+    let url;
+    try { url = new URL(candidate); } catch { continue; }
+    if (url.protocol !== "https:" || url.hostname !== "driver.chargepoint.com") continue;
+    const m = url.pathname.match(/^\/stations\/(\d{1,12})\/?$/);
+    if (m) return { provider: id, id: m[1], host: null };
+  }
+  return null;
+}
+
+// Why a request failed, in words the lookup can act on.
+export class LookupError extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind; // "offline" | "busy" | "http" | "shape" | "invalid"
+  }
+}
+
+async function request(fetchImpl, url, init, signal) {
+  let res;
+  try {
+    res = await fetchImpl(url, { ...init, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error", signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new LookupError("offline", "ChargePoint could not be reached");
+  }
+  if (res.status === 429) throw new LookupError("busy", "ChargePoint is busy");
+  if (!res.ok) throw new LookupError("http", `ChargePoint answered ${res.status}`);
+  try {
+    return await res.json();
+  } catch {
+    throw new LookupError("shape", "ChargePoint's answer was not readable");
+  }
+}
+
+// Each server gets this long before the list goes on without it.
+export const HOST_DEADLINE_MS = 6000;
+
+function withDeadline(promise, ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new LookupError("offline", "ChargePoint took too long")), ms);
+    promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+    signal?.addEventListener?.("abort", () => clearTimeout(timer), { once: true });
+  });
+}
+
+// The chargers near `here`: first within about 2 km, then 8 km when there are
+// none. Each server asked may fail, as long as one answers; `partial` says one
+// didn't, so the list can say some chargers may be missing.
+export async function nearby(here, { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS } = {}) {
+  const hosts = hostsFor(here);
+  if (!hosts.length) return { stations: [], partial: false, km: 0 };
+  for (const km of [2, 8]) {
+    const answers = await Promise.allSettled(hosts.map(async (host) => {
+      const answer = await withDeadline(request(fetchImpl, listUrl(host, here, km), { method: "POST", headers: { "content-type": "application/json" } }, signal), deadlineMs, signal);
+      const list = readStationList(answer, here, host);
+      if (!list) throw new LookupError("shape", "Not a station list");
+      return list;
+    }));
+    signal?.throwIfAborted?.();
+    const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
+    if (!lists.length) throw answers[0].reason;
+    const seen = new Set();
+    const stations = lists.flat()
+      .filter((s) => !seen.has(s.id) && seen.add(s.id))
+      .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+    const partial = lists.length < hosts.length;
+    if (stations.length || km === 8) return { stations, partial, km };
+  }
+  return { stations: [], partial: false, km: 8 };
+}
+
+// One station's details, prices included, checked to be the station asked
+// for. A pasted link carries no server, so the US one is asked first, then
+// the Canadian one.
+export async function stationInfo(station, { fetch: fetchImpl = globalThis.fetch, signal } = {}) {
+  const hosts = station.host ? [station.host] : ["us", "ca"];
+  let lastError = null;
+  for (const host of hosts) {
+    try {
+      const info = await request(fetchImpl, infoUrl(host, station.id), { method: "GET" }, signal);
+      if (!info || typeof info !== "object" || Array.isArray(info)) throw new LookupError("shape", "Not a station");
+      if (idOf(info.deviceId) !== String(station.id)) throw new LookupError("invalid", "ChargePoint answered for another charger");
+      return info;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+// --- One charger's prices -----------------------------------------------------
+
+// ISO codes into the calculator's currency symbols (main.js CURRENCIES).
+const SYMBOLS = {
+  USD: "$", CAD: "C$", AUD: "A$", EUR: "€", GBP: "£", CHF: "Fr", JPY: "¥", INR: "₹",
+  KRW: "₩", SEK: "kr", NOK: "kr", DKK: "kr", BRL: "R$", RUB: "₽",
+};
+
+// ChargePoint's own service fee, from its FAQ "What is the service fee?":
+// drivers who start with the ChargePoint app, card or car pay $0.25 (AC) or
+// $0.49 (DC); guests pay $0.49 or $0.99. The public map shows the guest
+// amount; the user's ChargePoint app showed $0.25 for the same Twin Creeks
+// charger the map shows at $0.49. Only these exact pairs are mapped: the FAQ
+// is for US dollars, and any other amount is the station's own business.
+const SERVICE_FEE = { USD: { ac: { guest: 0.49, account: 0.25 }, dc: { guest: 0.99, account: 0.49 } } };
+
+// How the user starts a charge decides ChargePoint's fees. Asked, never
+// assumed: a wrong guess can turn the verdict either way.
+export const START = {
+  id: "start",
+  label: "How do you start a charge here?",
+  options: [
+    { id: "account", label: "ChargePoint app, card or car" },
+    { id: "card", label: "Tap a bank card at the charger" },
+    { id: "other", label: "Another network's app or card", exit: true },
+  ],
+  remember: true,
+};
+
+const KNOWN_PARTS = new Set([
+  "currencyCode", "free", "energyFee", "parkingFee", "flatFee", "serviceFee", "guestFee",
+  "minFee", "maxFee", "taxes", "estimatedFeeOptions", "priceSetBy",
+]);
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const amountOf = (fee) => (isObject(fee) && typeof fee.amount === "number" && Number.isFinite(fee.amount) && fee.amount >= 0 ? fee.amount : null);
+const same = (a, b) => Math.abs(a - b) < 1e-9;
+const spanText = (min) => (min % 60 === 0 ? `${min / 60} hr` : `${Math.round(min)} min`);
+const moneyText = (cur, n) => `${cur}${n.toFixed(2)}`;
+
+function clockText(min) {
+  const h24 = Math.floor(min / 60) % 24;
+  const h = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h}:${String(Math.round(min % 60)).padStart(2, "0")} ${h24 < 12 ? "AM" : "PM"}`;
+}
+
+// A fee by time as a price per hour, or null when it is not by time.
+function perHourOf(fee) {
+  const amount = amountOf(fee);
+  if (amount === null) return null;
+  if (fee.unit === "HOUR") return amount;
+  if (fee.unit === "MINUTE") return amount * 60;
+  return null;
+}
+
+// What the station's ports say about its speed: AC or DC, the most each port
+// gives, and whether ChargePoint says their power is shared or reduced.
+function portsOf(info) {
+  const ports = Array.isArray(info?.portsInfo?.ports) ? info.portsInfo.ports : [];
+  const kinds = new Set(ports.map((p) => {
+    const level = String(p?.level || "").toUpperCase();
+    const shown = String(p?.displayLevel || "").toUpperCase();
+    if (level === "DC" || shown.startsWith("DC")) return "dc";
+    if (/^L[12]$/.test(level) || shown === "AC") return "ac";
+    return "?";
+  }));
+  const level = kinds.size === 1 && !kinds.has("?") ? [...kinds][0] : null;
+  const powers = [...new Set(ports.map((p) => Number(p?.powerRange?.max)).filter((n) => n > 0 && n < 1000))];
+  return {
+    level,
+    powerKw: powers.length === 1 ? powers[0] : null,
+    shared: typeof info?.sharedPower === "boolean" ? info.sharedPower : null,
+    reduced: typeof info?.reducedPower === "boolean" ? info.reducedPower : null,
+  };
+}
+
+// "Mon–Fri", "Sat, Sun": a set of days in a few words.
+function daysText(days) {
+  const idx = days.map((d) => DAYS.indexOf(d)).sort((a, b) => a - b);
+  const runs = [];
+  for (const i of idx) {
+    const run = runs[runs.length - 1];
+    if (run && i === run[1] + 1) run[1] = i;
+    else runs.push([i, i]);
+  }
+  return runs.map(([a, b]) => (b - a >= 2 ? `${DAY_NAMES[a]}–${DAY_NAMES[b]}` : DAY_NAMES.slice(a, b + 1).join(", "))).join(", ");
+}
+
+// A time-of-day list ({day, startTime, endTime, fee}, times in seconds after
+// midnight, 0 to 0 meaning all day) as windows grouped by the days that share
+// them, or null when an entry is not one this reader knows.
+function touWindows(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const ok = (s) => Number.isInteger(s) && s >= 0 && s <= 86400 && s % 60 === 0;
+  const entries = [];
+  for (const e of list) {
+    if (!(e?.day === "alldays" || DAYS.includes(e?.day)) || !ok(e.startTime) || !ok(e.endTime)) return null;
+    if (amountOf(e.fee) === null || !["KWH", "HOUR", "MINUTE"].includes(e.fee.unit)) return null;
+    entries.push({ day: e.day, start: e.startTime / 60, end: e.endTime / 60, fee: { amount: e.fee.amount, unit: e.fee.unit } });
+  }
+  const groups = new Map();
+  for (const day of DAYS) {
+    const mine = entries.filter((e) => e.day === day || e.day === "alldays")
+      .map(({ start, end, fee }) => ({ start, end, fee }))
+      .sort((a, b) => a.start - b.start || a.end - b.end || a.fee.amount - b.fee.amount);
+    const key = JSON.stringify(mine);
+    if (!groups.has(key)) groups.set(key, { days: [], windows: mine });
+    groups.get(key).days.push(day);
+  }
+  return [...groups.values()].map((g) => ({ days: g.days.length === 7 ? "all" : daysText(g.days), windows: g.windows }));
+}
+
+const clockOf = (w) => (w.start === 0 && (w.end === 0 || w.end === 1440) ? null : { start: w.start, end: w.end % 1440 });
+
+// The one price a day-and-time list charges at every hour of every day, or
+// null. ChargePoint puts an all-day entry (0 to 0) beside time windows as the
+// price outside them; when it matches the windows that cover the rest of the
+// day, it is one price, never an extra one on top.
+function allDayFee(groups) {
+  if (groups.length !== 1 || groups[0].days !== "all" || !groups[0].windows.length) return null;
+  const windows = groups[0].windows;
+  const fee = windows[0].fee;
+  if (!windows.every((w) => same(w.fee.amount, fee.amount) && w.fee.unit === fee.unit)) return null;
+  if (windows.some((w) => !clockOf(w))) return fee;
+  const spans = windows.flatMap((w) => {
+    const end = w.end === 0 ? 1440 : w.end;
+    return end > w.start ? [[w.start, end]] : [[w.start, 1440], [0, end]];
+  }).sort((a, b) => a[0] - b[0]);
+  let reach = 0;
+  for (const [from, to] of spans) {
+    if (from > reach) return null;
+    reach = Math.max(reach, to);
+  }
+  return reach >= 1440 ? fee : null;
+}
+
+// How a list of windows reads in the preview: "C$10.00/hr 8:00 AM–12:00 AM".
+function windowsText(groups, cur) {
+  return groups.flatMap((g) => g.windows.filter((w) => w.fee.amount > 0).map((w) => {
+    const clock = clockOf(w);
+    const unit = w.fee.unit === "KWH" ? "/kWh" : w.fee.unit === "MINUTE" ? "/min" : "/hr";
+    const when = [clock ? `${clockText(clock.start)}–${clockText(clock.end)}` : "", g.days === "all" ? "" : g.days].filter(Boolean).join(" ");
+    return `${moneyText(cur, w.fee.amount)}${unit}${when ? ` ${when}` : ""}`;
+  })).join(", ");
+}
+
+function timeItem(perHour, label, extra = {}) {
+  return {
+    kind: "time", amount: perHour, unit: "hr", perHour, label, days: "all", clock: null,
+    duration: { from: 0, to: Infinity }, guest: false, chargingTime: false, energyLabel: false,
+    connected: false, free: perHour === 0, section: 0, ...extra,
+  };
+}
+
+// Fees by the hour counted from the start of the session, added up where
+// they overlap: ChargePoint lists energy by the hour, parking and the fee
+// while charging as separate parts of one price, so they add.
+function sumTimeParts(parts) {
+  const cuts = [...new Set(parts.flatMap((p) => [p.from, p.to]).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (cuts[0] !== 0) cuts.unshift(0);
+  const tiers = [];
+  cuts.forEach((from, i) => {
+    const to = i + 1 < cuts.length ? cuts[i + 1] : Infinity;
+    const on = parts.filter((p) => p.from <= from && p.to > from);
+    const perHour = on.reduce((sum, p) => sum + p.perHour, 0);
+    const last = tiers[tiers.length - 1];
+    if (last && same(last.perHour, perHour)) last.to = to;
+    else tiers.push({ from, to, perHour, on });
+  });
+  if (tiers.every((t) => t.perHour === 0)) return [];
+  return tiers.map((t) => timeItem(t.perHour, [...new Set(t.on.map((p) => p.label))].join(" + ") || "Station time", {
+    duration: { from: t.from, to: t.to },
+    chargingTime: t.on.some((p) => p.basis === "charging" || p.basis === "energy"),
+    energyLabel: t.on.some((p) => p.basis === "energy"),
+    connected: t.on.some((p) => p.basis === "connected"),
+  }));
+}
+
+// One station's prices, for the way the user starts a charge
+// (`choices.start`: "account", "card" or "other"; missing until asked).
+//
+// Returns { status, station, currency, read, choices, complete, missing,
+// notes }:
+// - status: "ready"; "partial" when a paid part is missing; "needsChoice"
+//   until the user says how they start; "unsupported" when it can't be priced
+//   for that choice; "invalid" when the answer has no usable price.
+// - read: the price items, as readPriceText returns them for a screenshot.
+// - complete: per part (energy, session, time), whether a part this answer
+//   doesn't list costs nothing, so the calculator's old entry is replaced.
+// - missing: paid parts that can't be entered and may apply from the start,
+//   shown with what ChargePoint lists, never filled as anything.
+export function quote(info, { choices = {} } = {}) {
+  const sp = info?.stationPrice;
+  const items = [];
+  const notes = [];
+  const missing = [];
+  const unknown = { energy: [], session: [], time: [], other: [] };
+  const ports = portsOf(info);
+  const name = Array.isArray(info?.name) ? info.name.map(text).filter(Boolean).join(" · ") : "";
+  const station = { ref: { provider: id, id: idOf(info?.deviceId) }, name, timeZone: text(info?.timeZone), ...ports };
+  const result = (status, currency = null, extra = {}) => ({
+    status, station, currency,
+    read: {
+      items, unread: [], taxIncluded: false, currency: currency ? SYMBOLS[currency] ?? null : null,
+      currencies: currency && SYMBOLS[currency] ? [SYMBOLS[currency]] : [], noMark: false, freeAssumed: false,
+      exactCurrency: true,
+    },
+    choices: [], complete: { energy: false, session: false, time: false }, missing, notes, ...extra,
+  });
+
+  const restricted = text(info?.accessRestriction);
+  if (restricted && restricted !== "NONE") notes.push(`ChargePoint marks this charger's access as limited (${restricted.toLowerCase().replace(/_/g, " ")}). Its prices may not be for you.`);
+  if (!isObject(sp)) {
+    notes.push("ChargePoint doesn't list a price for this charger. Check its screen or the ChargePoint app.");
+    return result("invalid");
+  }
+
+  const free = sp.free === true;
+  const code = typeof sp.currencyCode === "string" && /^[A-Z]{3}$/.test(sp.currencyCode) ? sp.currencyCode : null;
+  const cur = (code && SYMBOLS[code]) || "";
+  for (const key of Object.keys(sp)) if (!KNOWN_PARTS.has(key)) unknown.other.push(key);
+
+  // Energy: by the kWh (one price, or by the time of day), or by the hour.
+  const timeParts = [];
+  let energyListed = false;
+  const energy = sp.energyFee;
+  if (energy !== undefined && energy !== null) {
+    if (!isObject(energy)) unknown.energy.push("energyFee");
+    else {
+      for (const key of Object.keys(energy)) if (!["fixedFee", "touFeeList"].includes(key)) unknown.energy.push(`energyFee.${key}`);
+      if (energy.fixedFee !== undefined) {
+        const f = energy.fixedFee;
+        if (f?.unit === "KWH" && amountOf(f) !== null) {
+          energyListed = true;
+          items.push({ kind: "energy", amount: f.amount, unit: "kWh", label: "Energy", days: "all", clock: null, duration: null, section: 0 });
+        } else if (perHourOf(f) !== null) {
+          energyListed = true;
+          timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(f), label: "Energy", basis: "energy", minute: f.unit === "MINUTE" });
+        } else unknown.energy.push("energyFee.fixedFee");
+      }
+      if (energy.touFeeList !== undefined) {
+        const groups = touWindows(energy.touFeeList);
+        const flat = groups && allDayFee(groups);
+        if (!groups) unknown.energy.push("energyFee.touFeeList");
+        else if (flat?.unit === "KWH") {
+          energyListed = true;
+          items.push({ kind: "energy", amount: flat.amount, unit: "kWh", label: "Energy", days: "all", clock: null, duration: null, section: 0 });
+        } else if (flat) {
+          energyListed = true;
+          timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(flat), label: "Energy", basis: "energy", minute: flat.unit === "MINUTE" });
+        } else if (groups.length === 1 && groups[0].days === "all" && groups[0].windows.every((w) => w.fee.unit === "KWH")) {
+          // Prices by the clock, the same every day: the calculator's schedule.
+          energyListed = true;
+          for (const w of groups[0].windows) {
+            items.push({ kind: "energy", amount: w.fee.amount, unit: "kWh", label: "Energy", days: "all", clock: clockOf(w), duration: null, section: 0 });
+          }
+        } else {
+          // Different on some days, or by the hour at some times: one schedule
+          // for every day can't hold it.
+          energyListed = true;
+          missing.push({ component: "energy", label: "Energy", listedAs: windowsText(groups, cur), addable: false, reason: "It changes by day or time in a way the calculator can't follow." });
+        }
+      }
+    }
+  }
+  if (free) items.push({ kind: "energy", amount: 0, unit: "kWh", label: "Free charging", days: "all", clock: null, duration: null, section: 0 });
+
+  // Parking. By the hour from the start, by the hour after a while, and by
+  // the hour while charging are added up into station time. By the time of
+  // day, after a period, or once charging stops at clock times, ChargePoint's
+  // own estimates disagree about when they apply, so they are listed as
+  // missing: never filled, never treated as free.
+  const parking = sp.parkingFee;
+  if (parking !== undefined && parking !== null) {
+    if (!isObject(parking)) unknown.time.push("parkingFee");
+    else {
+      const known = ["fixedFee", "durationBasedFee", "chargingBasedFee", "touFeeList", "durationBasedTouFee", "chargingBasedTouFee"];
+      for (const key of Object.keys(parking)) if (!known.includes(key)) unknown.time.push(`parkingFee.${key}`);
+      if (parking.fixedFee !== undefined) {
+        const perHour = perHourOf(parking.fixedFee);
+        if (perHour === null) unknown.time.push("parkingFee.fixedFee");
+        else timeParts.push({ from: 0, to: Infinity, perHour, label: "Parking", basis: "connected", minute: parking.fixedFee.unit === "MINUTE" });
+      }
+      const byDuration = parking.durationBasedFee;
+      if (byDuration !== undefined) {
+        const first = perHourOf(byDuration?.initialFee);
+        const after = perHourOf(byDuration?.nextFee);
+        const span = byDuration?.initialFee?.duration;
+        if (first === null || after === null || !(Number.isInteger(span) && span > 0)) unknown.time.push("parkingFee.durationBasedFee");
+        else {
+          const minute = [byDuration.initialFee.unit, byDuration.nextFee.unit].includes("MINUTE");
+          timeParts.push({ from: 0, to: span / 60, perHour: first, label: "Parking", basis: "connected", minute });
+          timeParts.push({ from: span / 60, to: Infinity, perHour: after, label: "Parking", basis: "connected", minute });
+        }
+      }
+      const byCharging = parking.chargingBasedFee;
+      if (byCharging !== undefined) {
+        const whileCharging = perHourOf(byCharging?.whileCharging);
+        const idle = amountOf(byCharging?.whileNotCharging);
+        const grace = byCharging?.gracePeriod;
+        if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(byCharging.whileNotCharging.unit)) unknown.time.push("parkingFee.chargingBasedFee");
+        else {
+          if (whileCharging > 0) timeParts.push({ from: 0, to: Infinity, perHour: whileCharging, label: "Parking while charging", basis: "charging", minute: byCharging.whileCharging.unit === "MINUTE" });
+          if (idle > 0) {
+            const after = Number.isInteger(grace) && grace > 0 ? ` (after a ${spanText(grace / 60)} grace period)` : "";
+            items.push({ kind: "idle", amount: idle, unit: byCharging.whileNotCharging.unit === "MINUTE" ? "min" : "hr", label: `Idle fee once charging stops${after}` });
+          }
+        }
+      }
+      if (parking.touFeeList !== undefined) {
+        const groups = touWindows(parking.touFeeList);
+        const flat = groups && allDayFee(groups);
+        if (!groups) unknown.time.push("parkingFee.touFeeList");
+        else if (flat) {
+          if (perHourOf(flat) > 0) timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(flat), label: "Parking", basis: "connected", minute: flat.unit === "MINUTE" });
+        } else if (groups.some((g) => g.windows.some((w) => w.fee.amount > 0))) {
+          const paid = groups.flatMap((g) => g.windows).filter((w) => w.fee.amount > 0 && w.fee.unit !== "KWH");
+          const rates = [...new Set(paid.map((w) => perHourOf(w.fee)))];
+          missing.push({
+            component: "time", label: "Parking", listedAs: windowsText(groups, cur),
+            perHour: rates.length === 1 ? rates[0] : null, addable: rates.length === 1,
+            reason: "It's charged at some times of day only, and the calculator's station time costs the same at every hour.",
+          });
+        }
+      }
+      for (const key of ["durationBasedTouFee", "chargingBasedTouFee"]) {
+        const part = parking[key];
+        if (part === undefined) continue;
+        const groups = touWindows(part?.touFeeList);
+        const period = key === "durationBasedTouFee" ? part?.duration : null;
+        if (!groups || (key === "durationBasedTouFee" && !(Number.isInteger(period) && period > 0))) {
+          unknown.time.push(`parkingFee.${key}`);
+          continue;
+        }
+        const paid = groups.flatMap((g) => g.windows).filter((w) => w.fee.amount > 0 && w.fee.unit !== "KWH");
+        if (!paid.length) continue;
+        const rates = [...new Set(paid.map((w) => perHourOf(w.fee)))];
+        const also = key === "durationBasedTouFee" ? `; ChargePoint also lists a ${spanText(period / 60)} period` : "";
+        missing.push({
+          component: "time", label: "Parking", listedAs: `${windowsText(groups, cur)}${also}`,
+          perHour: rates.length === 1 ? rates[0] : null, addable: rates.length === 1,
+          reason: "ChargePoint's own estimates disagree about when it applies.",
+        });
+      }
+    }
+  }
+  items.push(...sumTimeParts(timeParts));
+  if (timeParts.some((p) => p.minute && p.perHour > 0)) notes.push("Per-minute prices were turned into per-hour prices (x60).");
+
+  // Per session: the owner's flat fee, ChargePoint's service fee, and the
+  // guest fee for tapping a bank card without an account.
+  const flat = sp.flatFee;
+  const ownerSession = flat?.unit === "SESSION" ? amountOf(flat) : null;
+  if (flat !== undefined && flat !== null) {
+    if (ownerSession !== null) {
+      if (ownerSession > 0) items.push({ kind: "session", amount: ownerSession, unit: "session", label: "Session fee", days: "all" });
+    } else if (amountOf(flat) !== 0) unknown.session.push("flatFee"); // a zero flatFee by the hour with a period is nothing
+  }
+  const service = amountOf(sp.serviceFee);
+  const serviceOk = sp.serviceFee === undefined || sp.serviceFee === null || (service !== null && sp.serviceFee.unit === "SESSION");
+  if (!serviceOk) unknown.session.push("serviceFee");
+  const guest = amountOf(sp.guestFee);
+  const guestOk = sp.guestFee === undefined || sp.guestFee === null || (guest !== null && sp.guestFee.unit === "SESSION");
+  if (!guestOk) unknown.session.push("guestFee");
+
+  // Taxes. "GST 5%", "GST 896063047" and "GST #80580 6569 RT0045" all name a GST.
+  const taxes = [];
+  if (sp.taxes !== undefined && sp.taxes !== null) {
+    if (!Array.isArray(sp.taxes)) unknown.other.push("taxes");
+    else for (const t of sp.taxes) {
+      const pct = typeof t?.percent === "number" ? t.percent : NaN;
+      if (!(pct >= 0 && pct < 50)) { unknown.other.push("taxes"); continue; }
+      const nameText = text(t.name).replace(/\s*#.*$/, "").replace(/\s*\b\d{6,}\b/g, "").replace(/\s*\d+(?:[.,]\d+)?\s*%/g, "").trim() || "Tax";
+      taxes.push({ kind: "tax", pct, label: nameText });
+    }
+  }
+
+  // A price needs something to stand on: an energy or parking price, a
+  // session fee of the owner's, or free charging. A service fee, a guest fee,
+  // a tax or a limit alone is not the price of charging.
+  const basis = free || energyListed || timeParts.length > 0 || missing.length > 0
+    || items.some((i) => i.kind === "idle") || ownerSession > 0;
+  const flagged = Object.values(unknown).flat();
+  if (flagged.length) notes.push(`ChargePoint lists a price part this calculator doesn't read (${[...new Set(flagged)].join(", ")}), so it isn't used. Check the ChargePoint app.`);
+  if (!basis) {
+    notes.push("ChargePoint's answer has no price we can use for this charger. Check its screen or the ChargePoint app.");
+    return result("invalid", code);
+  }
+  if (!code && !free) {
+    notes.push("ChargePoint didn't say which currency these prices are in.");
+    return result("invalid");
+  }
+
+  // How the user starts decides the service and guest fees, so it is asked
+  // whenever they could be charged.
+  const startMatters = (service !== null && service > 0) || (guest !== null && guest > 0);
+  const choice = START.options.find((o) => o.id === choices.start)?.id ?? null;
+  const choiceList = startMatters ? [{ ...START, value: choice }] : [];
+  if (startMatters && !choice) return { ...result("needsChoice", code), choices: choiceList };
+  if (choice === "other") {
+    notes.push("Another network's prices for this charger aren't on ChargePoint's map. Check that network's app.");
+    return { ...result("unsupported", code), choices: choiceList };
+  }
+  if (free && choice === "card" && guest > 0) {
+    notes.push("The owner doesn't charge here, but a guest fee may apply when you tap a bank card, and ChargePoint doesn't say its currency. Check the charger's screen.");
+    return { ...result("unsupported", code), choices: choiceList };
+  }
+
+  let serviceCut = 0;
+  if (service !== null && service > 0 && serviceOk) {
+    let amount = service;
+    const pair = SERVICE_FEE[code]?.[ports.level];
+    if (choice === "account" && pair && same(service, pair.guest)) {
+      amount = pair.account;
+      serviceCut = pair.guest - pair.account;
+      notes.push(`With the ChargePoint app, card or car, the service fee is ${moneyText(cur, pair.account)}; guests pay ${moneyText(cur, pair.guest)}.`);
+    } else if (choice === "account" && !(pair && same(service, pair.account))) {
+      notes.push("This is the service fee ChargePoint shows guests. With the ChargePoint app it may be lower; check the app.");
+    }
+    items.push({ kind: "session", amount, unit: "session", label: "Service fee", days: "all" });
+  }
+  if (guest !== null && guest > 0 && guestOk) {
+    if (choice === "card" && !free) items.push({ kind: "session", amount: guest, unit: "session", label: "Guest fee", days: "all" });
+    else items.push({ kind: "note", amount: guest, unit: "session", label: "Guest fee", note: "Only when you tap a bank card without a ChargePoint account; not included." });
+  }
+  items.push(...taxes);
+
+  // Limits, shown, and kept on the result. A minimum and a session maximum
+  // include the service fee, so with the app they are lower by the same amount:
+  // the ChargePoint app showed Twin Creeks' $3.49 minimum as $3.25.
+  const lessService = (n) => (n >= serviceCut ? round(n - serviceCut, 2) : n);
+  const min = amountOf(sp.minFee);
+  const limit = { days: "all", clock: null };
+  if (min !== null && min > 0) items.push({ kind: "floor", amount: lessService(min), unit: "session", label: "Minimum", ...limit });
+  const max = sp.maxFee;
+  if (max !== undefined && max !== null) {
+    const cap = amountOf(max);
+    if (cap === null) unknown.other.push("maxFee");
+    else if (max.unit === "SESSION") items.push({ kind: "cap", amount: lessService(cap), unit: "session", label: "Maximum", ...limit });
+    else if (Number.isInteger(max.duration) && max.duration > 0) items.push({ kind: "cap", amount: cap, unit: null, line: `per ${spanText(max.duration / 60)}`, label: `Maximum per ${spanText(max.duration / 60)}`, ...limit });
+  }
+
+  // A part is complete when everything this answer says about it was read.
+  // Then what it doesn't list costs nothing (and replaces the last charger's
+  // entry); otherwise the user's own entry is left alone.
+  const complete = {
+    energy: !unknown.energy.length && !missing.some((m) => m.component === "energy"),
+    session: !unknown.session.length,
+    time: !unknown.time.length && !missing.some((m) => m.component === "time"),
+  };
+  return { ...result(missing.length ? "partial" : "ready", code), choices: choiceList, complete };
+}

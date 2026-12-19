@@ -1,0 +1,139 @@
+// Prices looked up from a network, planned for the calculator: which parts
+// are replaced, what is only shown, when the speed is set, and the consent
+// and remembered answers that live in their own keys.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import * as cp from "../js/providers/chargepoint.js";
+import { planStationPrice, describeStationPlan, stationFromLink, nearbyProviders } from "../js/stationPrice.js";
+import { CONSENT_KEY, CHOICES_KEY, hasConsent, giveConsent, revokeConsent, rememberedChoices, rememberChoices, clearAll } from "../js/consent.js";
+
+const info = (stationPrice, extra = {}) => ({
+  deviceId: 1, name: ["SITE", "A"],
+  portsInfo: { ports: [{ level: "L2", displayLevel: "AC", powerRange: { max: "6.6", unit: "kW" } }] },
+  sharedPower: false, reducedPower: false, stationPrice, ...extra,
+});
+const plan = (sp, { cur = "$", start = "account", extra = {}, settable = true } = {}) => planStationPrice(cp.quote(info(sp, extra), { choices: { start } }), cur, { speedSettable: settable });
+const KWH = (amount) => ({ fixedFee: { amount, unit: "KWH" } });
+
+function fakeStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return { map, getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); } };
+}
+beforeEach(() => { globalThis.localStorage = fakeStorage(); });
+
+// --- Which parts are replaced ------------------------------------------------------
+
+// A part listed in full replaces the last charger's entry, even where it costs nothing.
+test("a part the network lists in full replaces the user's entry", () => {
+  const p = plan({ currencyCode: "USD", energyFee: KWH(0.3) });
+  assert.equal(p.fill.sessionFee, 0, "no session fee listed, in full, means $0, not the last charger's fee");
+  assert.deepEqual(p.fill.timeTiers, [], "no station time listed, in full, clears the last charger's rows");
+  assert.equal(p.fill.yourRate, 0.3, "the energy rate should be filled");
+});
+
+// A part with a price missing keeps what the user entered.
+test("a part with a price not included keeps the user's entry", () => {
+  const p = plan({ currencyCode: "USD", energyFee: KWH(0.3), parkingFee: { touFeeList: [{ day: "alldays", startTime: 28800, endTime: 0, fee: { amount: 2, unit: "HOUR" } }, { day: "alldays", startTime: 0, endTime: 28800, fee: { amount: 0, unit: "HOUR" } }] } });
+  assert.equal(p.fill.timeTiers, undefined, "station time must not be cleared while parking is missing");
+  assert.equal(p.missing.length, 1, "the parking should be passed on as not included");
+  assert.equal(p.missing[0].who, "ChargePoint", "the notice should say who lists it");
+  assert.ok(describeStationPlan(p, "$").shown.some((l) => /^Not included: Parking/.test(l)), "the preview should name it");
+});
+
+// Energy is $0 only when the network's list is certain and has no energy price (R4-5).
+test("an energy rate of 0 comes only from a certain list with no energy price", () => {
+  const parkingOnly = plan({ currencyCode: "USD", parkingFee: { fixedFee: { amount: 2, unit: "HOUR" } } });
+  assert.deepEqual([parkingOnly.fill.rateMode, parkingOnly.fill.yourRate], ["flat", 0], "a parking-only station charges nothing per kWh");
+  assert.ok(describeStationPlan(parkingOnly, "$").checks.some((l) => /lists no energy price/.test(l)), "the preview should say why the rate is 0");
+  const unsure = plan({ currencyCode: "USD", energyFee: { mystery: 1 }, parkingFee: { fixedFee: { amount: 2, unit: "HOUR" } } });
+  assert.equal(unsure.fill.rateMode, undefined, "an energy part we can't read must not become a $0 rate");
+});
+
+// Nothing usable means nothing to apply.
+test("an answer with no usable price fills nothing", () => {
+  const p = plan({ currencyCode: "USD", guestFee: { amount: 1, unit: "SESSION" } });
+  assert.equal(p.fill, null, "Apply must stay off");
+  assert.ok(describeStationPlan(p, "$").checks.some((l) => /no price we can use/.test(l)), "the user should be told why");
+});
+
+// --- Currency and the start question --------------------------------------------------
+
+// Prices in another currency are said before the start question (G3).
+test("another currency blocks before the start question is answered", () => {
+  const q = cp.quote(info({ currencyCode: "CAD", energyFee: KWH(0.3), serviceFee: { amount: 0.49, unit: "SESSION" } }));
+  assert.equal(q.status, "needsChoice", "the station needs the start answer");
+  const p = planStationPrice(q, "$");
+  assert.equal(p.blocked?.kind, "currency", "the C$ prices should block in a $ calculator first");
+  assert.equal(p.fill, null, "nothing is filled until the question is answered");
+  assert.equal(planStationPrice(q, "C$").blocked, null, "in C$ only the question remains");
+});
+
+// --- Speed ------------------------------------------------------------------------
+
+// The speed is set only when it can't be anything else, for a car whose limit is known (R4-3).
+test("the charger speed is set only for an unshared AC charger and a listed car", () => {
+  const sp = { currencyCode: "USD", energyFee: KWH(0.3) };
+  const ports = (level, max, display = level === "DC" ? "DC Fast" : "AC") => ({ portsInfo: { ports: [{ level, displayLevel: display, powerRange: { max: String(max) } }] } });
+  assert.equal(plan(sp, { extra: ports("L2", 7.2) }).fill.powerKw, 7.2, "an AC 7.2 kW port, flags false, a listed car: set");
+  assert.equal(plan(sp, { extra: ports("L2", 7.2), settable: false }).fill.powerKw, undefined, "my own car, or a speed the user changed: kept");
+  assert.equal(plan(sp, { extra: { ...ports("L2", 7.2), sharedPower: undefined } }).fill.powerKw, undefined, "power that may be shared: shown only");
+  assert.equal(plan(sp, { extra: { ...ports("L2", 7.2), reducedPower: true } }).fill.powerKw, undefined, "power turned down: shown only");
+  assert.equal(plan(sp, { extra: ports("DC", 62.5) }).fill.powerKw, undefined, "a DC fast charger isn't an AC speed");
+  assert.equal(plan(sp, { extra: ports("L2", 50) }).fill.powerKw, undefined, "over 22 kW isn't AC charging");
+  assert.ok(describeStationPlan(plan(sp, { extra: ports("DC", 62.5) }), "$").shown.some((l) => /DC fast/.test(l)), "the listed speed should still be shown");
+});
+
+// --- The registry -----------------------------------------------------------------------
+
+// A link is read by the provider that knows it; a location is served only where covered.
+test("the registry finds the provider for a link and for a place", () => {
+  assert.equal(stationFromLink("https://driver.chargepoint.com/stations/42")?.provider, "chargepoint", "a ChargePoint link is ChargePoint's");
+  assert.equal(stationFromLink("https://example.com/stations/42"), null, "an unknown link is no provider's");
+  assert.deepEqual(nearbyProviders({ lat: 37.41, lon: -122 }).map((p) => p.id), ["chargepoint"], "California is covered");
+  assert.deepEqual(nearbyProviders({ lat: 51.5, lon: -0.12 }), [], "London isn't, so nothing is asked");
+});
+
+// --- Consent and remembered answers ---------------------------------------------------------
+
+// Only exactly "yes" counts: anything else in the key reads as not given.
+test("consent reads as given only from its exact shape", () => {
+  for (const raw of ["true", "{}", '{"v":2,"providers":{"chargepoint":true}}', '{"v":1,"providers":{"chargepoint":"yes"}}', '{"v":1,"providers":[]}', "not json"]) {
+    globalThis.localStorage = fakeStorage({ [CONSENT_KEY]: raw });
+    assert.equal(hasConsent("chargepoint"), false, `${raw} must not count as consent`);
+  }
+  globalThis.localStorage = fakeStorage();
+  giveConsent("chargepoint");
+  assert.equal(hasConsent("chargepoint"), true, "a yes should be kept");
+});
+
+// Stop removes only that network's yes, and the key goes when none is left.
+test("revoking consent removes it, and the key with the last one", () => {
+  giveConsent("chargepoint");
+  revokeConsent("chargepoint");
+  assert.equal(hasConsent("chargepoint"), false, "after Stop nothing may be sent");
+  assert.equal(globalThis.localStorage.getItem(CONSENT_KEY), null, "no empty key should be left behind");
+});
+
+// Consent lives in its own key, so saving the prefs can't bring it back.
+test("consent is not part of the saved preferences", async () => {
+  const { PERSIST_KEYS } = await import("../js/storage.js");
+  assert.ok(!PERSIST_KEYS.some((k) => /consent|choice/i.test(k)), "a stale tab saving its prefs must not restore a revoked consent");
+});
+
+// A remembered answer is used only if the network still offers it.
+test("remembered answers are kept only for options still offered", () => {
+  rememberChoices("chargepoint", { start: "card" });
+  assert.deepEqual(rememberedChoices("chargepoint", { start: ["account", "card"] }), { start: "card" }, "a remembered answer still offered should come back");
+  assert.deepEqual(rememberedChoices("chargepoint", { start: ["account"] }), {}, "an answer no longer offered must not be used");
+  globalThis.localStorage = fakeStorage({ [CHOICES_KEY]: '{"v":1,"providers":{"chargepoint":{"start":["card"]}}}' });
+  assert.deepEqual(rememberedChoices("chargepoint", { start: ["card"] }), {}, "a tampered answer must not be used");
+});
+
+// Reset everything leaves no consent and no remembered answer.
+test("clearing removes the consent and the remembered answers", () => {
+  giveConsent("chargepoint");
+  rememberChoices("chargepoint", { start: "account" });
+  clearAll();
+  assert.equal(globalThis.localStorage.getItem(CONSENT_KEY), null, "no consent may survive Reset");
+  assert.equal(globalThis.localStorage.getItem(CHOICES_KEY), null, "no remembered answer may survive Reset");
+});
