@@ -149,12 +149,12 @@ test("main.js loads the screenshot feature on its own", () => {
     "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
 });
 
-// A charger's minimum or maximum makes every "stop here" tip unsafe: a short
-// stop under the minimum costs the minimum. render() must skip them.
-test("the best-value and worth-limit tips are off while a limit is known", () => {
+// A charger's minimum or maximum, or a price it lists that isn't in the total,
+// makes every "stop here" tip unsafe. render() must skip them.
+test("the best-value and worth-limit tips are off while a limit or a missing price is known", () => {
   const body = bodyOf(stripComments(read("../js/main.js")), "render");
-  assert.match(body, /const tip = limits \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a minimum or maximum");
-  assert.match(body, /worthLimitMin = !limits && /, "render() offers a worth-it limit even when the charger has a minimum or maximum");
+  assert.match(body, /const tip = limits \|\| missingOpen\.length \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a limit or a price not included");
+  assert.match(body, /worthLimitMin = !limits && !missingOpen\.length && /, "render() offers a worth-it limit even when the charger has a limit or a price not included");
 });
 
 // An older cached cardUi.js ignores a charger's limits and would show a verdict
@@ -162,6 +162,33 @@ test("the best-value and worth-limit tips are off while a limit is known", () =>
 test("the screenshot feature loads only beside a result card that knows limits", () => {
   const src = stripComments(read("../js/main.js"));
   assert.match(src, /typeof Card\.limitBound === "function"\) import\("\.\/shotImport\.js"\)/, "main.js loads the feature without checking cardUi.js can show its limits");
+});
+
+// Find nearby price loads on its own, beside a card that withholds a verdict for a missing price.
+test("Find nearby price loads on its own, only beside a card that knows missing prices", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.match(src, /typeof Card\.missingCard === "function"\) import\("\.\/nearImport\.js"\)[\s\S]{0,200}?\.catch\(/, "main.js must load nearImport.js dynamically, gated and with a catch");
+});
+
+// Reset everything leaves no agreement to send a location, even when the feature didn't load.
+test("Reset everything clears the location consent before the fresh start", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "resetEverything");
+  const boot = body.search(/^\s*boot\(\);$/m);
+  assert.ok(body.search(/nearApi\?\.reset\(\);/) >= 0 && body.search(/nearApi\?\.reset\(\);/) < boot, "Reset must end the nearby lookup before boot()");
+  assert.ok(body.search(/import\("\.\/consent\.js"\)\.then\(\(\{ clearAll \}\) => clearAll\(\)\)/) >= 0, "Reset must clear the consent even without nearImport.js");
+});
+
+// Nothing about a lookup is counted: analytics fire only once a price is applied.
+test("the nearby lookup sends no analytics of its own", () => {
+  assert.doesNotMatch(stripComments(read("../js/nearImport.js")), /\btrack\(/, "nearImport.js must not count anything, before consent or after");
+});
+
+// The Find button and its panel start hidden, and its errors are announced.
+test("Find nearby price starts hidden and announces its errors", () => {
+  const html = read("../index.html");
+  assert.match(html, /<button[^>]*id="nearFindBtn"[^>]*hidden>/, "#nearFindBtn must start hidden until its module loads");
+  assert.match(html, /<div class="near" id="nearPanel" hidden>/, "#nearPanel must start hidden");
+  assert.match(html, /id="nearError" role="alert"/, "a lookup error must be announced");
 });
 
 // The feature's block starts hidden, so a copy that fails to load leaves no dead button.

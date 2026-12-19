@@ -175,6 +175,7 @@ export function initShotImport(options) {
   }
   $("shotKeepBtn").addEventListener("click", keepReader);
   document.addEventListener("paste", onPaste);
+  $("shotPickBtn").hidden = false;
   $("shotImport").hidden = false;
   return api;
 }

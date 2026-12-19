@@ -211,16 +211,19 @@ function render() {
   // A minimum or maximum per session the calculator doesn't apply makes every
   // "stop here" tip unsafe: a short stop under the minimum costs the minimum.
   const limits = priceNotes.limits;
+  // A price the charger lists that isn't in the total makes every tip as
+  // unsafe as a limit does (R4-2).
+  const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
   // The longest you can charge while still beating gas, and whether even a short
   // charge loses - both only meaningful when charging longer can worsen the price.
-  const worthLimitMin = !limits && canStopEarly && full.everWorth ? full.worthLimitMin : null;
-  const fullNotWorth = !limits && canStopEarly && !full.everWorth;
+  const worthLimitMin = !limits && !missingOpen.length && canStopEarly && full.everWorth ? full.worthLimitMin : null;
+  const fullNotWorth = !limits && !missingOpen.length && canStopEarly && !full.everWorth;
 
   // Best-value stop: the partial charge that saves the most vs gas, all-in.
   // bestValueTip (cardUi.js) owns the rule and says when it is offered.
   const vFull = verdict(full.effectivePerKwh, be);
-  const tip = limits ? null : bestValueTip({
+  const tip = limits || missingOpen.length ? null : bestValueTip({
     full, curveArgs, m, units: prefs.units, cur, breakeven: be, rateMode, hasTimeTiers, worthLimitMin,
   });
   // Steer to the partial charge ("charge briefly/partway") when topping off to
@@ -267,6 +270,7 @@ function render() {
     m, be, cur, units: prefs.units, hasRate, session, full,
     drawKw, effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
     worthLimitMin, fullNotWorth, tip, showBriefly, feesLeftOut, limits,
+    notIncluded: missingOpen,
     carChosen: Boolean(prefs.carId),
     now: nowMin,
   });
@@ -296,6 +300,7 @@ function render() {
   setText($("worthTipSub"), view.worthTip.sub);
   // Optional: an index.html cached from before this line existed may be
   // served beside this script, and the calculator must still render.
+  renderMissing();
   const priceNoteEl = $("priceNote");
   if (priceNoteEl) {
     const priceNote = priceNoteText(priceNotes, cur, view.limitBound);
@@ -1157,6 +1162,10 @@ function resetEverything() {
   dropChargerUndo();
   priceUndo = null;
   pricePreviewApi?.reset();
+  // No agreement to send a location, and no remembered answer, survives a
+  // reset, even when Find nearby price didn't load this time.
+  nearApi?.reset();
+  import("./consent.js").then(({ clearAll }) => clearAll()).catch(() => {});
   $("carInfoNote").hidden = true;
   $("carInfoBtn").setAttribute("aria-expanded", "false");
   boot();
@@ -1428,7 +1437,7 @@ function clearChargerInputs() {
     rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
     notes: priceNotes,
   };
-  priceNotes = { limits: null, currencyFrom: null };
+  priceNotes = { limits: null, currencyFrom: null, missing: [] };
   for (const id of CHARGER_ROW_IDS) $(id).replaceChildren();
   prefs = clearCharger(prefs);
   rateMode = "flat";
@@ -1505,12 +1514,24 @@ function offerNewCharger() {
 let priceUndo = null;
 // The screenshot feature's handle, once it has loaded: { reset }.
 let pricePreviewApi = null;
+// Find nearby price's handle, once it has loaded: { reset }.
+let nearApi = null;
 
 // What the result keeps saying about a filled price until New charger, Undo or
 // the next Apply: the charger's minimum and maximum per session, which the
-// calculator does not apply itself, and a currency the fill switched to,
-// until the user has looked at the gas price that was not converted.
-let priceNotes = { limits: null, currencyFrom: null };
+// calculator does not apply itself; a currency the fill switched to, until
+// the user has looked at the gas price that was not converted; and prices a
+// looked-up charger lists that the calculator couldn't hold (`missing`, each
+// with `done`: null until the user adds it or says it doesn't apply).
+let priceNotes = { limits: null, currencyFrom: null, missing: [] };
+
+// The calculator's speed may be set from a charger's listing only for a car
+// from the list, whose own limit the estimate applies, and only while the
+// speed is still the 6.6 kW every visit starts at (R4-3).
+function speedSettable() {
+  const listed = prefs.carId && prefs.carId !== CUSTOM_CAR_ID && getCar(prefs.carId);
+  return Boolean(listed) && parseNum($("powerKw").value) === defaultPrefs().powerKw;
+}
 
 // A tier start as its row shows it: whole hours in hr, anything else in min,
 // and 0 in the row's own default unit.
@@ -1518,7 +1539,7 @@ const startText = (min, zeroUnit) => (min === 0 ? [0, zeroUnit] : min % 60 === 0
 const clockText = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const rateText = (n) => numText(n, PRICE_DIGITS);
 
-function applyPriceFill(fill, { currency, limits = null } = {}) {
+function applyPriceFill(fill, { currency, limits = null, missing = [] } = {}) {
   priceUndo = {
     prefs: { ...prefs }, rateMode, chargeCapMin, capTouched,
     rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
@@ -1529,7 +1550,7 @@ function applyPriceFill(fill, { currency, limits = null } = {}) {
   // says so until the user edits it.
   const from = prefs.currency;
   if (currency && currency !== from) setCurrency(currency);
-  priceNotes = { limits, currencyFrom: currency && currency !== from ? from : null };
+  priceNotes = { limits, currencyFrom: currency && currency !== from ? from : null, missing: missing.map((x) => ({ ...x, done: null })) };
   const cur = prefs.currency;
   if (fill.rateMode) {
     $("touRows").replaceChildren();
@@ -1554,13 +1575,77 @@ function applyPriceFill(fill, { currency, limits = null } = {}) {
     for (const t of fill.taxes) addTaxRow(t.label, numText(t.pct, 3));
   }
   if (fill.sessionFee !== undefined) prefs = { ...prefs, sessionFee: fill.sessionFee };
+  if (fill.powerKw > 0 && speedSettable()) prefs = { ...prefs, powerKw: fill.powerKw };
   chargeCapMin = null;
   capTouched = false;
   checkRateModeRadio();
   applyRateMode();
   paintChargerFields();
+  updatePresetActive();
   if (fill.sessionFee > 0 || fill.timeTiers?.length || fill.taxes?.length) $("chargerFees").open = true;
   render();
+}
+
+// Each price a looked-up charger lists but the calculator couldn't hold, with
+// what the user can do about it: add it to every station-time tier (R4-1:
+// a second row from 0 would replace the rate, not add to it), or say it
+// doesn't apply to their stay. Either one is covered by the price's Undo.
+function renderMissing() {
+  const box = $("priceMissing");
+  if (!box) return;
+  const cur = prefs.currency;
+  const items = priceNotes.missing ?? [];
+  box.replaceChildren(...items.map((x, i) => {
+    const item = document.createElement("div");
+    item.className = "price-missing__item";
+    if (x.done) {
+      const p = document.createElement("p");
+      p.className = "price-missing__done";
+      p.tabIndex = -1;
+      p.dataset.index = String(i);
+      p.textContent = x.done === "added"
+        ? `You added ${money(x.perHour, cur)}/hr ${x.label.toLowerCase()} to station time, assuming it applies for your whole stay.`
+        : `You said ${x.label.toLowerCase()} doesn't apply to your stay.`;
+      item.append(p);
+      return item;
+    }
+    const p = document.createElement("p");
+    p.className = "price-missing__text";
+    p.id = `priceMissingText${i}`;
+    const listed = Card.missingText ? Card.missingText({ ...x, label: x.who ? x.label.toLowerCase() : x.label }) : x.label;
+    p.textContent = `Not included: ${x.who ? `${x.who} lists ${listed}` : listed}. ${x.reason}`;
+    const bar = document.createElement("div");
+    bar.className = "shot__bar";
+    const button = (label, run) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill shot__btn";
+      btn.textContent = label;
+      btn.setAttribute("aria-describedby", p.id);
+      btn.addEventListener("click", run);
+      return btn;
+    };
+    if (x.addable && x.perHour > 0) bar.append(button(`Add ${money(x.perHour, cur)}/hr to station time`, () => resolveMissing(i, "added")));
+    bar.append(button("It doesn't apply to my stay", () => resolveMissing(i, "excluded")));
+    item.append(p, bar);
+    return item;
+  }));
+  box.hidden = !items.length;
+}
+
+function resolveMissing(i, done) {
+  const x = priceNotes.missing?.[i];
+  if (!x || x.done) return;
+  if (done === "added") {
+    const rows = [...document.querySelectorAll("#timeFeeRows .tf-rate")];
+    for (const input of rows) input.value = rateText((parseNum(input.value) || 0) + x.perHour);
+    if (!rows.length) addTimeFeeRow(prefs.currency, 0, rateText(x.perHour), "hr");
+    $("chargerFees").open = true;
+  }
+  // A new list, never a change to the old one: the price's Undo holds that.
+  priceNotes = { ...priceNotes, missing: priceNotes.missing.map((m, j) => (j === i ? { ...m, done } : m)) };
+  render();
+  $("priceMissing").querySelector(`.price-missing__done[data-index="${i}"]`)?.focus();
 }
 
 function undoPriceFill() {
@@ -1584,11 +1669,12 @@ function undoPriceFill() {
 // the headline already leads with one, and a currency switched without
 // converting the gas price.
 function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
+  const leads = limitBound?.kind === "min" || limitBound?.kind === "max";
   const parts = [];
   // A known limit is said here unless the headline already leads with it; an
   // unread one's card ("Check the minimum") doesn't, so a read maximum beside
   // it is still said.
-  if (limits && (!limitBound || limitBound.kind === "unread") && (limits.min || limits.max)) {
+  if (limits && !leads && (limits.min || limits.max)) {
     const min = limits.min ? `at least ${money(limits.min, cur)}` : "";
     const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
     parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);
@@ -1596,6 +1682,7 @@ function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
   // Said by the headline instead when the card leads with the unread limit.
   for (const kind of [].concat(limits?.unread ?? [])) {
     if (limitBound?.kind === "unread" && limitBound.limit.includes(kind)) continue;
+    if (limitBound?.kind === "missing") continue;
     parts.push(kind === "cap"
       ? "This charger has a maximum we couldn't read, so a long charge may cost less than shown."
       : "This charger has a minimum we couldn't read, so a short charge may cost more than shown.");
@@ -2508,6 +2595,7 @@ const UPDATE_FINGERPRINT_ASSETS = [
   "./js/cars.js", "./js/myCars.js", "./js/myCarsUi.js", "./js/ui.js",
   "./js/cardUi.js", "./js/theme.js", "./js/analytics.js", "./js/editorRows.js",
   "./js/dropdown.js", "./js/shotImport.js", "./js/pricePreview.js", "./js/priceText.js", "./js/screenshotOcr.js",
+  "./js/nearImport.js", "./js/stationPrice.js", "./js/consent.js", "./js/providers/chargepoint.js",
   "./vendor/tesseract/tesseract.esm.min.js",
   "./data/phevs.json",
 ];
@@ -2671,14 +2759,24 @@ async function init() {
   // Apart, a mismatch can only keep this feature hidden, never the calculator.
   // A cardUi.js from before limits existed would show a verdict a charger's
   // minimum overturns, so with one the feature stays hidden too.
+  const priceOpts = {
+    currency: () => prefs.currency,
+    currencies: () => CURRENCIES.map((c) => c.sym),
+    apply: applyPriceFill,
+    undo: undoPriceFill,
+    dropUndo: () => { priceUndo = null; },
+    speedSettable,
+  };
   if (typeof Card.limitBound === "function") import("./shotImport.js")
-    .then(({ initShotImport }) => { pricePreviewApi = initShotImport({
-      currency: () => prefs.currency,
-      currencies: () => CURRENCIES.map((c) => c.sym),
-      apply: applyPriceFill,
-      undo: undoPriceFill,
-      dropUndo: () => { priceUndo = null; },
-    }); })
+    .then(({ initShotImport }) => { pricePreviewApi = initShotImport(priceOpts) ?? pricePreviewApi; })
+    .catch(() => {});
+  // A looked-up price can list one the calculator can't hold, and only a
+  // cardUi.js that knows that withholds the verdict for it.
+  if (typeof Card.missingCard === "function") import("./nearImport.js")
+    .then(({ initNearImport }) => {
+      nearApi = initNearImport(priceOpts);
+      pricePreviewApi ??= nearApi;
+    })
     .catch(() => {});
 }
 

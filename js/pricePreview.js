@@ -3,22 +3,27 @@
 // Apply, Cancel and Undo. Nothing changes until Apply, and Undo puts the
 // charger back until the user changes it again.
 //
-// A source (shotImport.js today) opens the panel, then shows a plan. The plan
-// is rebuilt whenever the user answers something in the panel, such as which
-// currency these prices are in, and again at Apply, so what Apply fills is
-// always what is shown.
+// A source (shotImport.js, nearImport.js) opens the panel, then shows a plan.
+// The plan is rebuilt whenever the user answers something in the panel, such
+// as which currency these prices are in or how they start a charge, and again
+// at Apply, so what Apply fills is always what is shown.
 //
 // main.js owns the charger, so it passes in how to fill it and how to put it
 // back: initPricePreview({ currency, currencies, apply, undo, dropUndo }). It
-// gets back reset(), for Reset everything.
+// gets back reset(), for Reset everything. Every source calls it; the panel is
+// set up once.
 
 import { $ } from "./ui.js";
 import { describePlan, limitAmounts, limitsFromAmounts } from "./priceText.js";
 import { track } from "./analytics.js";
 
 let opts = null;
-// While the panel is open: { thumbUrl, source, planFor, raw, plan, shownCur,
-// pending, limitAnswers, returnFocus }. `pending` is a currency the user chose
+let api = null;
+// The source of the price the undo would take back.
+let lastSource = null;
+// While the panel is open: { thumbUrl, source, planFor, describe, raw, plan,
+// shownCur, pending, choices, limitAnswers, returnFocus }. `choices` are the
+// user's answers to the source's questions ({ start: "account" }). `pending` is a currency the user chose
 // for this charger, written to the calculator only on Apply. `limitAnswers[i]`
 // is what the user said about the plan's unreadLimits[i], a minimum or maximum
 // the screen shows but we couldn't read: { amount } or { skipped: true }.
@@ -50,7 +55,7 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
   dropUndo();
   closePreview({ restoreFocus: false });
   takeTicket();
-  current = { thumbUrl, source: null, planFor: null, raw: "", plan: null, shownCur: null, pending: null, limitAnswers: [], returnFocus };
+  current = { thumbUrl, source: null, planFor: null, describe: describePlan, raw: "", plan: null, shownCur: null, pending: null, choices: {}, limitAnswers: [], returnFocus };
   $("shotThumb").src = thumbUrl || "";
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
@@ -58,6 +63,9 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
   $("shotUsedHead").hidden = true;
   $("shotShownHead").hidden = true;
   showBlocker(null);
+  $("shotChoices")?.replaceChildren();
+  if ($("shotChoices")) $("shotChoices").hidden = true;
+  if ($("shotBackBtn")) $("shotBackBtn").hidden = true;
   $("shotRaw").textContent = "";
   $("shotApplyBtn").disabled = true;
   $("shotPanel").hidden = false;
@@ -123,6 +131,10 @@ function blockerFor(plan, words) {
     return { text: words.blocked, actions: [{ label: `Use ${b.symbol} for this charger`, run: () => answer({ pending: b.symbol }) }] };
   }
   if (b) return { text: words.blocked, actions: [] };
+  // A question the price depends on ("How do you start a charge here?"): its
+  // options are the fix, so focus goes to them.
+  const open = (plan.choices ?? []).find((c) => !current.choices[c.id]);
+  if (open) return { text: `${open.label} The price depends on it.`, actions: [], choice: open.id };
   const unread = plan.unreadLimits ?? [];
   const i = unread.findIndex((_, n) => !current.limitAnswers[n]);
   if (i < 0 || !plan.fill) return null;
@@ -179,9 +191,9 @@ function limitsFor(plan) {
 // currency, or for one the user picked in the panel. Focus stays on the
 // heading, where openPreview put it, unless something stands in the way of
 // Apply: then it moves to what fixes it, which says why.
-export function showPreview(handle, { source, planFor, raw = "" }) {
+export function showPreview(handle, { source, planFor, describe = describePlan, raw = "", choices = {} }) {
   if (!isCurrent(handle)) return;
-  Object.assign(current, { source, planFor, raw });
+  Object.assign(current, { source, planFor, describe, raw, choices: { ...choices } });
   render();
   focusNext();
 }
@@ -189,13 +201,13 @@ export function showPreview(handle, { source, planFor, raw = "" }) {
 function render() {
   const { source, planFor, raw } = current;
   const cur = currencyNow();
-  const plan = planFor(cur);
+  const plan = planFor(cur, { choices: current.choices });
   current.plan = plan;
   current.shownCur = cur;
   // Once the user has said what an unread limit is, or to go without it,
   // "check the screenshot" for it is no longer news.
   const answered = (plan.unreadLimits ?? []).filter((_, n) => current.limitAnswers[n]).map((u) => u.line);
-  const words = describePlan(answered.length
+  const words = current.describe(answered.length
     ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && answered.includes(s.item.line))) }
     : plan, cur);
   if (plan.fill && !plan.blocked) {
@@ -214,8 +226,14 @@ function render() {
 
   const blocker = blockerFor(plan, words);
   showBlocker(blocker);
+  renderChoices(plan, blocker);
+  if ($("shotBackBtn")) {
+    $("shotBackBtn").hidden = !source.back;
+    $("shotBackBtn").textContent = source.back?.label ?? "";
+  }
   const canApply = Boolean(plan.fill) && !plan.blocked && !blocker;
-  $("shotHeading").textContent = canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" ? source.heading : "Nothing we can fill";
+  const asking = (plan.choices?.length > 0) && !plan.blocked;
+  $("shotHeading").textContent = canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" || asking ? source.heading : "Nothing we can fill";
   list("shotUsed", words.used);
   $("shotUsedHead").hidden = !words.used.length;
   list("shotShown", words.shown);
@@ -223,14 +241,69 @@ function render() {
   list("shotChecks", words.checks);
   $("shotRawHead").textContent = source.raw;
   $("shotRaw").textContent = raw;
+  // A looked-up price has no text of its own to show.
+  $("shotRaw").closest("details").hidden = !raw;
   $("shotApplyBtn").disabled = !canApply;
   // A blocker with buttons is read with the button that gets focus; one with
   // none (two currencies) has only the status line to say it.
-  say(canApply ? source.check : blocker?.actions.length ? "" : words.blocked || source.nothing);
+  say(canApply ? source.check : blocker ? (blocker.actions.length || blocker.choice ? "" : blocker.text) : words.blocked || source.nothing);
+}
+
+// A source's questions as radio groups of buttons (the Charger tile holds no
+// inputs but the ones New charger clears). The checked option, or the first,
+// is the one Tab reaches; the arrow keys move and choose, as in a radio group.
+function renderChoices(plan, blocker) {
+  const box = $("shotChoices");
+  if (!box) return;
+  const choices = plan.choices ?? [];
+  box.replaceChildren(...choices.map((choice) => {
+    const group = document.createElement("div");
+    group.className = "shot__choice";
+    group.setAttribute("role", "radiogroup");
+    const head = document.createElement("p");
+    head.className = "shot__sub";
+    head.id = `shotChoice-${choice.id}`;
+    head.textContent = choice.label;
+    group.setAttribute("aria-labelledby", head.id);
+    const value = current.choices[choice.id] ?? null;
+    const radios = choice.options.map((option, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill shot__btn shot__radio";
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", String(value === option.id));
+      btn.dataset.choice = choice.id;
+      btn.dataset.option = option.id;
+      btn.tabIndex = value === option.id || (value === null && i === 0) ? 0 : -1;
+      if (blocker?.choice === choice.id) btn.setAttribute("aria-describedby", "shotBlockerText");
+      btn.textContent = option.label;
+      btn.addEventListener("click", () => choose(choice.id, option.id));
+      return btn;
+    });
+    group.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const at = radios.indexOf(document.activeElement);
+      const next = radios[(at + step + radios.length) % radios.length];
+      choose(next.dataset.choice, next.dataset.option);
+    });
+    group.append(head, ...radios);
+    return group;
+  }));
+  box.hidden = !choices.length;
+}
+
+function choose(choiceId, optionId) {
+  if (!current) return;
+  current.choices = { ...current.choices, [choiceId]: optionId };
+  render();
+  $("shotChoices").querySelector(`[data-choice="${choiceId}"][data-option="${optionId}"]`)?.focus();
 }
 
 function focusNext() {
-  const action = $("shotBlockerActions").querySelector("button");
+  const action = $("shotBlockerActions").querySelector("button")
+    ?? $("shotChoices")?.querySelector('[aria-describedby="shotBlockerText"][tabindex="0"]');
   (action ?? $("shotHeading")).focus();
 }
 
@@ -246,34 +319,50 @@ function apply() {
   if (!plan?.fill || plan.blocked || !$("shotBlocker").hidden) return;
   // The currency may have changed since the plan was shown (the picker in the
   // header): plan again, and if anything moved, show it before applying.
-  const fresh = current.planFor(currencyNow());
+  const fresh = current.planFor(currencyNow(), { choices: current.choices });
   if (currencyNow() !== current.shownCur || JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])) {
     render();
     say("The prices changed with the currency. Check them, then Apply.");
     focusNext();
     return;
   }
-  const { source, pending } = current;
+  const { source, pending, choices } = current;
   opts.apply(plan.fill, {
     currency: pending && pending !== opts.currency() ? pending : undefined,
     limits: limitsFor(plan),
+    missing: plan.missing ?? [],
   });
-  track("shot-applied");
+  if (source.track === "near") track("near-applied");
+  else track("shot-applied");
+  source.applied?.(choices);
+  lastSource = source;
   closePreview({ restoreFocus: false });
   say(source.filled, { undo: true });
   $("shotUndoBtn").focus();
 }
 
+// Cancel, from a charger picked in a list, goes back to that list and row.
 function cancel() {
-  closePreview();
+  const back = current?.source?.onCancel;
+  closePreview({ restoreFocus: !back });
   say("");
+  back?.();
+}
+
+function goBack() {
+  const back = current?.source?.back;
+  if (!back) return;
+  closePreview({ restoreFocus: false });
+  say("");
+  back.run();
 }
 
 function undo() {
   opts.undo();
-  track("shot-undone");
+  if (lastSource?.track === "near") track("near-undone");
+  else track("shot-undone");
   say("Charger put back.");
-  $("shotPickBtn").focus();
+  (lastSource?.home?.() ?? $("shotPickBtn")).focus();
 }
 
 // The undo puts back the charger as it was before Apply, so it is offered only
@@ -293,9 +382,11 @@ function endAll() {
 }
 
 export function initPricePreview(options) {
+  if (api) return api;
   opts = options;
   $("shotApplyBtn").addEventListener("click", apply);
   $("shotCancelBtn").addEventListener("click", cancel);
+  $("shotBackBtn")?.addEventListener("click", goBack);
   $("shotUndoBtn").addEventListener("click", undo);
   document.addEventListener("keydown", (event) => {
     // An open dialog or list (the currency menu, the car search) takes its own
@@ -314,5 +405,6 @@ export function initPricePreview(options) {
   });
   $("chargeForMin")?.addEventListener("input", dropUndo);
   $("newChargerBtn").addEventListener("click", endAll);
-  return { reset: endAll };
+  api = { reset: endAll };
+  return api;
 }

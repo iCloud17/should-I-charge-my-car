@@ -302,11 +302,43 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
   };
 }
 
+// What a looked-up charger lists that the calculator couldn't hold, in a few
+// words: "Parking (C$10.00/hr 8:00 AM–12:00 AM)".
+export function missingText(m) {
+  return `${m.label}${m.listedAs ? ` (${m.listedAs})` : ""}`;
+}
+
+// The card while a price the charger lists isn't in the total: the total is
+// a subtotal, and no verdict is given until the user adds that price or says
+// it doesn't apply. It comes before a minimum's card: the minimum may not
+// bind once the missing price is in.
+export function missingCard(missing, { cur, session, drawKw, hasRate }) {
+  const sized = hasRate && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost);
+  const what = missing.map(missingText).join("; ");
+  const it = missing.length > 1 ? "them" : "it";
+  const does = missing.length > 1 ? "they don't" : "it doesn't";
+  return {
+    verdict: "none",
+    headline: sized ? `Subtotal ${money(session.totalCost, cur)}` : "Prices not included",
+    sub: `Not included: ${what}. Add ${it} or say ${does} apply, under Charger, to see whether this beats gas.`,
+    detailLine: hiddenLine(),
+    timeline: sized && Number.isFinite(session.minutes) && session.minutes > 0
+      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
+      : hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind: "missing" },
+  };
+}
+
 export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
     effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut, limits = null,
+    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut, limits = null, notIncluded = [],
   } = model;
   const bound = limitBound(limits, session);
 
@@ -322,6 +354,7 @@ export function cardFor(model) {
     }
     if (costable && hasRate && buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
     if (hasRate && chargeIsSized) {
+      if (notIncluded.length) return missingCard(notIncluded, model);
       if (bound) return limitCard(bound, model);
       // No gas price means no verdict, but the cost of the stop never needed one.
       return {
@@ -388,6 +421,7 @@ export function cardFor(model) {
 
   if (nothingToCharge(m)) return nothingToChargeCard(m, true, showBriefly);
   if (buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
+  if (notIncluded.length) return missingCard(notIncluded, model);
   if (bound) return limitCard(bound, model);
 
   const v = verdict(effective, be);

@@ -932,7 +932,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
    styling everyone else sees are then the same fact, and cannot drift. The
    text is --accent-ink, since --accent on this tint is under 4.5:1. */
 .preset.is-active,
-.my-cars__chip[aria-checked="true"] {
+.my-cars__chip[aria-checked="true"],
+.shot__radio[aria-checked="true"] {
   border-color: var(--accent);
   color: var(--accent-ink);
   background: color-mix(in srgb, var(--accent) 12%, var(--field));
@@ -1097,6 +1098,31 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .shot__actions { display: flex; gap: 10px; margin-top: 12px; }
 .shot__actions > .btn { padding: 10px; font-size: 14px; min-height: 44px; }
 .btn:disabled { opacity: 0.5; cursor: default; }
+.shot__note { margin: 4px 0 0; }
+.shot__note[hidden], .near[hidden], .near > [hidden], .shot__choices[hidden], .price-missing[hidden] { display: none; }
+.shot__choices { margin: 0 0 8px; }
+.shot__choice > .shot__bar, .shot__choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.shot__choice > .shot__sub { flex-basis: 100%; margin-top: 0; }
+.shot__radio[aria-checked="true"]::after { content: "\2713"; content: "\2713" / ""; }
+.near { margin-top: 8px; }
+.near__ask, .near__error { padding: 10px; border-radius: var(--radius-sm); background: var(--card); border: 1px solid var(--line); }
+.near__ask-text, .near__error-text { margin: 0 0 10px; font-size: 13px; line-height: 1.45; }
+.near__ask .btn { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+.near__note { margin: 0 0 8px; }
+.near__sites, .near__rows { list-style: none; margin: 0; padding: 0; }
+.near__site + .near__site { margin-top: 12px; }
+.near__site-name { margin: 0; font-size: 13px; font-weight: 700; }
+.near__address { margin: 0 0 6px; }
+.near__rows { display: grid; gap: 8px; }
+.near__row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; border-radius: var(--radius-sm); background: var(--card); border: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; }
+.near__row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.near__name { font-weight: 700; font-size: 14px; }
+.near__meta { font-size: 12px; color: var(--muted); }
+.near__stop { display: inline-block; margin-top: 8px; min-height: 44px; }
+.price-missing { margin-top: 8px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--close); font-size: 13px; line-height: 1.45; }
+.price-missing__item + .price-missing__item { margin-top: 10px; }
+.price-missing__text { margin: 0 0 8px; }
+.price-missing__done { margin: 0; color: var(--muted); }
 .shot__file { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; }
 
 /* --- Disclosure --- */

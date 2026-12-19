@@ -1221,3 +1221,28 @@ test("an unread minimum with no total doesn't ask for a size already entered", (
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.doesNotMatch(c.sub, /battery size|charge power/, "the battery size and power are already entered");
 });
+
+// --- A price the charger lists that isn't in the total -----------------------
+
+const PARKING = { label: "Parking", listedAs: "C$2.00/hr 6:00 AM–10:00 PM" };
+
+// A total missing a price is a subtotal, and no verdict is given on it.
+test("a price not included makes the total a subtotal with no verdict", () => {
+  const c = card({ notIncluded: [PARKING] });
+  assert.equal(c.headline, "Subtotal $3.25", "the total leaves out the parking, so it is a subtotal");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.match(c.sub, /Not included: Parking \(C\$2\.00\/hr 6:00 AM–10:00 PM\)/, "the card should name what is left out");
+});
+
+// The missing price leads, ahead of a minimum it may make moot (R4-8).
+test("a price not included leads ahead of a binding minimum", () => {
+  const c = card({ session: { totalCost: 1 }, limits: { min: 3.25, max: null }, notIncluded: [PARKING] });
+  assert.equal(c.headline, "Subtotal $1.00", "the missing price comes first; the minimum is said in the note");
+});
+
+// With no total to show, the card still says a price is missing instead of a verdict.
+test("an unsized charge with a price not included gives no verdict", () => {
+  const c = card({ session: { kwhFromCharger: 0, totalCost: NaN }, notIncluded: [PARKING] });
+  assert.equal(c.headline, "Prices not included", "a rate-only verdict would leave the parking out too");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+});

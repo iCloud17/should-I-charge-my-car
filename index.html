@@ -257,12 +257,38 @@
            on this phone; the image never leaves it. Nothing changes until
            Apply, and Undo puts the charger back. Its file box (#shotFile) sits
            outside the tile, so the tile still holds exactly what New charger
-           clears. Hidden until js/shotImport.js has loaded (main.js loads it on
-           its own), so a copy that fails to load leaves no dead button. -->
+           clears. Hidden until js/shotImport.js or js/nearImport.js has loaded
+           (main.js loads each on its own), and each shows only its own
+           buttons, so a copy that fails to load leaves no dead button.
+           Find nearby price asks before it sends anything (nearImport.js). -->
       <div class="shot" id="shotImport" hidden>
         <div class="shot__bar">
-          <button type="button" class="pill shot__btn" id="shotPickBtn"><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>Read price from a screenshot</button>
+          <button type="button" class="pill shot__btn" id="shotPickBtn" hidden><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>Read price from a screenshot</button>
           <button type="button" class="pill shot__btn" id="shotPasteBtn" hidden>Paste</button>
+          <button type="button" class="pill shot__btn" id="nearFindBtn" aria-describedby="nearFindNote" hidden><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>Find nearby price</button>
+        </div>
+        <p class="hint shot__note" id="nearFindNote" hidden>ChargePoint &middot; US and Canada</p>
+        <!-- Find nearby price: a question first (send your location?), then
+             the chargers around you to pick from, or what went wrong and what
+             to do next. Buttons only, no inputs. -->
+        <div class="near" id="nearPanel" hidden>
+          <div class="near__ask" id="nearAsk" hidden>
+            <p class="near__ask-text" id="nearAskText"></p>
+            <div class="shot__bar">
+              <button type="button" class="btn btn--primary" id="nearAskYes" aria-describedby="nearAskText">Find chargers</button>
+              <button type="button" class="btn btn--ghost" id="nearAskNo">Cancel</button>
+            </div>
+          </div>
+          <div class="near__list" id="nearList" hidden>
+            <h2 class="shot__heading" id="nearListHead" tabindex="-1">Chargers near you</h2>
+            <p class="hint near__note" id="nearListNote"></p>
+            <ul class="near__sites" id="nearSites" aria-labelledby="nearListHead"></ul>
+          </div>
+          <div class="near__error" id="nearError" role="alert" hidden>
+            <p class="near__error-text" id="nearErrorText"></p>
+            <div class="shot__bar" id="nearErrorActions"></div>
+          </div>
+          <button type="button" class="link near__stop" id="nearStopBtn" hidden>Stop using my location</button>
         </div>
         <p class="hint shot__status" id="shotStatus" aria-live="polite" aria-atomic="true"><span class="shot__status-text" id="shotStatusText"></span><button type="button" class="link" id="shotUndoBtn" hidden>Undo</button><button type="button" class="link" id="shotKeepBtn" hidden>Keep the reader for offline</button></p>
         <div class="shot__panel" id="shotPanel" hidden>
@@ -278,6 +304,9 @@
               <p class="shot__blocker-text" id="shotBlockerText"></p>
               <div class="shot__bar" id="shotBlockerActions"></div>
             </div>
+            <!-- A question the price depends on ("How do you start a charge
+                 here?"), as radio buttons (js/pricePreview.js). -->
+            <div class="shot__choices" id="shotChoices" hidden></div>
             <p class="shot__sub" id="shotUsedHead" hidden>Will fill</p>
             <ul class="shot__list" id="shotUsed" aria-live="polite" aria-atomic="true"></ul>
             <p class="shot__sub" id="shotShownHead" hidden>Shown only, not used</p>
@@ -287,10 +316,15 @@
             <div class="shot__actions">
               <button type="button" class="btn btn--primary" id="shotApplyBtn" disabled>Apply</button>
               <button type="button" class="btn btn--ghost" id="shotCancelBtn">Cancel</button>
+              <button type="button" class="btn btn--ghost" id="shotBackBtn" hidden>Other chargers</button>
             </div>
           </div>
         </div>
       </div>
+      <!-- Prices a looked-up charger lists that the calculator couldn't hold
+           (js/main.js renderMissing): each with what the user can do about
+           it. While one is open the result is a subtotal, without a verdict. -->
+      <div class="price-missing" id="priceMissing" hidden></div>
       <!-- How the charger prices energy, first, because it decides what comes
            next: Energy rate on Flat, or that mode's own rows in its place. -->
       <div id="rateMode" role="radiogroup" aria-label="Energy pricing">
