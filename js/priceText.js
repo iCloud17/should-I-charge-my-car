@@ -23,8 +23,18 @@ const CURRENCIES = [
   ["$", "$"], ["€", "€"], ["£", "£"], ["¥", "¥"], ["₹", "₹"], ["₩", "₩"], ["₽", "₽"],
 ];
 const CURRENCY_OF = new Map(CURRENCIES);
-// Marks that name the US dollar itself. A bare "$" is any dollar; these are not.
-const US_DOLLAR_MARKS = new Set(["US$", "USD"]);
+// The ISO code a mark names, where it names one. A bare "$", "kr" or "¥" is
+// left without one: it may be any of several currencies.
+const ISO_OF = new Map([
+  ["US$", "USD"], ["USD", "USD"], ["AU$", "AUD"], ["A$", "AUD"], ["AUD", "AUD"], ["CA$", "CAD"], ["C$", "CAD"],
+  ["CAD", "CAD"], ["R$", "BRL"], ["BRL", "BRL"], ["EUR", "EUR"], ["€", "EUR"], ["GBP", "GBP"], ["£", "GBP"],
+  ["CHF", "CHF"], ["Fr", "CHF"], ["Fr.", "CHF"], ["JPY", "JPY"], ["INR", "INR"], ["₹", "INR"], ["Rs", "INR"],
+  ["Rs.", "INR"], ["KRW", "KRW"], ["₩", "KRW"], ["SEK", "SEK"], ["NOK", "NOK"], ["DKK", "DKK"], ["RUB", "RUB"],
+  ["₽", "RUB"],
+]);
+// "USD $0.27", "CAD $0.27": a code just before a bare "$" names that dollar.
+const CODE_BEFORE_DOLLAR = /\b(USD|CAD|AUD|US|CA|AU)\s*$/;
+const DOLLAR_OF_CODE = { USD: ["$", "USD"], US: ["$", "USD"], CAD: ["C$", "CAD"], CA: ["C$", "CAD"], AUD: ["A$", "AUD"], AU: ["A$", "AUD"] };
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CUR_ALT = CURRENCIES.map(([mark]) => esc(mark)).join("|");
 const NUM = "[\\dOo]{1,5}(?:[.,][\\dOo]{1,4})?";
@@ -35,7 +45,7 @@ const NUM = "[\\dOo]{1,5}(?:[.,][\\dOo]{1,4})?";
 const PRICE_BEFORE = new RegExp(`(${CUR_ALT})\\s?(${NUM})`, "g");
 const PRICE_S_FOR_DOLLAR = /S(\d{1,4}[.,]\d{2})(?!\d)/g;
 // A number then a currency mark: "0,59 €", "3,50 kr".
-const PRICE_AFTER = /(\d{1,5}(?:[.,]\d{1,4})?)\s?(€|£|kr|Fr\.?|CHF|EUR|GBP|SEK|NOK|DKK|₽|₹|¥)(?![A-Za-z])/g;
+const PRICE_AFTER = /(\d{1,5}(?:[.,]\d{1,4})?)\s?(€|£|kr|Fr\.?|CHF|EUR|GBP|SEK|NOK|DKK|USD|CAD|AUD|₽|₹|¥)(?![A-Za-z])/g;
 // UK pence: "79p/kWh", "79p per kWh".
 const PRICE_PENCE = /(\d{1,3}(?:[.,]\d{1,2})?)\s?p(?=\s*(?:\/|per\b))/g;
 // A bare number with a price unit, when OCR dropped the currency: "0.27/kWh".
@@ -142,9 +152,14 @@ function clockMinutes(text) {
   return h * 60 + min;
 }
 
+// "Min." or "Min:" right before another price labels that price; it is not
+// this one's unit. A per-minute unit comes after "/" or "per".
+const MIN_LABEL_AHEAD = /^\s*min(?:imum)?\b\.?\s*:?\s*(?:[$€£¥₹₩₽]|[A-Z]{2,3}\$|\d)/i;
+
 function unitOf(text) {
   const m = text.match(UNIT_AFTER);
   if (!m) return { unit: null, length: 0 };
+  if (MIN_LABEL_AHEAD.test(text)) return { unit: null, length: 0 };
   const u = m[1].toLowerCase().replace(/\s/g, "");
   const unit = /^k/.test(u) || /^kilowatt/.test(u) ? "kWh"
     : /^(sess|charge|visit)/.test(u) ? "session"
@@ -156,18 +171,26 @@ function unitOf(text) {
 // Every price on one line, left to right, with its currency and unit.
 export function findPrices(line) {
   const found = [];
-  const add = (index, length, amount, currency, mark = null) => {
+  const add = (index, length, amount, currency, mark = null, iso = mark ? ISO_OF.get(mark) ?? null : null) => {
     if (!Number.isFinite(amount)) return;
     if (found.some((p) => index < p.end && index + length > p.index)) return;
-    const after = unitOf(line.slice(index + length));
-    found.push({ index, end: index + length + after.length, amount, currency, mark, unit: after.unit });
+    const rest = line.slice(index + length);
+    const after = unitOf(rest);
+    // Part of a longer number ("$1,000.00" read as $1) or a misread digit
+    // ("$2.2S"): not a price, so the line is reported as unread.
+    if (/^[.,]\d/.test(rest) || (/^[A-Za-z0-9]/.test(rest) && !after.unit && !MIN_LABEL_AHEAD.test(rest))) return;
+    found.push({ index, end: index + length + after.length, amount, currency, mark, iso, unit: after.unit });
   };
   for (const m of scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)) {
     if (!/\d/.test(m[2])) continue;
-    add(m.index, m[0].length, toNumber(m[2]), CURRENCY_OF.get(m[1]), m[1]);
+    const code = m[1] === "$" ? line.slice(0, m.index).match(CODE_BEFORE_DOLLAR)?.[1] : null;
+    if (code) add(m.index, m[0].length, toNumber(m[2]), DOLLAR_OF_CODE[code][0], DOLLAR_OF_CODE[code][1], DOLLAR_OF_CODE[code][1]);
+    else add(m.index, m[0].length, toNumber(m[2]), CURRENCY_OF.get(m[1]), m[1]);
   }
   for (const m of scan(line, PRICE_S_FOR_DOLLAR, NOT_AFTER.sForDollar)) add(m.index, m[0].length, toNumber(m[1]), "$");
-  for (const m of scan(line, PRICE_AFTER, NOT_AFTER.number)) add(m.index, m[0].length, toNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2]);
+  for (const m of scan(line, PRICE_AFTER, NOT_AFTER.number)) {
+    add(m.index, m[0].length, toNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2], m[2]);
+  }
   for (const m of scan(line, PRICE_PENCE, NOT_AFTER.number)) add(m.index, m[0].length, toNumber(m[1]) / 100, "£");
   for (const m of scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)) add(m.index, m[0].length, toNumber(m[1]), null);
   return found.sort((a, b) => a.index - b.index);
@@ -189,7 +212,7 @@ function clockWindow(text) {
   } else if (!m[1].includes(":") && !HAS_MERIDIEM.test(m[1].trim()) && !named.test(m[1])) {
     return null; // a bare number then a 24-hour time is not a clock range
   }
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return { invalid: true };
   if (end === 0) end = 1440;
   return { start: start % 1440, end };
 }
@@ -226,7 +249,7 @@ function freeMinutes(text) {
 // Words that name a price. Text between two prices on one line that holds one
 // is the next price's label ("Session fee $1.00 Idle fee $0.40/min"); without
 // one it qualifies the price before it ("$1.00/hr for the first 2 hrs, ...").
-const NAMES_A_PRICE = new RegExp([WORDS.cost, WORDS.idle, WORDS.member, WORDS.guest, WORDS.reserve, WORDS.cap, WORDS.floor, /\benergy\b|\bkwh\b|\bsession\b|\bservice\b/i]
+const NAMES_A_PRICE = new RegExp([WORDS.cost, WORDS.idle, WORDS.member, WORDS.guest, WORDS.reserve, WORDS.cap, WORDS.floor, /\benergy\b|\bkwh\b|\bsession\b|\bservice\b/i, /(?:^|[^\d\s/])\s*\bmin(?:imum)?\b\.?\s*:?\s*$/i]
   .map((r) => r.source).join("|"), "i");
 
 // The label lines a price belongs to: the nearest two non-price lines above it.
@@ -293,6 +316,8 @@ export function readPriceText(text) {
 
   const taxItem = (pct, label, ctx, line) => ({
     kind: WORDS.taxIncluded.test(ctx) && !WORDS.taxNegated.test(ctx) ? "taxIncluded" : "tax", pct, label, line,
+    // "Local tax not included 9%": this tax is added even where another is in the prices.
+    added: WORDS.taxNegated.test(line),
   });
 
   for (const line of lines) {
@@ -333,6 +358,7 @@ export function readPriceText(text) {
     const between = prices.slice(1).map((p, i) => line.slice(prices[i].end, p.index));
     const nextOwns = between.map((t) => NAMES_A_PRICE.test(t));
     prices.forEach((price, i) => {
+      if (i > 0 && nextOwns[i - 1]) section += 1;
       const lineStart = i === 0 ? 0 : prices[i - 1].end;
       const before = i === 0 || nextOwns[i - 1] ? line.slice(lineStart, price.index) : "";
       const after = i + 1 < prices.length ? (nextOwns[i] ? "" : between[i]) : line.slice(price.end);
@@ -344,13 +370,18 @@ export function readPriceText(text) {
         amount: price.amount,
         currency: price.currency,
         mark: price.mark,
+        iso: price.iso,
         section,
+        // The words around the price, kept to tell a session's limit from a
+        // period's ("Maximum per 5 hours" on the line above "$25").
+        context: ctx,
         unit: price.unit,
         perHour: price.unit === "min" ? price.amount * 60 : price.unit === "hr" ? price.amount : null,
         label: labelFor(buffer, before),
         line,
         days: daysOf(ctx),
-        clock: clockWindow(ctx),
+        clock: null,
+        badClock: false,
         duration: null,
         guest: WORDS.guest.test(ctx),
         chargingTime: WORDS.chargingTime.test(ctx),
@@ -359,6 +390,9 @@ export function readPriceText(text) {
         energyLabel: /\benergy\b/i.test(ctx),
         connected: WORDS.connected.test(ctx),
       };
+      const clock = clockWindow(ctx);
+      if (clock?.invalid) item.badClock = true;
+      else item.clock = clock;
       if (kind === "energy" || kind === "time") {
         // "Free for the first 2 hours, then $2.00/hr" on one line, or a
         // "First 2 hours free" line above a price.
@@ -396,23 +430,50 @@ export function readPriceText(text) {
     if (hasMark && i.amount !== undefined && !i.currency && !i.free) unread.push({ label: i.label || "Price", line: i.line });
     else kept.push(i);
   }
-  const marks = kept.map((i) => i.currency).filter(Boolean);
-  const counts = marks.reduce((m, c) => m.set(c, (m.get(c) || 0) + 1), new Map());
-  // "USD" and "US$" name the US dollar; a bare "$" is any dollar, so beside
-  // one named dollar ("C$2.00" and "$0.30/kWh") it is that dollar.
-  const usNamed = kept.some((i) => US_DOLLAR_MARKS.has(i.mark));
-  const namedDollars = [...counts.keys()].filter((c) => c === "C$" || c === "A$");
-  let currencies = [...counts.keys()];
-  if (!usNamed && counts.has("$") && namedDollars.length === 1) currencies = currencies.filter((c) => c !== "$");
-  const currency = currencies.length === 1
-    ? currencies[0]
-    : [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const { currency, currencies, exact } = currencyOfItems(kept);
   const noMark = !hasMark && kept.some((i) => i.amount !== undefined && !i.free);
+  // A minimum or maximum the screen shows but OCR couldn't read: the preview
+  // asks about it before Apply, since a short charge may cost it.
+  const unreadLimits = unread
+    .filter((u) => WORDS.cap.test(`${u.label} ${u.line}`) || WORDS.floor.test(`${u.label} ${u.line}`) || MIN_LABEL_LINE.test(u.label))
+    .map((u) => ({ kind: WORDS.cap.test(`${u.label} ${u.line}`) ? "cap" : "floor", label: u.label, line: u.line, guess: misreadDollar(u.line) }));
   return {
-    items: kept, unread, taxIncluded, currency, currencies, noMark, freeAssumed,
-    // The read names its currency exactly ("USD"), so only that one fits.
-    exactCurrency: currency === "$" && usNamed,
+    items: kept, unread, unreadLimits, taxIncluded, currency, currencies, noMark, freeAssumed,
+    // The screen names its currency ("USD", "C$", "€"), so only that one fits.
+    exactCurrency: exact,
   };
+}
+
+// The calculator's symbol for each code.
+const SYMBOL_OF_ISO = {
+  USD: "$", CAD: "C$", AUD: "A$", BRL: "R$", EUR: "€", GBP: "£", CHF: "Fr", JPY: "¥", INR: "₹",
+  KRW: "₩", SEK: "kr", NOK: "kr", DKK: "kr", RUB: "₽",
+};
+const DOLLAR_CODES = new Set(["USD", "CAD", "AUD"]);
+
+// The currency of the prices read. A named currency ("CAD", "C$", "€") is
+// exact; a bare "$", "kr" or "¥" is any of several, and beside one named
+// currency it is that one ("C$2.00" and "$0.30/kWh"). Two named currencies,
+// or a bare mark that can't be the named one, leave every price in doubt.
+function currencyOfItems(items) {
+  const codes = [...new Set(items.map((i) => i.iso).filter(Boolean))];
+  const bare = [...new Set(items.filter((i) => i.currency && !i.iso).map((i) => i.currency))];
+  if (codes.length > 1) return { currency: SYMBOL_OF_ISO[codes[0]] ?? null, currencies: codes, exact: true };
+  if (codes.length === 1) {
+    const symbol = SYMBOL_OF_ISO[codes[0]];
+    const fits = (b) => b === symbol || (b === "$" && DOLLAR_CODES.has(codes[0]));
+    const odd = bare.filter((b) => !fits(b));
+    return { currency: symbol, currencies: odd.length ? [symbol, ...odd] : [symbol], exact: true };
+  }
+  return { currency: bare[0] ?? null, currencies: bare, exact: false };
+}
+
+// "Includes ChargePoint service fee 33.25": a "$" read as "3" (or "S", "8")
+// in front of an amount with cents. The amount after it, to offer the user;
+// never used unless they confirm it.
+function misreadDollar(line) {
+  const m = [...String(line).matchAll(/(?:^|[^\d.,])[3S8](\d{1,3}[.,]\d{2})(?![\d.,])/g)].pop();
+  return m ? toNumber(m[1]) : null;
 }
 
 // The read currency fits the calculator's when they are the same mark, or when
@@ -452,22 +513,18 @@ function energyPlan(energy, checks) {
         priceAt[k] = e.amount;
       }
     }
-    const starts = new Map();
-    for (const e of withClock) {
-      if (starts.has(e.clock.start) && !sameRate(starts.get(e.clock.start), e.amount)) {
-        checks.push({ kind: "overlapEnergy" });
-        return null;
-      }
-      starts.set(e.clock.start, e.amount);
-    }
-    for (const e of withClock) {
-      const end = e.clock.end % 1440;
-      if (starts.has(end)) continue;
+    // Minutes no window covers take the general price, if there is one.
+    if (priceAt.includes(null)) {
       if (fallback === null) { checks.push({ kind: "gapEnergy" }); return null; }
-      starts.set(end, fallback);
+      for (let k = 0; k < 1440; k += 1) if (priceAt[k] === null) priceAt[k] = fallback;
     }
-    const schedule = [...starts].map(([start, rate]) => ({ start, rate })).sort((a, b) => a.start - b.start);
-    if (schedule.every((p) => sameRate(p.rate, schedule[0].rate))) return { rateMode: "flat", yourRate: schedule[0].rate };
+    // The schedule starts a row where the screen starts a window and wherever
+    // the price changes round the clock (the calculator carries the last price
+    // of the day past midnight), each at the price the minute map holds.
+    const starts = new Set(withClock.map((e) => e.clock.start % 1440));
+    for (let k = 0; k < 1440; k += 1) if (!sameRate(priceAt[k], priceAt[(k + 1439) % 1440])) starts.add(k);
+    if (priceAt.every((p) => sameRate(p, priceAt[0]))) return { rateMode: "flat", yourRate: priceAt[0] };
+    const schedule = [...starts].sort((a, b) => a - b).map((start) => ({ start, rate: priceAt[start] }));
     return { rateMode: "tod", schedule };
   }
   if (withDur.length) {
@@ -553,7 +610,7 @@ export function planPriceFill(read, appCurrency) {
   if (!fits) {
     // `read` names the currency for the user ("US$" when the screen said so);
     // `symbol` is the calculator's symbol for it, which the preview can offer.
-    plan.blocked = { kind: "currency", read: read.exactCurrency ? "US$" : read.currency, symbol: read.currency, app: appCurrency };
+    plan.blocked = { kind: "currency", read: read.exactCurrency && read.currency === "$" ? "US$" : read.currency, symbol: read.currency, app: appCurrency };
     return plan;
   }
   if (read.noMark) checks.push({ kind: "noCurrencyMark" });
@@ -561,14 +618,15 @@ export function planPriceFill(read, appCurrency) {
 
   // A price for some days or hours only leaves the rest of the schedule
   // unknown, so none of that kind is filled once one is set aside.
-  const usable = (i) => i.days === "all";
+  const usable = (i) => i.days === "all" && !i.badClock;
+  if (read.items.some((i) => i.badClock)) checks.push({ kind: "badClock" });
   const energyAll = read.items.filter((i) => i.kind === "energy");
   const energyRestricted = energyAll.filter((i) => !usable(i));
   for (const e of energyRestricted) shown.push({ kind: "dayRestricted", item: e });
   const energy = energyRestricted.length ? [] : energyAll;
   if (energyRestricted.length) {
     for (const e of energyAll.filter(usable)) shown.push({ kind: "energyNotUsed", item: e });
-    checks.push({ kind: "dayEnergy" });
+    if (energyRestricted.some((e) => e.days !== "all")) checks.push({ kind: "dayEnergy" });
   }
 
   const timeAll = read.items.filter((i) => i.kind === "time");
@@ -583,10 +641,10 @@ export function planPriceFill(read, appCurrency) {
   // A fee for some days only ("Weekend session fee") would be charged every
   // day once filled, so none of them is filled when any is day-limited.
   const sessionAll = read.items.filter((i) => i.kind === "session");
-  const sessionRestricted = sessionAll.filter((i) => !usable(i));
+  const sessionRestricted = sessionAll.filter((i) => !usable(i) || i.clock);
   const sessions = sessionRestricted.length ? [] : sessionAll;
   if (sessionRestricted.length) {
-    for (const x of sessionAll) shown.push({ kind: usable(x) ? "sessionNotUsed" : "dayRestricted", item: x });
+    for (const x of sessionAll) shown.push({ kind: usable(x) && !x.clock ? "sessionNotUsed" : x.clock ? "timeWindow" : "dayRestricted", item: x });
     checks.push({ kind: "daySession" });
   }
   const taxes = read.items.filter((i) => i.kind === "tax");
@@ -613,13 +671,17 @@ export function planPriceFill(read, appCurrency) {
     used.push(...sessions);
   }
 
-  if (read.taxIncluded) {
+  // A tax is added unless the screen says the prices include tax, and a tax
+  // whose own line says "not included" is added even then.
+  const added = taxes.filter((x) => !read.taxIncluded || x.added);
+  const inPrices = taxes.filter((x) => !added.includes(x));
+  for (const x of inPrices) shown.push({ kind: "taxIncluded", item: x });
+  if (added.length) {
+    fill.taxes = added.map((x) => ({ label: x.label, pct: x.pct }));
+    used.push(...added);
+  } else if (read.taxIncluded) {
     fill.taxes = [];
-    for (const x of taxes) shown.push({ kind: "taxIncluded", item: x });
     checks.push({ kind: "taxIncluded" });
-  } else if (taxes.length) {
-    fill.taxes = taxes.map((x) => ({ label: x.label, pct: x.pct }));
-    used.push(...taxes);
   }
   for (const x of read.items.filter((i) => i.kind === "taxIncluded")) shown.push({ kind: "taxIncluded", item: x });
 
@@ -635,25 +697,34 @@ export function planPriceFill(read, appCurrency) {
   }
   for (const u of read.unread) shown.push({ kind: "unread", item: u });
 
+  // Limits the screen shows but OCR couldn't read; the preview asks about them.
+  plan.unreadLimits = read.unreadLimits ?? [];
   const anything = fill.rateMode || fill.timeTiers || fill.sessionFee !== undefined || fill.taxes?.length;
   plan.fill = anything ? fill : null;
   return plan;
 }
 
 // The charger's minimum and maximum for a whole session, which the result
-// keeps showing after Apply ({ min, max }, either may be null), or null. One
-// given per hour or per period ("$25 per 5 hours") is not a session's, so it
-// stays in the preview only.
-const PER_PERIOD = /\bper\s+\d|\bhours?\b|\bhrs?\b|\bdays?\b|\bdaily\b/i;
+// keeps showing after Apply ({ min, max }, either may be null), or null. Only
+// a limit for every session counts: one per hour, day or period ("$25 per 5
+// hours", "Daily maximum", "$12/24h"), for some days or hours only, two that
+// disagree, or a minimum above the maximum stays in the preview.
+const PER_PERIOD = /\bper\s+\d|\/\s*\d+\s*h\b|\b\d+\s*h(?:rs?|ours?)?\b|\bhours?\b|\bhrs?\b|\bdays?\b|\bdaily\b/i;
+function isSessionLimit(item) {
+  if (!item || !(item.amount > 0) || item.days !== "all" || item.clock || item.badClock) return false;
+  const words = `${item.label ?? ""} ${item.context ?? ""}`;
+  if (item.unit === "session") return !PER_PERIOD.test(words);
+  return item.unit == null && !PER_PERIOD.test(`${words} ${item.line ?? ""}`);
+}
 export function sessionLimits(plan) {
-  const amounts = (kind) => (plan?.shown ?? [])
-    .filter((s) => s.kind === kind && (s.item.unit === "session" || (s.item.unit == null && !PER_PERIOD.test(s.item.line ?? ""))))
-    .map((s) => s.item.amount)
-    .filter((n) => Number.isFinite(n) && n > 0);
-  const min = amounts("floor");
-  const max = amounts("cap");
-  if (!min.length && !max.length) return null;
-  return { min: min.length ? Math.max(...min) : null, max: max.length ? Math.min(...max) : null };
+  const one = (kind) => {
+    const amounts = [...new Set((plan?.shown ?? []).filter((s) => s.kind === kind && isSessionLimit(s.item)).map((s) => s.item.amount))];
+    return amounts.length === 1 ? amounts[0] : null;
+  };
+  let min = one("floor");
+  let max = one("cap");
+  if (min !== null && max !== null && min > max) min = max = null;
+  return min === null && max === null ? null : { min, max };
 }
 
 // --- Plain words for the preview ---------------------------------------------
@@ -693,6 +764,7 @@ const CHECK_TEXT = {
   timeBasisAssumed: "We assumed the hourly price counts the whole time you're plugged in.",
   perMinute: "Per-minute prices were turned into per-hour prices (x60).",
   taxIncluded: "The prices include tax, so no tax was added.",
+  badClock: "A time on the screen couldn't be read, so the price for it isn't filled. Enter it yourself.",
   daySession: "Some session fees are for certain days only, and the calculator charges one every day. Enter today's yourself.",
   timeSections: "There are hourly prices under different headings, and the screen doesn't say whether they add up or follow each other. Enter the station time yourself.",
   dayEnergy: "Some energy prices are for certain days only, and the calculator uses one schedule for every day. Enter the energy price yourself.",
@@ -722,13 +794,18 @@ export function describePlan(plan, cur) {
   else if (fill?.taxes) used.push("Tax: none, it's already in the prices");
 
   const fees = fill?.sessionFee ?? 0;
+  const limits = sessionLimits(plan);
   const shown = plan.shown.map(({ kind, item, neverBinds }) => {
     const label = item.label ? `${item.label}: ` : "";
     switch (kind) {
-      case "cap": return `${label}${priceText(cur, item)}. The calculator doesn't cap the price, so a long charge may show more than you'd pay.`;
+      case "cap": return limits?.max === item.amount
+        ? `${label}${priceText(cur, item)}. If a charge comes to more, the result says "At most ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
+        : `${label}${priceText(cur, item)}. Not for every session, so the calculator doesn't apply it; a long charge may show more than you'd pay.`;
       case "floor": return neverBinds
         ? `${label}${priceText(cur, item)}. The fees alone are ${moneyText(cur, fees)}, so it doesn't change the price.`
-        : `${label}${priceText(cur, item)}. A very short charge costs at least this; the calculator doesn't add it.`;
+        : limits?.min === item.amount
+          ? `${label}${priceText(cur, item)}. If a charge comes to less, the result says "At least ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
+          : `${label}${priceText(cur, item)}. Not for every session, so the calculator doesn't apply it.`;
       case "idle": return `${label}${priceText(cur, item)}. Only if you stay plugged in after charging; not included.`;
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;

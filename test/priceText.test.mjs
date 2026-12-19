@@ -447,3 +447,95 @@ test("only per-session limits are kept for the result", () => {
   assert.equal(read("Energy $0.30/kWh\nMaximum $25.00 per 5 hours"), null, "a cap per 5 hours is not a cap on the session");
   assert.equal(read("Energy $0.30/kWh"), null, "no limits, nothing kept");
 });
+
+// --- Round 5 review: more ways a screenshot could fill a wrong price ------------
+
+// A minimum OCR misread ("$3.25" as "33.25") is offered as a guess, never used as read.
+test("an unreadable minimum is flagged with the likely amount", () => {
+  const plan = planFor(CHARGEPOINT_TWIN_CREEKS);
+  assert.deepEqual(plan.unreadLimits.map((u) => [u.kind, u.guess]), [["floor", 3.25]], "the minimum should be flagged, with $3.25 offered from the misread 33.25");
+  assert.equal(sessionLimits(plan), null, "a minimum we couldn't read must not be kept as if it were read");
+});
+
+// With no decimal point there is no safe guess, but the minimum is still flagged.
+test("an unreadable minimum with no safe guess is still flagged", () => {
+  const plan = planFor(CHARGEPOINT_MOSCONE);
+  assert.deepEqual(plan.unreadLimits.map((u) => [u.kind, u.guess]), [["floor", null]], "the user should still be asked about the minimum");
+});
+
+// A limit per period, per day, for some days, or one that contradicts another is not a session's.
+test("limits that aren't for every session are not kept", () => {
+  for (const text of [
+    "Energy $0.30/kWh\nMaximum per 5 hours\n$25",
+    "Energy $0.30/kWh\nDaily maximum\n$5",
+    "Energy $0.30/kWh\nMaximum $12/24h",
+    "Energy $0.30/kWh\nWeekdays maximum $5/session\nWeekends maximum $10/session",
+    "Energy $0.30/kWh\nMinimum $5.00/session\nMaximum $3.00/session",
+  ]) assert.equal(sessionLimits(planFor(text)), null, `"${text.split("\n").slice(1).join(" / ")}" is not a limit on every session`);
+});
+
+// A currency code beside a bare $ names that dollar.
+test("a currency code before a $ names that dollar", () => {
+  assert.equal(planFor("Energy USD $0.27/kWh", "C$").blocked?.read, "US$", "USD $0.27 is US dollars, not any dollar");
+  assert.equal(planFor("Energy CAD $0.27/kWh", "$").blocked?.read, "C$", "CAD $0.27 is Canadian dollars");
+});
+
+// Two named currencies leave every price in doubt, even when they share a symbol.
+test("two named currencies are not filled", () => {
+  assert.equal(planFor("Energy CAD 0.27/kWh\nSession fee USD $2/session", "C$").blocked?.kind, "currencies", "CAD and USD on one screen must not both fill");
+  assert.equal(planFor("Energy 2 SEK/kWh\nSession fee 4 NOK/session", "kr").blocked?.kind, "currencies", "kronor of two countries must not both fill");
+});
+
+// Windows at the same price that overlap are one longer window.
+test("overlapping windows at one price keep that price until the last one ends", () => {
+  const plan = planFor("Energy $0.10/kWh\n9am-5pm $0.40/kWh\n3pm-9pm $0.40/kWh");
+  const at = (min) => [...plan.fill.schedule].reverse().find((p) => p.start <= min)?.rate;
+  assert.equal(at(18 * 60), 0.4, "6 PM is inside 3-9 PM, so it costs $0.40");
+  assert.equal(at(22 * 60), 0.1, "10 PM is outside both windows");
+});
+
+// A time that can't be read is not an all-day price.
+test("a window with an impossible time is not filled", () => {
+  const plan = planFor("Energy $0.10/kWh\n9am-55pm $0.40/kWh");
+  assert.equal(plan.fill?.rateMode, undefined, "9am to 55pm is a misread, so neither price can be placed");
+  assert.ok(plan.checks.some((c) => c.kind === "badClock"), "the user should be told a time couldn't be read");
+});
+
+// A session fee for some hours only is not charged on every session.
+test("session fees for some hours only are not added up", () => {
+  const plan = planFor("Energy $0.30/kWh\nSession fee $2.00 4pm-9pm\nSession fee $1.00 9pm-4pm");
+  assert.equal(plan.fill.sessionFee, undefined, "$2 in the evening and $1 at night is not a $3 fee");
+});
+
+// "Min." between two prices labels the second one.
+test("a Min. label between prices marks the next price as the minimum", () => {
+  for (const text of ["Energy $0.30/kWh\nSession fee $2.00/session Min. $5.00/session", "Energy $0.30/kWh\nSession fee $1.00 Min. $5.00/session"]) {
+    const plan = planFor(text);
+    assert.equal(plan.fill.sessionFee, text.includes("$2.00") ? 2 : 1, `only the session fee is a fee in "${text.split("\n")[1]}"`);
+    assert.deepEqual(sessionLimits(plan), { min: 5, max: null }, "the $5.00 should be the minimum");
+    assert.equal(plan.fill.timeTiers, undefined, "\"Min.\" is a label, not a per-minute price");
+  }
+});
+
+// A number that runs on ("$1,000.00") or ends in a misread letter ("$2.2S") is not a price.
+test("a price that is part of a longer number is reported, not cut short", () => {
+  for (const text of ["Energy $0.30/kWh\nSession fee $1,000.00", "Energy $0.30/kWh\nSession fee $2.2S/session"]) {
+    const plan = planFor(text);
+    assert.equal(plan.fill.sessionFee, undefined, `"${text.split("\n")[1]}" must not fill the first digits it could read`);
+    assert.ok(shownKinds(plan).includes("unread"), "the line should be flagged for the user to check");
+  }
+});
+
+// Two hourly fees named on one line are two headings too.
+test("hourly fees under two names on one line are not chained", () => {
+  const plan = planFor("Energy $1.50/hr Parking while charging $5/hr after 4 hours");
+  assert.equal(plan.fill?.timeTiers, undefined, "an energy fee and a parking fee are not one fee in two tiers");
+  assert.ok(plan.checks.some((c) => c.kind === "timeSections"), "the user should be asked to enter station time");
+});
+
+// A tax the screen says is not included is added even when another one is.
+test("each tax is added or not by what its own line says", () => {
+  const plan = planFor("Energy €0.30/kWh\nTax included 5%\nLocal tax not included 9%", "€");
+  assert.deepEqual(plan.fill.taxes, [{ label: "Local tax not included", pct: 9 }], "only the 9% not in the prices is added");
+  assert.deepEqual(planFor("Energy $0.30/kWh\nAll prices include tax\nSales tax 5%").fill.taxes, [], "a tax the prices include is not added again");
+});
