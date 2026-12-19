@@ -35,8 +35,12 @@ export const LIVE = { us: true, ca: true };
 // Canadian one too north of 41.6° (the southern tip of Canada), since a border
 // is not a line of latitude. Elsewhere ChargePoint uses servers this app has
 // not been checked against, so nothing is asked.
+// Whether a point is where ChargePoint's US and Canadian servers would serve,
+// whichever of them is switched on.
+export const inArea = ({ lat, lon }) => lat >= 14 && lat <= 72 && lon >= -170 && lon <= -50;
+
 export function hostsFor({ lat, lon }) {
-  if (!(lat >= 14 && lat <= 72 && lon >= -170 && lon <= -50)) return [];
+  if (!inArea({ lat, lon })) return [];
   return (lat > 41.6 ? ["us", "ca"] : ["us"]).filter((h) => LIVE[h]);
 }
 
@@ -310,7 +314,7 @@ function portsOf(info) {
   const powerOf = (p) => {
     const unit = p?.powerRange?.unit;
     const n = Number(p?.powerRange?.max);
-    return (unit === undefined || /^kw$/i.test(String(unit))) && n > 0 && n < 1000 ? n : null;
+    return /^kw$/i.test(String(unit ?? "")) && n > 0 && n < 1000 ? n : null;
   };
   const each = ports.map(powerOf);
   const powers = [...new Set(each)];
@@ -358,6 +362,21 @@ function touWindows(list) {
     groups.get(key).days.push(day);
   }
   return [...groups.values()].map((g) => ({ days: g.days.length === 7 ? "all" : daysText(g.days), windows: g.windows }));
+}
+
+// Whether windows (minutes, `end` 0 meaning midnight) cover all 24 hours.
+function coversDay(windows) {
+  const spans = windows.flatMap((w) => {
+    if (w.start === 0 && (w.end === 0 || w.end === 1440)) return [[0, 1440]];
+    const end = w.end === 0 ? 1440 : w.end;
+    return end > w.start ? [[w.start, end]] : [[w.start, 1440], [0, end]];
+  }).sort((a, b) => a[0] - b[0]);
+  let reach = 0;
+  for (const [from, to] of spans) {
+    if (from > reach) return false;
+    reach = Math.max(reach, to);
+  }
+  return reach >= 1440;
 }
 
 const clockOf = (w) => (w.start === 0 && (w.end === 0 || w.end === 1440) ? null : { start: w.start, end: w.end % 1440 });
@@ -470,6 +489,10 @@ export function quote(info, { choices = {} } = {}) {
   const cur = (code && SYMBOLS[code]) || "";
   for (const key of Object.keys(sp)) if (!KNOWN_PARTS.has(key)) unknown.other.push(key);
 
+  // A zero the owner lists outright ($0/hr while charging, no session fee) is
+  // a price, unlike a zero inferred from what isn't listed.
+  let ownerZero = false;
+
   // Energy: by the kWh (one price, or by the time of day), or by the hour.
   const timeParts = [];
   let energyListed = false;
@@ -529,7 +552,10 @@ export function quote(info, { choices = {} } = {}) {
       if (parking.fixedFee !== undefined) {
         const perHour = perHourOf(parking.fixedFee);
         if (perHour === null) unknown.time.push("parkingFee.fixedFee");
-        else timeParts.push({ from: 0, to: Infinity, perHour, label: "Parking", basis: "connected", minute: parking.fixedFee.unit === "MINUTE" });
+        else {
+          if (perHour === 0) ownerZero = true;
+          timeParts.push({ from: 0, to: Infinity, perHour, label: "Parking", basis: "connected", minute: parking.fixedFee.unit === "MINUTE" });
+        }
       }
       const byDuration = parking.durationBasedFee;
       if (byDuration !== undefined) {
@@ -551,6 +577,7 @@ export function quote(info, { choices = {} } = {}) {
         if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(byCharging.whileNotCharging.unit)) unknown.time.push("parkingFee.chargingBasedFee");
         else {
           if (whileCharging > 0) timeParts.push({ from: 0, to: Infinity, perHour: whileCharging, label: "Parking while charging", basis: "charging", minute: byCharging.whileCharging.unit === "MINUTE" });
+          else ownerZero = true;
           if (idle > 0) {
             const after = Number.isInteger(grace) && grace > 0 ? ` (after a ${spanText(grace / 60)} grace period)` : "";
             items.push({ kind: "idle", amount: idle, unit: byCharging.whileNotCharging.unit === "MINUTE" ? "min" : "hr", label: `Idle fee once charging stops${after}` });
@@ -563,10 +590,15 @@ export function quote(info, { choices = {} } = {}) {
         if (!groups || groups.some((g) => g.windows.some((w) => w.fee.unit === "KWH"))) unknown.time.push("parkingFee.touFeeList");
         else if (flat) {
           if (perHourOf(flat) > 0) timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(flat), label: "Parking", basis: "connected", minute: flat.unit === "MINUTE" });
+          else ownerZero = true;
         } else if (groups.some((g) => g.windows.some((w) => w.fee.amount > 0))) {
           const paid = groups.flatMap((g) => g.windows).filter((w) => w.fee.amount > 0 && w.fee.unit !== "KWH");
           const rates = [...new Set(paid.map((w) => perHourOf(w.fee)))];
+          // Paid at every hour of every day, at rates that change: it always
+          // applies, so the user enters today's rate; never "doesn't apply".
+          const everyHour = groups.every((g) => g.windows.every((w) => w.fee.amount > 0) && coversDay(g.windows));
           missing.push({
+            needsEntry: everyHour,
             component: "time", label: "Parking", listedAs: windowsText(groups, cur),
             perHour: rates.length === 1 ? rates[0] : null, addable: rates.length === 1,
             perMinute: rates.length === 1 && paid.every((w) => w.fee.unit === "MINUTE") ? paid[0].fee.amount : null,
@@ -607,7 +639,8 @@ export function quote(info, { choices = {} } = {}) {
   const ownerSession = flat?.unit === "SESSION" ? amountOf(flat) : null;
   if (flat !== undefined && flat !== null) {
     if (ownerSession !== null) {
-      if (ownerSession > 0) items.push({ kind: "session", amount: ownerSession, unit: "session", label: "Session fee", days: "all" });
+      if (ownerSession > 0) items.push({ kind: "session", amount: ownerSession, unit: "session", label: "Session fee", days: "all", owner: true });
+      else ownerZero = true;
     } else if (amountOf(flat) !== 0) unknown.session.push("flatFee"); // a zero flatFee by the hour with a period is nothing
   }
   const service = amountOf(sp.serviceFee);
@@ -670,7 +703,7 @@ export function quote(info, { choices = {} } = {}) {
     return result("invalid");
   }
   // "Free" beside a fee of the owner's can't both be true.
-  if (free && (energyListed || timeParts.some((p) => p.perHour > 0) || missing.length || ownerSession > 0 || (service !== null && service > 0))) {
+  if (free && (energyListed || timeParts.some((p) => p.perHour > 0) || missing.length || ownerSession > 0 || (service !== null && service > 0) || amountOf(sp.minFee) > 0)) {
     notes.push("ChargePoint lists this charger as free but also lists fees, so we can't tell what you'd pay. Check the charger's screen or the ChargePoint app.");
     return result("invalid");
   }
@@ -728,5 +761,5 @@ export function quote(info, { choices = {} } = {}) {
     session: !unknown.session.length,
     time: !unknown.time.length && !missing.some((m) => m.component === "time"),
   };
-  return { ...result(missing.length ? "partial" : "ready", code), choices: choiceList, complete };
+  return { ...result(missing.length ? "partial" : "ready", code), choices: choiceList, complete, ownerZero };
 }

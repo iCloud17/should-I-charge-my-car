@@ -78,7 +78,8 @@ function itemsText(items, cur) {
 // A plan for the preview from one quote, in the calculator's currency `cur`.
 // `speedSettable` is whether the calculator's speed may be set now (a car
 // from the list, the speed untouched). The plan is planPriceFill's, plus:
-// - station, status, choices, missing: from the quote;
+// - station, status, choices, missing: from the quote (`quote.ownerZero`: the
+//   owner listed a zero outright, which counts as a price);
 // - speed: { kw, set, text } or null;
 // - more: extra lines for the preview ({ used, shown, checks }).
 export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
@@ -111,15 +112,22 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   // A part the answer lists in full costs nothing beyond what it lists, so
   // the last charger's entry for it is replaced. A part it lists only in
   // part keeps the user's entry, and is named in the preview.
-  // Nothing the planner could place means nothing to apply: no part is
-  // zeroed and no speed is set from nothing (246651, 4785923), and the prices
-  // stay in view to type in.
-  if (!plan.fill) {
+  // Apply needs a price of the owner's placed: energy, station time or the
+  // owner's session fee. ChargePoint's own service and guest fees, a tax or a
+  // zero inferred from what isn't listed are not the price of charging, so
+  // with only those nothing is filled, zeroed or sped up (246651, 4785923,
+  // with either way of starting), and the prices stay in view to type in.
+  const items = quote.read.items;
+  const owner = quote.ownerZero === true || (Boolean(plan.fill) && (Boolean(plan.fill.rateMode) || plan.fill.timeTiers?.length > 0
+    || (plan.fill.sessionFee !== undefined && items.some((i) => i.kind === "session" && i.owner))));
+  if (!owner) {
+    // What could be read is listed to type in, with what couldn't.
+    if (plan.fill) more.shown.push(...describePlan(plan, cur).used);
+    plan.fill = null;
     more.shown.push(...notIncluded(missing));
     return plan;
   }
-  const fill = { ...plan.fill };
-  const items = quote.read.items;
+  const fill = { ...(plan.fill ?? {}) };
   const notUsed = (kinds) => plan.shown.some((s) => kinds.includes(s.kind));
   const done = quote.complete ?? {};
   // A price the network lists but the planner couldn't place is one the user
@@ -148,7 +156,12 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   } else if (speed) more.shown.push(speed.text);
 
   more.shown.push(...notIncluded(missing));
-  if (missing.length) more.checks.push("After Apply, the result shows a subtotal, without a verdict, until you add each price not included or say it doesn't apply.");
+  // A missing energy price is a price: never "enter 0".
+  if (missing.some((m) => m.component === "energy")) plan.checks = plan.checks.filter((c) => c.kind !== "noEnergy");
+  for (const m of missing.filter((x) => x.needsEntry)) {
+    more.checks.push(`After Apply, enter today's ${m.label.toLowerCase()} yourself, then tap I've entered it. The result waits until you do.`);
+  }
+  if (missing.some((m) => !m.needsEntry)) more.checks.push("After Apply, the result shows a subtotal, without a verdict, until you add each price not included or say it doesn't apply.");
 
   plan.fill = Object.keys(fill).length ? fill : null;
   return plan;

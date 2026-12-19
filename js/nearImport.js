@@ -36,7 +36,13 @@ let opts = null;
 // good for this one search, and for nothing after it.
 let running = null;
 let retry = null; // what [Try again] does; it goes through the same checks again
-let shown = null; // { groups, notes } of the list on screen
+// The list on screen: { groups, notes, authorized }. `authorized` carries a
+// yes the browser wouldn't store to a pick from this list, and no further.
+let shown = null;
+// The preview a lookup of ours filled, { handle, kind }, so a new search,
+// Stop or a revoke can close it; a screenshot's preview is never ours to
+// close, and a revoke of the nearby yes leaves a link's alone.
+let ours = null;
 let asking = null; // what the in-place question's yes does
 
 const nearbyNetworks = () => PROVIDERS.filter((p) => p.can.nearby);
@@ -133,8 +139,15 @@ function failFor(error, provider) {
 // Everything this feature has on screen or running ends: the lookup, its
 // question, its list, its error and what [Try again] would do. The consent
 // itself is the caller's business.
-function endNear() {
+function closeOurs({ keepLink = false } = {}) {
+  if (!ours || (keepLink && ours.kind === "link")) return;
+  if (isCurrent(ours.handle)) closePreview({ restoreFocus: false });
+  ours = null;
+}
+
+function endNear({ keepLink = false } = {}) {
   stopRunning();
+  closeOurs({ keepLink });
   takeTicket();
   shown = null;
   asking = null;
@@ -157,6 +170,9 @@ function consentText(networks) {
 // network named has the user's yes now.
 function find() {
   retry = find;
+  // A new search: a charger's price still on screen from the last one goes,
+  // so the list and an old Apply are never shown together.
+  closeOurs();
   if (navigator.onLine === false) return fail(OFFLINE, [tryAgain()]);
   if (typeof navigator.geolocation?.getCurrentPosition !== "function") return fail(`This browser can't share your location. ${PASTE_OR_TYPE}`);
   const networks = nearbyNetworks();
@@ -200,6 +216,8 @@ function locate({ authorized = false } = {}) {
 async function listNearby(here, accuracy, run) {
   const covering = nearbyProviders(here);
   if (!covering.length) {
+    // In a network's area with its servers switched off: not "only in".
+    if (nearbyNetworks().some((p) => p.inArea?.(here))) return fail(`Finding chargers nearby isn't available here yet. ${PASTE_OR_TYPE}`);
     const areas = listing([...new Set(nearbyNetworks().map((p) => p.area).filter(Boolean))]);
     return fail(`Finding chargers nearby works in the ${areas} only. ${PASTE_OR_TYPE}`);
   }
@@ -225,7 +243,7 @@ async function listNearby(here, accuracy, run) {
   const notes = ["Match the name on your charger."];
   if (partial) notes.push("Some chargers may be missing: a server didn't answer.");
   if (accuracy > ROUGH_FIX_M) notes.push(`Your location is only known to about ${accuracy >= 1000 ? `${Math.round(accuracy / 100) / 10} km` : `${Math.round(accuracy)} m`}, so the nearest may not be first.`);
-  shown = { groups: groupBySite(stations), notes };
+  shown = { groups: groupBySite(stations), notes, authorized: run.authorized };
   say("");
   showList(null);
 }
@@ -304,14 +322,16 @@ function showList(focusRow) {
 function pick(station, row) {
   const provider = providerById(station.provider);
   if (!provider) return;
-  if (!hasConsent(provider.id)) {
+  const list = shown;
+  const allowed = () => hasConsent(provider.id) || (Boolean(list?.authorized) && shown === list);
+  if (!allowed()) {
     shown = null;
     showPart(null);
     return find();
   }
   const fromList = { provider: station.provider, id: station.id };
   retry = () => pick(station, $("nearSites").querySelector(`[data-provider="${fromList.provider}"][data-id="${fromList.id}"]`) ?? row);
-  lookUp(provider, station, { fromList, returnFocus: row, allowed: () => hasConsent(provider.id) });
+  lookUp(provider, station, { fromList, returnFocus: row, allowed });
 }
 
 // --- One charger's prices ------------------------------------------------------
@@ -346,6 +366,7 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   }
   if (!stillMine(run) || !isCurrent(handle)) return;
   running = null;
+  ours = { handle, kind: run.kind };
   const first = provider.quote(info, {});
   // Only an answer that can be applied is remembered: never an option that
   // leaves the price unknown ("Another network's app or card").
@@ -435,7 +456,7 @@ export function initNearImport(options) {
     // their tap here authorized when the browser wouldn't store the yes.
     if (!anyConsent() && !running?.authorized && running?.kind !== "link") {
       const linkAsk = !$("nearAsk").hidden && $("nearAskYes").textContent === "Look up";
-      if (!linkAsk) endNear();
+      if (!linkAsk) endNear({ keepLink: true });
     }
     refreshPanel();
   });

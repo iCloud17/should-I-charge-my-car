@@ -231,6 +231,7 @@ test("a price part this reader doesn't know leaves the price unknown", () => {
 
 // Money in a currency the calculator doesn't use, or "free" beside a fee, is no price.
 test("an unsupported currency or a contradictory free station is invalid", () => {
+  assert.equal(cp.quote(info({ free: true, minFee: { amount: 2 }, guestFee: { amount: 1, unit: "SESSION" } }), { choices: { start: "account" } }).status, "invalid", "free with a $2 minimum can't both be true");
   assert.equal(cp.quote(info({ currencyCode: "XYZ", energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } } })).status, "invalid", "XYZ prices must not be filled as dollars");
   assert.equal(cp.quote(info({ free: true, energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } }, currencyCode: "USD" })).status, "invalid", "free and $0.30/kWh can't both be true");
 });

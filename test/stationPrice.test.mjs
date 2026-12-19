@@ -73,13 +73,14 @@ test("another currency blocks before the start question is answered", () => {
 // The speed is set only when it can't be anything else, for a car whose limit is known (R4-3).
 test("the charger speed is set only for an unshared AC charger and a listed car", () => {
   const sp = { currencyCode: "USD", energyFee: KWH(0.3) };
-  const ports = (level, max, display = level === "DC" ? "DC Fast" : "AC") => ({ portsInfo: { ports: [{ level, displayLevel: display, powerRange: { max: String(max) } }] } });
+  const ports = (level, max, display = level === "DC" ? "DC Fast" : "AC", unit = "kW") => ({ portsInfo: { ports: [{ level, displayLevel: display, powerRange: { max: String(max), unit } }] } });
   assert.equal(plan(sp, { extra: ports("L2", 7.2) }).fill.powerKw, 7.2, "an AC 7.2 kW port, flags false, a listed car: set");
   assert.equal(plan(sp, { extra: ports("L2", 7.2), settable: false }).fill.powerKw, undefined, "my own car, or a speed the user changed: kept");
   assert.equal(plan(sp, { extra: { ...ports("L2", 7.2), sharedPower: undefined } }).fill.powerKw, undefined, "power that may be shared: shown only");
   assert.equal(plan(sp, { extra: { ...ports("L2", 7.2), reducedPower: true } }).fill.powerKw, undefined, "power turned down: shown only");
   assert.equal(plan(sp, { extra: ports("DC", 62.5) }).fill.powerKw, undefined, "a DC fast charger isn't an AC speed");
   assert.equal(plan(sp, { extra: ports("L2", 50) }).fill.powerKw, undefined, "over 22 kW isn't AC charging");
+  assert.equal(plan(sp, { extra: ports("L2", 7.2, "AC", null) }).fill.powerKw, undefined, "a figure with no unit isn't known to be kW");
   assert.ok(describeStationPlan(plan(sp, { extra: ports("DC", 62.5) }), "$").shown.some((l) => /DC fast/.test(l)), "the listed speed should still be shown");
 });
 
@@ -199,4 +200,45 @@ test("a provider keeping the contract is planned like ChargePoint", () => {
   assert.equal(asked.fill, null, "nothing is filled before it is answered");
   const answered = planStationPrice({ ...fake, status: "ready", read: { ...fake.read, items: [{ kind: "energy", amount: 0.25, unit: "kWh", label: "Energy", days: "all", clock: null }] }, complete: { energy: true, session: true, time: true } }, "$", { speedSettable: true });
   assert.deepEqual([answered.fill.yourRate, answered.fill.sessionFee, answered.fill.powerKw], [0.25, 0, 7.2], "a ready quote fills like ChargePoint's");
+});
+
+// --- Round 10 ----------------------------------------------------------------------
+
+// ChargePoint's own fees aren't the price of charging: with only those placed, nothing is filled.
+test("a guest or service fee alone doesn't make a price to apply", () => {
+  const parking = { touFeeList: [{ day: "alldays", startTime: 0, endTime: 28800, fee: { amount: 10, unit: "HOUR" } }, { day: "alldays", startTime: 28800, endTime: 0, fee: { amount: 5, unit: "HOUR" } }] };
+  const sp = { currencyCode: "CAD", parkingFee: parking, guestFee: { amount: 1, unit: "SESSION" }, serviceFee: { amount: 0.49, unit: "SESSION" } };
+  for (const start of ["account", "card"]) {
+    assert.equal(plan(sp, { cur: "C$", start }).fill, null, `starting by ${start}, the fees alone must not enable Apply on a priced charger`);
+  }
+  assert.ok(plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" } }).fill?.sessionFee === 2, "an owner's own session fee is a price");
+});
+
+// A day-varying energy price must be entered; the preview never says "enter 0".
+test("a missing energy price is asked for, never zeroed", () => {
+  const p = plan({ currencyCode: "USD", energyFee: { touFeeList: [{ day: "mon", startTime: 0, endTime: 0, fee: { amount: 0.38, unit: "KWH" } }, { day: "sat", startTime: 0, endTime: 0, fee: { amount: 0.45, unit: "KWH" } }] }, flatFee: { amount: 0.49, unit: "SESSION" } });
+  const checks = describeStationPlan(p, "$").checks.join(" ");
+  assert.doesNotMatch(checks, /enter 0/, "the preview must not suggest a $0 energy rate");
+  assert.match(checks, /enter today's energy yourself, then tap I've entered it/, "it should say what the result waits for");
+  assert.doesNotMatch(checks, /say it doesn't apply/, "energy always applies, so that choice must not be offered");
+});
+
+// A zero the owner lists outright is a price; it fills, unlike one inferred from silence.
+test("an owner's listed $0 while charging is a price to apply", () => {
+  const sp = { currencyCode: "CAD", parkingFee: { chargingBasedFee: { whileCharging: { amount: 0, unit: "HOUR" }, whileNotCharging: { amount: 6, unit: "HOUR" }, gracePeriod: 1800 } }, serviceFee: { amount: 0.49, unit: "SESSION" } };
+  const p = plan(sp, { cur: "C$" });
+  assert.deepEqual([p.fill?.rateMode, p.fill?.yourRate, p.fill?.timeTiers], ["flat", 0, []], "free while charging: $0 energy, no station time");
+  assert.ok(describeStationPlan(p, "C$").shown.some((l) => /Idle fee/.test(l)), "the idle fee after charging should be shown");
+});
+
+// Parking paid at every hour always applies: it is entered, never ruled out.
+test("parking charged at every hour must be entered, not dismissed", () => {
+  const everyHour = { touFeeList: [{ day: "alldays", startTime: 0, endTime: 21600, fee: { amount: 1, unit: "HOUR" } }, { day: "alldays", startTime: 21600, endTime: 79200, fee: { amount: 2, unit: "HOUR" } }, { day: "alldays", startTime: 79200, endTime: 0, fee: { amount: 1, unit: "HOUR" } }] };
+  const someHours = { touFeeList: [{ day: "alldays", startTime: 0, endTime: 21600, fee: { amount: 0, unit: "HOUR" } }, { day: "alldays", startTime: 21600, endTime: 79200, fee: { amount: 2, unit: "HOUR" } }, { day: "alldays", startTime: 79200, endTime: 0, fee: { amount: 0, unit: "HOUR" } }] };
+  const base = { currencyCode: "CAD", flatFee: { amount: 0, unit: "SESSION" } };
+  const all = plan({ ...base, parkingFee: everyHour }, { cur: "C$" });
+  assert.equal(all.missing[0].needsEntry, true, "parking at every hour can't be \"doesn't apply\"");
+  const some = plan({ ...base, parkingFee: someHours }, { cur: "C$" });
+  assert.ok(!some.missing[0].needsEntry && some.missing[0].addable, "parking at some hours only can be added or ruled out");
+  assert.ok(some.fill, "a $0 session fee the owner lists, with parking at some hours, fills (the subtotal flow)");
 });

@@ -1435,7 +1435,7 @@ function clearChargerInputs() {
   const taken = {
     prefs: { ...prefs }, rateMode, chargeCapMin, capTouched,
     rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
-    notes: priceNotes,
+    notes: priceNotes, powerTouched,
   };
   priceNotes = { limits: null, currencyFrom: null, missing: [] };
   powerTouched = false;
@@ -1466,6 +1466,7 @@ function undoNewCharger() {
   chargerUndo = null;
   prefs = restoreCharger(prefs, taken.prefs);
   priceNotes = taken.notes;
+  powerTouched = taken.powerTouched;
   rateMode = taken.rateMode;
   chargeCapMin = taken.chargeCapMin;
   capTouched = taken.capTouched;
@@ -1545,6 +1546,15 @@ function entrySig(component) {
   return $("sessionFee").value;
 }
 const ENTRY_FIELD = { energy: "Energy rate", time: "Station time rate (under Fees)", session: "Service fee (under Fees)" };
+
+// Whether that part now holds a price the calculator can use: a change to a
+// blank or hidden row isn't an entry.
+function entryValid(component) {
+  const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value)));
+  if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
+  if (component === "time") return priced("#timeFeeRows .tf-rate");
+  return Number.isFinite(parseNum($("sessionFee").value));
+}
 
 // A tier start as its row shows it: whole hours in hr, anything else in min,
 // and 0 in the row's own default unit.
@@ -1648,7 +1658,7 @@ function renderMissing() {
       // A price that applies, as the network lists it, but not in a form
       // the calculator can hold: only the user's own entry resolves it.
       const btn = button("I've entered it", () => resolveMissing(i, "entered"));
-      btn.disabled = entrySig(x.component) === x.sig;
+      btn.disabled = entrySig(x.component) === x.sig || !entryValid(x.component);
       bar.append(btn);
     } else {
       if (x.addable && x.perHour > 0) {
