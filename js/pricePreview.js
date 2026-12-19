@@ -54,6 +54,7 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
   for (const id of ["shotUsed", "shotShown", "shotChecks"]) list(id, []);
+  $("shotUsedHead").hidden = true;
   $("shotShownHead").hidden = true;
   showBlocker(null);
   $("shotRaw").textContent = "";
@@ -184,6 +185,7 @@ function render() {
   const canApply = Boolean(plan.fill) && !plan.blocked && !blocker;
   $("shotHeading").textContent = canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" ? source.heading : "Nothing we can fill";
   list("shotUsed", words.used);
+  $("shotUsedHead").hidden = !words.used.length;
   list("shotShown", words.shown);
   $("shotShownHead").hidden = !words.shown.length;
   list("shotChecks", words.checks);
