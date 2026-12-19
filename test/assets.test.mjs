@@ -137,6 +137,27 @@ function bodyOf(src, name) {
   return s.slice(start, s.indexOf("\n}", start));
 }
 
+const lookbehinds = (src) => stripComments(src).match(/\(\?<[=!]/g) ?? [];
+
+// A regex lookbehind is Safari 16.4. Unlike a missing method it fails when the
+// module is PARSED (a literal) or first run (new RegExp), and every module here
+// is part of start-up, so one would stop the whole calculator loading on an
+// older iPhone, not just the feature that used it.
+test("no module uses a regex lookbehind", () => {
+  // Guard on the guard: both kinds are caught, a named group is not.
+  assert.equal(lookbehinds("const r = /(?<![A-Z])x/;").length, 1);
+  assert.equal(lookbehinds("const r = new RegExp(`(?<=\\$)\\d`);").length, 1);
+  assert.equal(lookbehinds("const r = /(?<year>\\d{4})/;").length, 0);
+
+  for (const rel of moduleGraph()) {
+    assert.deepEqual(
+      lookbehinds(readFileSync(new URL(rel, REPO), "utf8")),
+      [],
+      `${rel} uses a regex lookbehind, which stops the app loading on Safari < 16.4: check the character before the match instead`,
+    );
+  }
+});
+
 // <dialog> is Firefox 98 and Safari 15.4. showModal() is only reached from a
 // click, so a missing method costs one control rather than the page, but it
 // cost it SILENTLY: no question asked, no car removed, no reason given. The

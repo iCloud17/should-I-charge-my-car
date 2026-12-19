@@ -30,17 +30,17 @@ const NUM = "[\\dOo]{1,5}(?:[.,][\\dOo]{1,4})?";
 // A currency mark then a number: "$0.27", "€ 0,59", "USD 2.00". OCR reads a
 // "$" as "S" often enough that "S0.27" counts too, but only before a decimal
 // amount, so a word that starts with S never does.
-const PRICE_BEFORE = new RegExp(`(?<![A-Za-z])(${CUR_ALT})\\s?(${NUM})`, "g");
-const PRICE_S_FOR_DOLLAR = /(?<![A-Za-z0-9])S(\d{1,4}[.,]\d{2})(?!\d)/g;
+const PRICE_BEFORE = new RegExp(`(${CUR_ALT})\\s?(${NUM})`, "g");
+const PRICE_S_FOR_DOLLAR = /S(\d{1,4}[.,]\d{2})(?!\d)/g;
 // A number then a currency mark: "0,59 €", "3,50 kr".
-const PRICE_AFTER = /(?<![\d.,])(\d{1,5}(?:[.,]\d{1,4})?)\s?(€|£|kr|Fr\.?|CHF|EUR|GBP|SEK|NOK|DKK|₽|₹|¥)(?![A-Za-z])/g;
+const PRICE_AFTER = /(\d{1,5}(?:[.,]\d{1,4})?)\s?(€|£|kr|Fr\.?|CHF|EUR|GBP|SEK|NOK|DKK|₽|₹|¥)(?![A-Za-z])/g;
 // UK pence: "79p/kWh", "79p per kWh".
-const PRICE_PENCE = /(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s?p(?=\s*(?:\/|per\b))/g;
+const PRICE_PENCE = /(\d{1,3}(?:[.,]\d{1,2})?)\s?p(?=\s*(?:\/|per\b))/g;
 // A bare number with a price unit, when OCR dropped the currency: "0.27/kWh".
-const PRICE_UNIT_ONLY = /(?<![\d.,$€£¥₹₩₽A-Za-z])(\d{1,4}[.,]\d{1,4})(?=\s*(?:\/|per\s)\s*(?:k\s?W+\s?h|session|hr|hour|min))/gi;
+const PRICE_UNIT_ONLY = /(\d{1,4}[.,]\d{1,4})(?=\s*(?:\/|per\s)\s*(?:k\s?W+\s?h|session|hr|hour|min))/gi;
 
 const UNIT_AFTER = /^\s*(?:\/|per\b|a\b)?\s*(k\s?W+\s?h|kilowatt[- ]?hours?|sessions?|sess\b|charges?\b|visits?\b|hours?\b|hrs?\b|h\b|minutes?\b|mins?\b)/i;
-const PERCENT = /(?<![\d.,])(\d{1,2}(?:[.,]\d{1,3})?)\s?%/g;
+const PERCENT = /(\d{1,2}(?:[.,]\d{1,3})?)\s?%/g;
 
 // Words that say what a price is for. Checked against the price's own line and
 // the label lines just above it, because a screen often puts the label on one
@@ -67,7 +67,7 @@ const DAYS_SOME = new RegExp(`\\b${DAY}\\s*(?:-|to)\\s*${DAY}\\b|\\b(?:weekdays?
 const TIME = "(\\d{1,2}(?::\\d{2})?\\s*[AaPp]\\.?\\s*[Mm]\\.?|\\d{1,2}:\\d{2}|midnight|noon)";
 // The start may be a bare hour when the end says AM or PM ("4-9 PM").
 const TIME_START = "(\\d{1,2}(?::\\d{2})?(?:\\s*[AaPp]\\.?\\s*[Mm]\\.?)?|midnight|noon)";
-const CLOCK_RANGE = new RegExp(`(?<![\\d.,$€£])${TIME_START}\\s*(?:-|to|until)\\s*${TIME}`, "i");
+const CLOCK_RANGE = new RegExp(`${TIME_START}\\s*(?:-|to|until)\\s*${TIME}`, "i");
 const HAS_MERIDIEM = /[ap]\.?\s*m\.?$/i;
 const ALL_DAY = /\b(?:all day|24 ?hours?|24\/7|anytime|any time)\b/i;
 
@@ -76,9 +76,45 @@ const DUR_AFTER_FIRST = new RegExp(`\\b(?:after|beyond|over|then)\\s+(?:the\\s+)
 const FREE_FIRST = new RegExp(`\\bfree\\b[^$€£\\d]{0,25}?\\bfirst\\s+(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}|\\bfirst\\s+(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}\\s*(?:are\\s+|is\\s+)?free\\b`, "i");
 const DUR_FIRST = new RegExp(`\\b(?:first|up to|for the first)\\s+(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}`, "i");
 const DUR_AFTER = new RegExp(`\\b(?:after|over|beyond|from)\\s+(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}`, "i");
-const DUR_RANGE = new RegExp(`(?<![\\d.:$€£])(\\d+(?:[.,]\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}`, "i");
-const DUR_PLUS = new RegExp(`(?<![\\d.:$€£])(\\d+(?:[.,]\\d+)?)\\s*\\+\\s*${DUR_UNIT}`, "i");
+const DUR_RANGE = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(?:-|to)\\s*(\\d+(?:[.,]\\d+)?)\\s*${DUR_UNIT}`, "i");
+const DUR_PLUS = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*\\+\\s*${DUR_UNIT}`, "i");
 const DUR_THEREAFTER = /\bthereafter\b|\bafter that\b|\bafterwards\b|\beach additional\b|\bafter\s*$/i;
+
+// --- Matching without lookbehind -------------------------------------------
+//
+// Several patterns must not start right after a certain character: a price
+// is not the tail of a word ("US$" is a mark, "BUS 2" is not) or of a longer
+// number. That is a one-character lookbehind, which Safari before 16.4 cannot
+// parse, and this module is part of the app's start-up, so one would stop the
+// whole calculator loading there. Instead each pattern keeps the characters it
+// may not follow, and scan() skips a match that starts after one of them and
+// looks again one character on, which finds exactly what the lookbehind did.
+const NOT_AFTER = {
+  priceBefore: /[A-Za-z]/,
+  sForDollar: /[A-Za-z0-9]/,
+  number: /[\d.,]/,
+  unitOnly: /[\d.,$€£¥₹₩₽A-Za-z]/,
+  clock: /[\d.,$€£]/,
+  duration: /[\d.:$€£]/,
+};
+
+function* scan(text, re, notAfter) {
+  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+  for (let m = g.exec(text); m; m = g.exec(text)) {
+    if (m.index > 0 && notAfter.test(text[m.index - 1])) {
+      g.lastIndex = m.index + 1;
+      continue;
+    }
+    yield m;
+    if (m[0] === "") g.lastIndex += 1;
+  }
+}
+
+// The first match scan() accepts, or null, like String.prototype.match.
+function firstMatch(text, re, notAfter) {
+  for (const m of scan(text, re, notAfter)) return m;
+  return null;
+}
 
 const toNumber = (s) => Number(String(s).replace(/[Oo]/g, "0").replace(",", "."));
 const minutesOf = (n, unit) => (/^h/i.test(unit) ? n * 60 : n);
@@ -120,20 +156,20 @@ export function findPrices(line) {
     const after = unitOf(line.slice(index + length));
     found.push({ index, end: index + length + after.length, amount, currency, unit: after.unit });
   };
-  for (const m of line.matchAll(PRICE_BEFORE)) {
+  for (const m of scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)) {
     if (!/\d/.test(m[2])) continue;
     add(m.index, m[0].length, toNumber(m[2]), CURRENCY_OF.get(m[1]));
   }
-  for (const m of line.matchAll(PRICE_S_FOR_DOLLAR)) add(m.index, m[0].length, toNumber(m[1]), "$");
-  for (const m of line.matchAll(PRICE_AFTER)) add(m.index, m[0].length, toNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2]);
-  for (const m of line.matchAll(PRICE_PENCE)) add(m.index, m[0].length, toNumber(m[1]) / 100, "£");
-  for (const m of line.matchAll(PRICE_UNIT_ONLY)) add(m.index, m[0].length, toNumber(m[1]), null);
+  for (const m of scan(line, PRICE_S_FOR_DOLLAR, NOT_AFTER.sForDollar)) add(m.index, m[0].length, toNumber(m[1]), "$");
+  for (const m of scan(line, PRICE_AFTER, NOT_AFTER.number)) add(m.index, m[0].length, toNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2]);
+  for (const m of scan(line, PRICE_PENCE, NOT_AFTER.number)) add(m.index, m[0].length, toNumber(m[1]) / 100, "£");
+  for (const m of scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)) add(m.index, m[0].length, toNumber(m[1]), null);
   return found.sort((a, b) => a.index - b.index);
 }
 
 function clockWindow(text) {
   if (ALL_DAY.test(text)) return null;
-  const m = text.match(CLOCK_RANGE);
+  const m = firstMatch(text, CLOCK_RANGE, NOT_AFTER.clock);
   if (!m) return null;
   let end = clockMinutes(m[2]);
   let start = clockMinutes(m[1]);
@@ -153,7 +189,7 @@ function clockWindow(text) {
 }
 
 function durationWindow(text) {
-  let m = text.match(DUR_RANGE);
+  let m = firstMatch(text, DUR_RANGE, NOT_AFTER.duration);
   if (m) return { from: minutesOf(toNumber(m[1]), m[3]), to: minutesOf(toNumber(m[2]), m[3]) };
   // "after the first 2 hours" starts at 2 hours, so it is tried before "first 2 hours".
   m = text.match(DUR_AFTER_FIRST);
@@ -162,7 +198,7 @@ function durationWindow(text) {
   if (m) return { from: minutesOf(toNumber(m[1]), m[2]), to: Infinity };
   m = text.match(DUR_FIRST);
   if (m) return { from: 0, to: minutesOf(toNumber(m[1]), m[2]) };
-  m = text.match(DUR_PLUS);
+  m = firstMatch(text, DUR_PLUS, NOT_AFTER.duration);
   if (m) return { from: minutesOf(toNumber(m[1]), m[2]), to: Infinity };
   if (DUR_THEREAFTER.test(text)) return { thereafter: true };
   return null;
@@ -243,7 +279,7 @@ export function readPriceText(text) {
 
   for (const line of lines) {
     const prices = findPrices(line);
-    const percents = [...line.matchAll(PERCENT)];
+    const percents = [...scan(line, PERCENT, NOT_AFTER.number)];
     if (WORDS.taxIncluded.test(line)) taxIncluded = true;
 
     if (!prices.length && percents.length && (WORDS.tax.test(line) || WORDS.tax.test(nearestLabels(buffer)))) {
@@ -259,7 +295,7 @@ export function readPriceText(text) {
     if (!prices.length) {
       const free = freeMinutes(line);
       if (free !== null) pendingFree = free;
-      if (WORDS.cost.test(line) && /\d{2,}|\d[.,]\d/.test(line) && !CLOCK_RANGE.test(line) && free === null) {
+      if (WORDS.cost.test(line) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
         // A cost line whose amount could not be read. Its label belongs to that
         // amount, so it does not label the next price.
         const label = [...buffer, line].reverse().find((l) => WORDS.cost.test(l) && !/\d/.test(l))
