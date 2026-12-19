@@ -23,6 +23,45 @@ function getWorker() {
   return workerPromise;
 }
 
+// --- Offline -------------------------------------------------------------------
+//
+// The reader's files load the first time a screenshot is read, and the
+// service worker keeps them in its cache, so later reads work with no signal.
+// These say whether that has happened, and keep the files when it hasn't.
+
+// The service worker's cache (CACHE in service-worker.js).
+const APP_CACHE = "sicc";
+
+// The engine build the reader's worker picks for this phone, by the same test
+// its worker runs (tesseract.js 7.0.0): relaxed SIMD, then SIMD, then plain.
+const WASM_SIMD = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11];
+const WASM_RELAXED_SIMD = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];
+function coreFile() {
+  const supports = (bytes) => {
+    try { return WebAssembly.validate(new Uint8Array(bytes)); } catch { return false; }
+  };
+  if (supports(WASM_RELAXED_SIMD)) return "core/tesseract-core-relaxedsimd-lstm.wasm.js";
+  if (supports(WASM_SIMD)) return "core/tesseract-core-simd-lstm.wasm.js";
+  return "core/tesseract-core-lstm.wasm.js";
+}
+
+const readerFiles = () => ["worker.min.js", coreFile(), "lang/eng.traineddata.gz"].map((f) => new URL(f, BASE).href);
+
+// True when every file the reader needs on this phone is kept for offline use.
+export async function readerCached() {
+  if (!globalThis.caches) return false;
+  const found = await Promise.all(readerFiles().map((url) => caches.match(url)));
+  return found.every(Boolean);
+}
+
+// Keep the reader's files for offline use, fetching only the ones not kept yet.
+export async function keepReaderOffline() {
+  const cache = await caches.open(APP_CACHE);
+  for (const url of readerFiles()) {
+    if (!(await caches.match(url))) await cache.add(url);
+  }
+}
+
 async function decode(blob) {
   if (typeof createImageBitmap === "function") {
     try { return await createImageBitmap(blob); } catch { /* fall back to an <img> */ }

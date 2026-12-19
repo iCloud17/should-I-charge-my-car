@@ -137,6 +137,18 @@ function bodyOf(src, name) {
   return s.slice(start, s.indexOf("\n}", start));
 }
 
+// The screenshot feature loads on its own. The service worker may serve one
+// module from the network and another from an older release's cache, and an
+// import the older file lacks fails the whole graph it is in, so a static
+// import would let a stale copy stop the calculator, not just the feature.
+test("main.js loads the screenshot feature on its own", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr)\.js["']/,
+    "main.js imports the screenshot feature statically, so a stale copy of it can stop the whole app loading");
+  assert.match(src, /import\(\s*["']\.\/shotImport\.js["']\s*\)[\s\S]{0,600}?\.catch\(/,
+    "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
+});
+
 const lookbehinds = (src) => stripComments(src).match(/\(\?<[=!]/g) ?? [];
 
 // A regex lookbehind is Safari 16.4. Unlike a missing method it fails when the

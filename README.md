@@ -33,7 +33,7 @@ That&rsquo;s it. Your cars, the gas price and your settings save on your device,
 - Puts it in plain terms, e.g. "like $1.78/gal gas, 54% cheaper."
 - Estimates how long to charge to your target level, and the range you add.
 - Handles real charger pricing: flat, time-of-day (peak/off-peak), or by-duration tiers, plus one-time session fees, per-hour connected-time fees, and percentage sales taxes.
-- Reads the price off a screenshot of a charger app (ChargePoint, EVgo and others) or pasted text, on your phone. It fills what it can map exactly and lists the rest (price caps, idle fees, member prices) instead of guessing.
+- Reads the price off a screenshot of a charger app's price screen (tested on ChargePoint's) or pasted text, on your phone. It fills what it can map exactly and lists the rest (idle fees, member prices, prices for some days only) instead of guessing. A charger's minimum or maximum per session stays on the result, and the verdict waits while a short charge would only pay the minimum. The reader downloads about 7 MB the first time and then works offline; pasted text works offline from the start.
 - Finds the **sweet spot** when charging gets pricier the longer you go: how long to charge for the best deal, with a "Charge for" slider to price partial charges.
 - Includes 176 plug-in hybrid models from the US EPA (2012 to 2026), searchable, or enter your own numbers for any car.
 - **Saves up to 5 cars**, each with its own nickname and its own numbers. Useful for a two-car household, or for one car you drive two very different ways.

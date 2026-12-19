@@ -640,6 +640,22 @@ export function planPriceFill(read, appCurrency) {
   return plan;
 }
 
+// The charger's minimum and maximum for a whole session, which the result
+// keeps showing after Apply ({ min, max }, either may be null), or null. One
+// given per hour or per period ("$25 per 5 hours") is not a session's, so it
+// stays in the preview only.
+const PER_PERIOD = /\bper\s+\d|\bhours?\b|\bhrs?\b|\bdays?\b|\bdaily\b/i;
+export function sessionLimits(plan) {
+  const amounts = (kind) => (plan?.shown ?? [])
+    .filter((s) => s.kind === kind && (s.item.unit === "session" || (s.item.unit == null && !PER_PERIOD.test(s.item.line ?? ""))))
+    .map((s) => s.item.amount)
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const min = amounts("floor");
+  const max = amounts("cap");
+  if (!min.length && !max.length) return null;
+  return { min: min.length ? Math.max(...min) : null, max: max.length ? Math.min(...max) : null };
+}
+
 // --- Plain words for the preview ---------------------------------------------
 
 const amountText = (n, digits) => String(Math.round(n * 10 ** digits) / 10 ** digits);

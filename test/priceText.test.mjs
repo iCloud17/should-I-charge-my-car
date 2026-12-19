@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readPriceText, planPriceFill, currencyFits } from "../js/priceText.js";
+import { readPriceText, planPriceFill, currencyFits, sessionLimits } from "../js/priceText.js";
 
 const planFor = (text, currency = "$") => planPriceFill(readPriceText(text), currency);
 const shownKinds = (plan) => plan.shown.map((s) => s.kind);
@@ -438,4 +438,12 @@ test("a bare $ beside C$ prices is read as C$", () => {
 // Prices written with no space between them are both read.
 test("two prices written together are both read", () => {
   assert.deepEqual(readPriceText("Fees $1.00$2.00 per session").items.map((i) => i.amount), [1, 2], "the second price must not be lost");
+});
+
+// The minimum and maximum a whole session costs are kept for the result; ones per period are not.
+test("only per-session limits are kept for the result", () => {
+  const read = (t) => sessionLimits(planFor(t));
+  assert.deepEqual(read("Energy $0.30/kWh\nMinimum cost $3.25/session\nMaximum cost $10.25/session"), { min: 3.25, max: 10.25 }, "both session limits should be kept");
+  assert.equal(read("Energy $0.30/kWh\nMaximum $25.00 per 5 hours"), null, "a cap per 5 hours is not a cap on the session");
+  assert.equal(read("Energy $0.30/kWh"), null, "no limits, nothing kept");
 });

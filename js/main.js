@@ -37,7 +37,6 @@ import {
   readSchedule, readDurationTiers, readTimeFee, readTaxRate,
 } from "./editorRows.js";
 import { createDropdown } from "./dropdown.js";
-import { initShotImport } from "./shotImport.js";
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -209,15 +208,19 @@ function render() {
   // effective price is flat and stopping early changes nothing.
   const canStopEarly = hasTimeTiers || rateMode === "dur";
 
+  // A minimum or maximum per session the calculator doesn't apply makes every
+  // "stop here" tip unsafe: a short stop under the minimum costs the minimum.
+  const limits = priceNotes.limits;
+
   // The longest you can charge while still beating gas, and whether even a short
   // charge loses - both only meaningful when charging longer can worsen the price.
-  const worthLimitMin = canStopEarly && full.everWorth ? full.worthLimitMin : null;
-  const fullNotWorth = canStopEarly && !full.everWorth;
+  const worthLimitMin = !limits && canStopEarly && full.everWorth ? full.worthLimitMin : null;
+  const fullNotWorth = !limits && canStopEarly && !full.everWorth;
 
   // Best-value stop: the partial charge that saves the most vs gas, all-in.
   // bestValueTip (cardUi.js) owns the rule and says when it is offered.
   const vFull = verdict(full.effectivePerKwh, be);
-  const tip = bestValueTip({
+  const tip = limits ? null : bestValueTip({
     full, curveArgs, m, units: prefs.units, cur, breakeven: be, rateMode, hasTimeTiers, worthLimitMin,
   });
   // Steer to the partial charge ("charge briefly/partway") when topping off to
@@ -263,7 +266,7 @@ function render() {
   const view = cardFor({
     m, be, cur, units: prefs.units, hasRate, session, full,
     drawKw, effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, feesLeftOut,
+    worthLimitMin, fullNotWorth, tip, showBriefly, feesLeftOut, limits,
     carChosen: Boolean(prefs.carId),
     now: nowMin,
   });
@@ -291,6 +294,9 @@ function render() {
   worthTip.hidden = view.worthTip.hidden;
   setText($("worthTipLead"), view.worthTip.lead);
   setText($("worthTipSub"), view.worthTip.sub);
+  const priceNote = priceNoteText(priceNotes, cur, view.limitBound);
+  $("priceNote").hidden = !priceNote;
+  setText($("priceNote"), priceNote);
 
   renderAdvanced(m, cur, session, effective, timeFee, drawKw);
   updatePresetActive();
@@ -1412,7 +1418,9 @@ function clearChargerInputs() {
   const taken = {
     prefs: { ...prefs }, rateMode, chargeCapMin, capTouched,
     rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
+    notes: priceNotes,
   };
+  priceNotes = { limits: null, currencyFrom: null };
   for (const id of CHARGER_ROW_IDS) $(id).replaceChildren();
   prefs = clearCharger(prefs);
   rateMode = "flat";
@@ -1439,6 +1447,7 @@ function undoNewCharger() {
   if (!taken) return;
   chargerUndo = null;
   prefs = restoreCharger(prefs, taken.prefs);
+  priceNotes = taken.notes;
   rateMode = taken.rateMode;
   chargeCapMin = taken.chargeCapMin;
   capTouched = taken.capTouched;
@@ -1477,15 +1486,21 @@ function offerNewCharger() {
   if (hasInput) dropChargerUndo();
 }
 
-// --- Price from a screenshot ---------------------------------------------------
+// --- A price filled from a screenshot (pricePreview.js) ---------------------------
 //
-// Apply replaces each part of the charger's prices the screenshot set: the
+// Apply replaces each part of the charger's prices the preview set: the
 // energy pricing, the service fee, the station time rows, the tax rows. A part
 // it did not mention keeps what the user entered (the preview names it), and
 // the speed stays, since a price screen rarely shows it. The charger as it was
 // is kept, nodes and all like New charger's undo, until the user changes the
 // charger again.
-let shotUndo = null;
+let priceUndo = null;
+
+// What the result keeps saying about a filled price until New charger, Undo or
+// the next Apply: the charger's minimum and maximum per session, which the
+// calculator does not apply itself, and a currency the fill switched to,
+// until the user has looked at the gas price that was not converted.
+let priceNotes = { limits: null, currencyFrom: null };
 
 // A tier start as its row shows it: whole hours in hr, anything else in min,
 // and 0 in the row's own default unit.
@@ -1493,11 +1508,18 @@ const startText = (min, zeroUnit) => (min === 0 ? [0, zeroUnit] : min % 60 === 0
 const clockText = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const rateText = (n) => numText(n, PRICE_DIGITS);
 
-function applyShotFill(fill) {
-  shotUndo = {
+function applyPriceFill(fill, { currency, limits = null } = {}) {
+  priceUndo = {
     prefs: { ...prefs }, rateMode, chargeCapMin, capTouched,
     rows: CHARGER_ROW_IDS.map((id) => [...$(id).children]),
+    notes: priceNotes,
   };
+  // The prices are in another currency the user chose in the preview. The
+  // currency is a label here, so the gas price keeps its number; the result
+  // says so until the user edits it.
+  const from = prefs.currency;
+  if (currency && currency !== from) setCurrency(currency);
+  priceNotes = { limits, currencyFrom: currency && currency !== from ? from : null };
   const cur = prefs.currency;
   if (fill.rateMode) {
     $("touRows").replaceChildren();
@@ -1531,10 +1553,12 @@ function applyShotFill(fill) {
   render();
 }
 
-function undoShotFill() {
-  const taken = shotUndo;
+function undoPriceFill() {
+  const taken = priceUndo;
   if (!taken) return;
-  shotUndo = null;
+  priceUndo = null;
+  if (taken.prefs.currency !== prefs.currency) setCurrency(taken.prefs.currency);
+  priceNotes = taken.notes;
   prefs = restoreCharger(prefs, taken.prefs);
   rateMode = taken.rateMode;
   chargeCapMin = taken.chargeCapMin;
@@ -1544,6 +1568,20 @@ function undoShotFill() {
   CHARGER_ROW_IDS.forEach((id, i) => $(id).replaceChildren(...taken.rows[i]));
   paintChargerFields();
   render();
+}
+
+// The result's line about a filled price: the limits it doesn't apply, unless
+// the headline already leads with one, and a currency switched without
+// converting the gas price.
+function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
+  const parts = [];
+  if (limits && !limitBound) {
+    const min = limits.min ? `at least ${money(limits.min, cur)}` : "";
+    const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
+    parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);
+  }
+  if (currencyFrom) parts.push(`Your gas price wasn't converted from ${currencyFrom}; check it.`);
+  return parts.join(" ");
 }
 
 // --- Theme toggle (auto -> light -> dark) ---
@@ -1855,6 +1893,8 @@ function showCopyToast(message) {
 }
 
 function attachEvents() {
+  // Before render's listener, so the render it triggers no longer shows the note.
+  $("gasPrice").addEventListener("input", () => { priceNotes = { ...priceNotes, currencyFrom: null }; });
   const liveIds = ["gasPrice", "yourRate", "mpg", "miPerKwh", "batteryKwh", "sessionFee", "powerKw"];
   for (const id of liveIds) $(id).addEventListener("input", render);
 
@@ -2444,7 +2484,7 @@ const UPDATE_FINGERPRINT_ASSETS = [
   "./js/main.js", "./js/calc.js", "./js/units.js", "./js/storage.js",
   "./js/cars.js", "./js/myCars.js", "./js/myCarsUi.js", "./js/ui.js",
   "./js/cardUi.js", "./js/theme.js", "./js/analytics.js", "./js/editorRows.js",
-  "./js/dropdown.js", "./js/shotImport.js", "./js/priceText.js", "./js/screenshotOcr.js",
+  "./js/dropdown.js", "./js/shotImport.js", "./js/pricePreview.js", "./js/priceText.js", "./js/screenshotOcr.js",
   "./vendor/tesseract/tesseract.esm.min.js",
   "./data/phevs.json",
 ];
@@ -2602,14 +2642,19 @@ async function init() {
     }
   }
 
-  // Last, so a cached index.html from before this feature (no #shotImport)
-  // cannot stop the service worker and the update toast above.
-  initShotImport({
-    currency: () => prefs.currency,
-    apply: applyShotFill,
-    undo: undoShotFill,
-    dropUndo: () => { shotUndo = null; },
-  });
+  // Last, and loaded on its own: the service worker may serve one module from
+  // the network and another from an older release's cache when the signal is
+  // weak, and an import the older file lacks fails the whole module graph.
+  // Apart, a mismatch can only keep this feature hidden, never the calculator.
+  import("./shotImport.js")
+    .then(({ initShotImport }) => initShotImport({
+      currency: () => prefs.currency,
+      currencies: () => CURRENCIES.map((c) => c.sym),
+      apply: applyPriceFill,
+      undo: undoPriceFill,
+      dropUndo: () => { priceUndo = null; },
+    }))
+    .catch(() => {});
 }
 
 init();

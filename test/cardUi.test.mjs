@@ -1131,3 +1131,34 @@ test("the best-value tip names a free first hour", () => {
   assert.ok(Math.abs(tip.min - 60) < 1e-6, `the tip stops at ${tip.min} min, not when charging stops being free`);
   assert.equal(tip.pct, 100, "a free stop is not 100% cheaper than gas");
 });
+
+// --- A charger's minimum and maximum per session -------------------------------
+
+// A charge under the charger's minimum costs the minimum, so the card leads with it.
+test("a charge under the minimum shows the minimum and gives no verdict", () => {
+  const c = card({ be: 0.35, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
+  assert.equal(c.headline, "At least $3.25", "the user pays the minimum, not the $1.00 the energy costs");
+  assert.equal(c.verdict, "none", "a charge-or-gas verdict on the wrong price must not be shown");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.match(c.sub, /\$1\.00/, "the card should say what the charge alone would cost");
+});
+
+// Once the charge costs more than the minimum, the minimum doesn't change it.
+test("a charge over the minimum gets its usual verdict", () => {
+  const c = card({ be: 0.35, session: { totalCost: 5 }, limits: { min: 3.25, max: null } });
+  assert.notEqual(c.headline, "At least $3.25", "a minimum that doesn't bind must not replace the verdict");
+  assert.equal(c.counted, true, "the verdict should be given as usual");
+});
+
+// A charge over the maximum costs the maximum, so the card says so.
+test("a charge over the maximum shows the maximum and gives no verdict", () => {
+  const c = card({ be: 0.35, session: { totalCost: 14 }, limits: { min: null, max: 10.25 } });
+  assert.equal(c.headline, "At most $10.25", "the user pays at most the cap");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+});
+
+// With no gas price there is no verdict, but the cost still leads with the minimum.
+test("the cost-only card also leads with a binding minimum", () => {
+  const c = card({ be: NaN, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
+  assert.equal(c.headline, "At least $3.25", "the cost shown must be what the user pays");
+});

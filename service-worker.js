@@ -37,6 +37,7 @@ const ASSETS = [
   "./js/editorRows.js",
   "./js/dropdown.js",
   "./js/shotImport.js",
+  "./js/pricePreview.js",
   "./js/priceText.js",
   "./js/screenshotOcr.js",
   "./vendor/tesseract/tesseract.esm.min.js",
