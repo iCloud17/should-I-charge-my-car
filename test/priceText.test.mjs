@@ -135,7 +135,7 @@ test("the guest price is filled and the member price only shown", () => {
 test("euro prices are refused while the calculator is set to dollars", () => {
   const plan = planFor("Energy 0,59 €/kWh");
   assert.equal(plan.fill, null, "a euro price must not be entered as dollars");
-  assert.deepEqual(plan.blocked, { kind: "currency", read: "€", app: "$" }, "the user should be told which currencies differ");
+  assert.deepEqual(plan.blocked, { kind: "currency", read: "€", symbol: "€", app: "$" }, "the user should be told which currencies differ");
 });
 
 // A decimal comma reads as a decimal point.
@@ -347,4 +347,95 @@ test("a ChargePoint energy rate by the hour fills station time with no per-kWh p
   assert.deepEqual(plan.fill.timeTiers, [{ start: 0, perHour: 3 }], "the $3.00/hr energy rate should be the station time");
   assert.equal(plan.fill.sessionFee, 0.25, "the account holder's $0.25 service fee should be filled");
   assert.ok(shownKinds(plan).includes("unread"), "the misread minimum should be flagged for the user to check");
+});
+
+// --- What the panel review found (each would fill a wrong price) ---------------
+
+// "Taxes not included" means the tax comes on top, so the tax is filled.
+test("a screen that says taxes are not included fills the tax", () => {
+  for (const line of ["Taxes not included", "Prices do not include tax", "Prices plus tax"]) {
+    const plan = planFor(`Energy $0.30/kWh\n${line}\nSales tax 5%`);
+    assert.deepEqual(plan.fill.taxes, [{ label: "Sales tax", pct: 5 }], `"${line}" means the 5% is added, not already in the prices`);
+  }
+});
+
+// A tax the screen says is already in the prices is still not added again.
+test("a tax that is already included is not added", () => {
+  const plan = planFor("Energy €0.30/kWh\nVAT 20% included", "€");
+  assert.deepEqual(plan.fill.taxes, [], "a price that already includes VAT must not be taxed twice");
+});
+
+// "Min." before an amount is the charger's minimum, never a fee added to every charge.
+test("a minimum labelled Min. is shown, not added as a session fee", () => {
+  const plan = planFor("Energy $0.30/kWh\nMin. $1.00 per session");
+  assert.equal(plan.fill.sessionFee, undefined, "the minimum must not become a fee on every charge");
+  assert.ok(shownKinds(plan).includes("floor"), "the minimum should be shown as a minimum");
+});
+
+// "min" as minutes or a per-minute unit is not a minimum.
+test("minutes and per-minute prices are not read as a minimum", () => {
+  assert.ok(!shownKinds(planFor("Energy $0.30/kWh\nIdle fee $0.40/min after 10 min")).includes("floor"), "a per-minute idle fee is not a minimum");
+  assert.ok(!shownKinds(planFor("Energy $0.30/kWh\nFirst 30 min $1.00/hr")).includes("floor"), "a first-30-minutes price is not a minimum");
+});
+
+// Two time-of-day prices that cover the same hours leave those hours' price unknown.
+test("energy windows that overlap are not filled", () => {
+  const plan = planFor("Energy $0.15/kWh\n9am-5pm $0.40/kWh\n3pm-9pm $0.60/kWh");
+  assert.equal(plan.fill?.rateMode, undefined, "3 PM to 5 PM has two prices, so no schedule can be right");
+  assert.ok(plan.checks.some((c) => c.kind === "overlapEnergy"), "the user should be told why the schedule wasn't filled");
+});
+
+// A session fee for some days only would be charged every day once filled.
+test("session fees for certain days only are shown, not added up", () => {
+  const plan = planFor("Energy $0.30/kWh\nWeekdays session fee $1.00\nWeekends session fee $2.00");
+  assert.equal(plan.fill.sessionFee, undefined, "$1 on weekdays and $2 on weekends is not a $3 fee");
+  assert.ok(plan.checks.some((c) => c.kind === "daySession"), "the user should be asked to enter today's fee");
+});
+
+// A fee while charging is part of the charge, not an idle fee after it.
+test("parking while charging is station time", () => {
+  const plan = planFor("Energy $0.30/kWh\nParking while charging $2.00/hr");
+  assert.deepEqual(plan.fill.timeTiers, [{ start: 0, perHour: 2 }], "a fee for the time spent charging belongs in station time");
+});
+
+// Hourly prices under different headings may add up or follow each other.
+test("hourly prices under different headings are not guessed", () => {
+  const plan = planFor("Energy rate\n$1.50/hr\nStation time\n$5.00/hr");
+  assert.equal(plan.fill?.timeTiers, undefined, "two hourly fees under two headings must not be chained or summed by guess");
+  assert.ok(plan.checks.some((c) => c.kind === "timeSections"), "the user should be asked to enter station time");
+});
+
+// Tiers on one line, or on lines straight after each other, are still one fee.
+test("hourly tiers listed together still fill station time", () => {
+  assert.deepEqual(planFor("Energy $0.30/kWh\n$1.00/hr for the first 2 hrs, $5.00/hr after").fill.timeTiers,
+    [{ start: 0, perHour: 1 }, { start: 120, perHour: 5 }], "tiers on one line are one fee");
+  assert.deepEqual(planFor("Energy $0.30/kWh\n0-2 hrs $1.00/hr\n2+ hrs $5.00/hr").fill.timeTiers,
+    [{ start: 0, perHour: 1 }, { start: 120, perHour: 5 }], "tiers on lines that follow each other are one fee");
+});
+
+// A price marked as US dollars never fills a Canadian-dollar calculator.
+test("prices in US dollars are kept out of another dollar", () => {
+  const plan = planFor("Energy USD 0.27/kWh", "C$");
+  assert.equal(plan.fill, null, "US dollars must not fill a C$ calculator");
+  assert.equal(plan.blocked?.read, "US$", "the user should be told the prices are US dollars");
+  assert.equal(plan.blocked?.symbol, "$", "the calculator's symbol for them should be known, so it can be offered");
+  assert.equal(planFor("Energy $0.27/kWh", "C$").blocked, null, "a bare $ may be any dollar, so it still fits");
+});
+
+// A screen with two currencies leaves every price's currency in doubt.
+test("prices in two currencies are not filled", () => {
+  const plan = planFor("Energy US$0.27/kWh\nSession fee C$2.00/session", "C$");
+  assert.equal(plan.fill, null, "nothing should be filled when the currencies disagree");
+  assert.equal(plan.blocked?.kind, "currencies", "the user should be told the prices are in two currencies");
+});
+
+// A bare $ next to a named dollar is that dollar.
+test("a bare $ beside C$ prices is read as C$", () => {
+  const plan = planFor("Energy $0.27/kWh\nSession fee C$2.00/session", "C$");
+  assert.deepEqual(plan.fill, { rateMode: "flat", yourRate: 0.27, sessionFee: 2 }, "both prices should fill as Canadian dollars");
+});
+
+// Prices written with no space between them are both read.
+test("two prices written together are both read", () => {
+  assert.deepEqual(readPriceText("Fees $1.00$2.00 per session").items.map((i) => i.amount), [1, 2], "the second price must not be lost");
 });
