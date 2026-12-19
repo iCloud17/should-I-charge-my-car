@@ -9,7 +9,7 @@
 
 import { $ } from "./ui.js";
 import { readPriceText, planPriceFill } from "./priceText.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid } from "./pricePreview.js";
+import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, offerText } from "./pricePreview.js";
 import { track } from "./analytics.js";
 
 // How the preview speaks about a screenshot.
@@ -127,7 +127,8 @@ async function pasteFromClipboard() {
     for (const item of items) {
       if (item.types.includes("text/plain")) {
         const text = await (await item.getType("text/plain")).text();
-        if (ticketValid(ticket)) readText(text, from);
+        // A charger's link is a lookup (nearImport.js), not prices to read.
+        if (ticketValid(ticket) && !offerText(text)) readText(text, from);
         return;
       }
     }
@@ -154,7 +155,7 @@ async function onPaste(event) {
   const text = event.clipboardData?.getData("text/plain");
   if (text && /\d/.test(text)) {
     event.preventDefault();
-    readText(text, $("shotPickBtn"));
+    if (!offerText(text)) readText(text, $("shotPickBtn"));
   }
 }
 

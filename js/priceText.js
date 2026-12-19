@@ -925,7 +925,9 @@ export function describePlan(plan, cur) {
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;
       case "unknown": return `${priceText(cur, item)}: we couldn't tell what this is for, so it isn't used.`;
-      case "note": return `${label}${priceText(cur, item)}. ${item.note}`;
+      case "note": return item.noCurrency
+        ? `${label}${amountText(item.amount, 2)}${unitText[item.unit] ?? ""} (the currency isn't given). ${item.note}`
+        : `${label}${priceText(cur, item)}. ${item.note}`;
       case "unread": return `${label}we couldn't read the amount ("${item.line}"). Check the screenshot.`;
       case "dayRestricted": return `${label}${priceText(cur, item)} (${item.days}). The calculator uses one price for every day.`;
       case "timeWindow": return `${label}${priceText(cur, item)}. Only at some times or on some days; not included.`;

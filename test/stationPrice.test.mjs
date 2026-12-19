@@ -46,7 +46,7 @@ test("an energy rate of 0 comes only from a certain list with no energy price", 
   assert.deepEqual([parkingOnly.fill.rateMode, parkingOnly.fill.yourRate], ["flat", 0], "a parking-only station charges nothing per kWh");
   assert.ok(describeStationPlan(parkingOnly, "$").checks.some((l) => /lists no energy price/.test(l)), "the preview should say why the rate is 0");
   const unsure = plan({ currencyCode: "USD", energyFee: { mystery: 1 }, parkingFee: { fixedFee: { amount: 2, unit: "HOUR" } } });
-  assert.equal(unsure.fill.rateMode, undefined, "an energy part we can't read must not become a $0 rate");
+  assert.equal(unsure.fill, null, "an energy part we can't read must not become a $0 rate, or any fill");
 });
 
 // Nothing usable means nothing to apply.
@@ -136,4 +136,67 @@ test("clearing removes the consent and the remembered answers", () => {
   clearAll();
   assert.equal(globalThis.localStorage.getItem(CONSENT_KEY), null, "no consent may survive Reset");
   assert.equal(globalThis.localStorage.getItem(CHOICES_KEY), null, "no remembered answer may survive Reset");
+});
+
+// Reset everything clears the lookup keys from the start-up code, which knows their names.
+test("Reset everything clears the consent and answers even without the feature", async () => {
+  const { LOOKUP_KEYS, resetPrefs } = await import("../js/storage.js");
+  assert.deepEqual(LOOKUP_KEYS, [CONSENT_KEY, CHOICES_KEY], "storage.js must name the same keys consent.js uses");
+  giveConsent("chargepoint");
+  rememberChoices("chargepoint", { start: "card" });
+  resetPrefs();
+  assert.equal(hasConsent("chargepoint"), false, "no consent may survive Reset");
+  assert.equal(globalThis.localStorage.getItem(CHOICES_KEY), null, "no remembered answer may survive Reset");
+});
+
+// A key that only looks like an answer ("constructor") is ignored, not run.
+test("a remembered answer under an inherited name is ignored", () => {
+  globalThis.localStorage = fakeStorage({ [CHOICES_KEY]: '{"v":1,"providers":{"chargepoint":{"constructor":"account","start":"card"}}}' });
+  assert.deepEqual(rememberedChoices("chargepoint", { start: ["account", "card"] }), { start: "card" }, "only the real question's answer should come back");
+});
+
+// When the browser won't store the yes, the caller is told so.
+test("a consent that can't be stored is reported", () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => {} };
+  assert.equal(giveConsent("chargepoint"), false, "the caller must know nothing was kept");
+});
+
+// --- Round 9 -------------------------------------------------------------------------
+
+// A price the planner can't place is one the user must enter; the result waits for them.
+test("energy the planner can't place must be entered by the user", () => {
+  const sp = { currencyCode: "USD", energyFee: { touFeeList: [{ day: "alldays", startTime: 0, endTime: 32400, fee: { amount: 0.2, unit: "KWH" } }, { day: "alldays", startTime: 61200, endTime: 0, fee: { amount: 0.4, unit: "KWH" } }] }, flatFee: { amount: 1, unit: "SESSION" } };
+  const p = plan(sp);
+  const energy = p.missing.find((m) => m.component === "energy");
+  assert.ok(energy?.needsEntry, "a schedule with a gap must be entered, not left as the last charger's rate");
+  assert.equal(p.fill?.rateMode, undefined, "nothing is filled for the energy");
+  assert.equal(p.fill?.sessionFee, 1, "the session fee is still filled");
+});
+
+// Nothing placed means nothing applied: no zeroed parts, no speed (246651, 4785923).
+test("a station whose prices all need entering fills nothing", () => {
+  const p = plan({ currencyCode: "CAD", parkingFee: { touFeeList: [{ day: "alldays", startTime: 0, endTime: 28800, fee: { amount: 10, unit: "HOUR" } }, { day: "alldays", startTime: 28800, endTime: 0, fee: { amount: 5, unit: "HOUR" } }] } }, { cur: "C$" });
+  assert.equal(p.fill, null, "Apply must stay off: no $0 rate or fee may be filled from nothing");
+  assert.ok(describeStationPlan(p, "C$").shown.some((l) => /^Not included: Parking/.test(l)), "the prices must stay in view to type in");
+});
+
+// An answer in a shape this code doesn't know is no price.
+test("a quote with an unknown status is invalid", () => {
+  const p = planStationPrice({ status: "maybe", station: {}, read: { items: [{ kind: "energy", amount: 0.3, unit: "kWh", days: "all" }] }, choices: [], missing: [], notes: [] }, "$");
+  assert.equal(p.fill, null, "an unknown status must not fill anything");
+});
+
+// Any provider keeping the contract plans the same way: three ways to start, link only.
+test("a provider keeping the contract is planned like ChargePoint", () => {
+  const fake = {
+    status: "needsChoice", station: { ref: { provider: "fake", id: "7" }, name: "Fake 7", level: "ac", powerKw: 7.2, shared: false, reduced: false },
+    currency: "USD", read: { items: [], unread: [], currency: "$", currencies: ["$"] },
+    choices: [{ id: "plan", label: "Which plan are you on?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }], remember: true }],
+    complete: { energy: false, session: false, time: false }, missing: [], notes: [],
+  };
+  const asked = planStationPrice(fake, "$");
+  assert.deepEqual(asked.choices[0].options.map((o) => o.id), ["a", "b", "c"], "the provider's own question should be asked");
+  assert.equal(asked.fill, null, "nothing is filled before it is answered");
+  const answered = planStationPrice({ ...fake, status: "ready", read: { ...fake.read, items: [{ kind: "energy", amount: 0.25, unit: "kWh", label: "Energy", days: "all", clock: null }] }, complete: { energy: true, session: true, time: true } }, "$", { speedSettable: true });
+  assert.deepEqual([answered.fill.yourRate, answered.fill.sessionFee, answered.fill.powerKw], [0.25, 0, 7.2], "a ready quote fills like ChargePoint's");
 });

@@ -25,11 +25,15 @@ function readJson(key) {
   }
 }
 
+// True when it was written; storage can be full or blocked.
 function write(key, providers) {
   try {
     if (Object.keys(providers).length) localStorage.setItem(key, JSON.stringify({ v: 1, providers }));
     else localStorage.removeItem(key);
-  } catch { /* storage full or blocked: the consent simply isn't kept */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // The providers the user has said yes to, as { [id]: true }, with anything
@@ -42,9 +46,11 @@ function given() {
 
 export const hasConsent = (provider) => given()[provider] === true;
 
+// False when the yes couldn't be kept: the caller may still act on this
+// one tap, but nothing later can count it.
 export function giveConsent(provider) {
-  if (!ID.test(provider)) return;
-  write(CONSENT_KEY, { ...given(), [provider]: true });
+  if (!ID.test(provider)) return false;
+  return write(CONSENT_KEY, { ...given(), [provider]: true }) && hasConsent(provider);
 }
 
 export function revokeConsent(provider) {
@@ -61,7 +67,8 @@ export function rememberedChoices(provider, allowed) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
   const out = {};
   for (const [choice, option] of Object.entries(saved)) {
-    if (typeof option === "string" && allowed[choice]?.includes(option)) out[choice] = option;
+    const options = Object.prototype.hasOwnProperty.call(allowed, choice) ? allowed[choice] : null;
+    if (typeof option === "string" && Array.isArray(options) && options.includes(option)) out[choice] = option;
   }
   return out;
 }

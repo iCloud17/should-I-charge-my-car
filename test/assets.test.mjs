@@ -143,8 +143,8 @@ function bodyOf(src, name) {
 // import would let a stale copy stop the calculator, not just the feature.
 test("main.js loads the screenshot feature on its own", () => {
   const src = stripComments(read("../js/main.js"));
-  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr)\.js["']/,
-    "main.js imports the screenshot feature statically, so a stale copy of it can stop the whole app loading");
+  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr|nearImport|stationPrice|consent|providers\/chargepoint)\.js["']/,
+    "main.js imports a price feature statically, so a stale copy of it can stop the whole app loading");
   assert.match(src, /import\(\s*["']\.\/shotImport\.js["']\s*\)[\s\S]{0,600}?\.catch\(/,
     "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
 });
@@ -162,6 +162,41 @@ test("the best-value and worth-limit tips are off while a limit or a missing pri
 test("the screenshot feature loads only beside a result card that knows limits", () => {
   const src = stripComments(read("../js/main.js"));
   assert.match(src, /typeof Card\.limitBound === "function"\) import\("\.\/shotImport\.js"\)/, "main.js loads the feature without checking cardUi.js can show its limits");
+});
+
+// Logical assignment (??=, ||=, &&=) needs Safari 14; the app still starts on older phones.
+test("no module uses logical assignment operators", () => {
+  for (const file of moduleGraph()) {
+    assert.doesNotMatch(stripComments(read(`../${file.replace(/^\.\//, "")}`)), /(?:\?\?|\|\||&&)=/, `${file} uses ??=, ||= or &&=, which older iPhones can't parse`);
+  }
+});
+
+// The Paste button offers its text to a link lookup before reading it as prices.
+test("pasted text is offered to the link lookup before it is read as prices", () => {
+  const body = bodyOf(stripComments(read("../js/shotImport.js")), "pasteFromClipboard");
+  assert.match(body, /!offerText\(text\)\) readText\(/, "a copied ChargePoint link must reach the link lookup from the Paste button");
+});
+
+// The nearby source loads only beside a preview that can ask its questions.
+test("Find nearby price needs a preview that knows its questions", () => {
+  const src = stripComments(read("../js/nearImport.js"));
+  assert.match(src, /import \{[^}]*\bPREVIEW_FEATURES\b[^}]*\} from "\.\/pricePreview\.js"/, "an older cached preview must fail to load beside nearImport.js");
+  assert.match(stripComments(read("../js/shotImport.js")), /import \{[^}]*\bofferText\b[^}]*\} from "\.\/pricePreview\.js"/, "shotImport.js must need the preview that takes links");
+});
+
+// NEARBY off hides only the Find button and its note; a pasted link still works.
+test("the NEARBY switch hides Find only, and links still work", () => {
+  const body = bodyOf(stripComments(read("../js/nearImport.js")), "initNearImport");
+  assert.match(body, /\$\("nearFindBtn"\)\.hidden = !NEARBY;\s*\$\("nearFindNote"\)\.hidden = !NEARBY;/, "NEARBY must hide the Find button and its note together");
+  assert.ok(!/if \(!?NEARBY\)/.test(body), "nothing else may hang off NEARBY");
+  assert.match(body, /takeText\(takeLink\);[\s\S]*addEventListener\("paste", onPaste, true\)/, "link lookups must be wired whatever NEARBY is");
+});
+
+// The preview builds buttons, never inputs, so the Charger tile holds only what New charger clears.
+test("the preview and the nearby list build no input fields", () => {
+  for (const file of ["../js/pricePreview.js", "../js/nearImport.js"]) {
+    assert.doesNotMatch(stripComments(read(file)), /createElement\(\s*["']input["']/, `${file} must not build inputs inside the Charger tile`);
+  }
 });
 
 // Find nearby price loads on its own, beside a card that withholds a verdict for a missing price.

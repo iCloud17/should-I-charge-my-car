@@ -61,6 +61,20 @@ function speedOf(station, settable) {
 
 const words = (extra = {}) => ({ used: [], shown: [], checks: [], ...extra });
 
+// "Not included: Parking (C$2.00/hr 6:00 AM–10:00 PM). <why>", on every
+// path, so a price the calculator can't hold is always in view.
+function notIncluded(missing) {
+  return missing.map((m) => `Not included: ${m.label}${m.listedAs ? ` (${m.listedAs})` : ""}. ${m.reason}`);
+}
+
+const STATUSES = new Set(["ready", "partial", "needsChoice", "unsupported", "invalid"]);
+
+// A few words for prices the planner couldn't place: "$0.30/kWh, $0.40/kWh (Sat, Sun)".
+function itemsText(items, cur) {
+  const unit = { kWh: "/kWh", hr: "/hr", min: "/min", session: " per session" };
+  return items.map((i) => `${cur}${i.amount.toFixed(2)}${unit[i.unit] ?? ""}${i.days && i.days !== "all" ? ` (${i.days})` : ""}`).join(", ");
+}
+
 // A plan for the preview from one quote, in the calculator's currency `cur`.
 // `speedSettable` is whether the calculator's speed may be set now (a car
 // from the list, the speed untouched). The plan is planPriceFill's, plus:
@@ -68,6 +82,8 @@ const words = (extra = {}) => ({ used: [], shown: [], checks: [], ...extra });
 // - speed: { kw, set, text } or null;
 // - more: extra lines for the preview ({ used, shown, checks }).
 export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
+  // An answer this code doesn't know how to read is no price at all.
+  if (!STATUSES.has(quote?.status)) quote = { ...quote, status: "invalid", notes: [...(quote?.notes ?? []), "The answer couldn't be read."], read: { items: [], unread: [] } };
   const more = words();
   for (const note of quote.notes ?? []) more.checks.push(note);
   const who = providerById(quote.station?.ref?.provider)?.label ?? "";
@@ -78,6 +94,14 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   // in another currency are still said first, before any question (G3).
   if (quote.status === "needsChoice" || quote.status === "unsupported" || quote.status === "invalid") {
     const blocked = quote.status === "invalid" ? null : planPriceFill(quote.read, cur).blocked;
+    // What could be read is still shown, in its own currency, so the user
+    // can type it in from the charger's screen (G8).
+    const own = quote.read?.currency;
+    if (quote.status === "invalid" && own && quote.read.items?.length) {
+      const listed = describePlan(planPriceFill({ ...quote.read, currency: own }, own), own);
+      more.shown.push(...listed.used, ...listed.shown);
+    }
+    if (quote.status === "invalid") more.shown.push(...notIncluded(missing));
     return { ...base, fill: null, blocked, used: [], shown: [], checks: [], unreadLimits: [] };
   }
 
@@ -87,10 +111,27 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   // A part the answer lists in full costs nothing beyond what it lists, so
   // the last charger's entry for it is replaced. A part it lists only in
   // part keeps the user's entry, and is named in the preview.
-  const fill = { ...(plan.fill ?? {}) };
+  // Nothing the planner could place means nothing to apply: no part is
+  // zeroed and no speed is set from nothing (246651, 4785923), and the prices
+  // stay in view to type in.
+  if (!plan.fill) {
+    more.shown.push(...notIncluded(missing));
+    return plan;
+  }
+  const fill = { ...plan.fill };
   const items = quote.read.items;
   const notUsed = (kinds) => plan.shown.some((s) => kinds.includes(s.kind));
   const done = quote.complete ?? {};
+  // A price the network lists but the planner couldn't place is one the user
+  // has to enter: the result waits for them to say they have (R4-2).
+  const placed = { energy: Boolean(fill.rateMode), time: fill.timeTiers !== undefined, session: fill.sessionFee !== undefined };
+  for (const [component, kind, label] of [["energy", "energy", "Energy"], ["time", "time", "Station time"], ["session", "session", "Session fee"]]) {
+    const listed = items.filter((i) => i.kind === kind && i.amount > 0);
+    if (!placed[component] && listed.length && !missing.some((m) => m.component === component)) {
+      missing.push({ component, label, listedAs: itemsText(listed, cur), reason: "The calculator couldn't fit it as listed, so enter today's yourself.", addable: false, needsEntry: true, who });
+    }
+  }
+  for (const m of missing) if (m.component === "energy") m.needsEntry = true;
   if (!fill.rateMode && done.energy && !items.some((i) => i.kind === "energy") && !missing.some((m) => m.component === "energy")) {
     Object.assign(fill, { rateMode: "flat", yourRate: 0 });
     plan.checks = plan.checks.filter((c) => c.kind !== "noEnergy");
@@ -106,9 +147,7 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
     more.used.push(speed.text);
   } else if (speed) more.shown.push(speed.text);
 
-  for (const m of missing) {
-    more.shown.push(`Not included: ${m.label}${m.listedAs ? ` (${m.listedAs})` : ""}. ${m.reason}`);
-  }
+  more.shown.push(...notIncluded(missing));
   if (missing.length) more.checks.push("After Apply, the result shows a subtotal, without a verdict, until you add each price not included or say it doesn't apply.");
 
   plan.fill = Object.keys(fill).length ? fill : null;

@@ -17,8 +17,23 @@ import { $ } from "./ui.js";
 import { describePlan, limitAmounts, limitsFromAmounts } from "./priceText.js";
 import { track } from "./analytics.js";
 
+// What this preview can do. Each source imports it, so a copy cached from
+// before a feature existed fails to load beside the new source, which then
+// stays hidden, instead of running without the feature's questions.
+export const PREVIEW_FEATURES = 2;
+
 let opts = null;
 let api = null;
+
+// Text a source can take before it is read as prices: a pasted station link
+// is a lookup, not a price list. The Paste button and a page paste both ask.
+const takers = [];
+export function takeText(fn) {
+  takers.push(fn);
+}
+export function offerText(text) {
+  return takers.some((fn) => fn(text));
+}
 // The source of the price the undo would take back.
 let lastSource = null;
 // While the panel is open: { thumbUrl, source, planFor, describe, raw, plan,
@@ -51,11 +66,14 @@ function list(id, lines) {
 // Open the panel, empty, and move to its heading so a screen reader starts
 // at the top of what it will say. Returns a handle that stays current until
 // the panel closes or another preview opens.
-export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
+// `onClose` runs whenever this preview ends (Apply, Cancel, another preview,
+// Reset, New charger), so a lookup still running for it can stop; `onCancel`
+// is where Cancel goes before the source has said (a list to go back to).
+export function openPreview({ thumbUrl = null, heading, returnFocus = null, onClose = null, onCancel = null }) {
   dropUndo();
   closePreview({ restoreFocus: false });
   takeTicket();
-  current = { thumbUrl, source: null, planFor: null, describe: describePlan, raw: "", plan: null, shownCur: null, pending: null, choices: {}, limitAnswers: [], returnFocus };
+  current = { thumbUrl, source: null, planFor: null, describe: describePlan, raw: "", plan: null, shownCur: null, pending: null, choices: {}, limitAnswers: [], returnFocus, onClose, onCancel };
   $("shotThumb").src = thumbUrl || "";
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
@@ -80,6 +98,7 @@ export function closePreview({ restoreFocus = true } = {}) {
   if (!was) return;
   if (was.thumbUrl) URL.revokeObjectURL(was.thumbUrl);
   current = null;
+  was.onClose?.();
   takeTicket();
   $("shotPanel").hidden = true;
   $("shotThumb").removeAttribute("src");
@@ -291,7 +310,8 @@ function renderChoices(plan, blocker) {
     group.append(head, ...radios);
     return group;
   }));
-  box.hidden = !choices.length;
+  // Asked once the currency fits: one question at a time (G3).
+  box.hidden = !choices.length || Boolean(plan.blocked);
 }
 
 function choose(choiceId, optionId) {
@@ -343,7 +363,7 @@ function apply() {
 
 // Cancel, from a charger picked in a list, goes back to that list and row.
 function cancel() {
-  const back = current?.source?.onCancel;
+  const back = current?.source?.onCancel ?? current?.onCancel;
   closePreview({ restoreFocus: !back });
   say("");
   back?.();

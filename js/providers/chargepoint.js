@@ -27,6 +27,9 @@ export const can = { nearby: true, link: true };
 // ChargePoint's map servers. The US one serves the US; Canada has its own,
 // which a public Vancouver project reads its station prices from.
 export const HOSTS = { us: "https://mc-us.chargepoint.com", ca: "https://mc-ca.chargepoint.com" };
+// Each server is used only once it is known to answer this site's requests
+// (tools/console-check.js on the live site). Off, it is never asked.
+export const LIVE = { us: true, ca: true };
 
 // Which servers to ask about a point: the US one in North America, and the
 // Canadian one too north of 41.6° (the southern tip of Canada), since a border
@@ -34,7 +37,7 @@ export const HOSTS = { us: "https://mc-us.chargepoint.com", ca: "https://mc-ca.c
 // not been checked against, so nothing is asked.
 export function hostsFor({ lat, lon }) {
   if (!(lat >= 14 && lat <= 72 && lon >= -170 && lon <= -50)) return [];
-  return lat > 41.6 ? ["us", "ca"] : ["us"];
+  return (lat > 41.6 ? ["us", "ca"] : ["us"]).filter((h) => LIVE[h]);
 }
 
 export const covers = (here) => hostsFor(here).length > 0;
@@ -131,62 +134,82 @@ export function linkStation(value) {
 
 // Why a request failed, in words the lookup can act on.
 export class LookupError extends Error {
-  constructor(kind, message) {
+  constructor(kind, message, status = null) {
     super(message);
-    this.kind = kind; // "offline" | "busy" | "http" | "shape" | "invalid"
+    this.kind = kind; // "offline" | "slow" | "busy" | "http" | "shape" | "invalid"
+    this.status = status;
   }
 }
 
-async function request(fetchImpl, url, init, signal) {
-  let res;
-  try {
-    res = await fetchImpl(url, { ...init, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error", signal });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new LookupError("offline", "ChargePoint could not be reached");
-  }
-  if (res.status === 429) throw new LookupError("busy", "ChargePoint is busy");
-  if (!res.ok) throw new LookupError("http", `ChargePoint answered ${res.status}`);
-  try {
-    return await res.json();
-  } catch {
-    throw new LookupError("shape", "ChargePoint's answer was not readable");
-  }
-}
-
-// Each server gets this long before the list goes on without it.
+// Each server gets this long for the list before the list goes on without
+// it, and one station's details get this long in all.
 export const HOST_DEADLINE_MS = 6000;
+export const DETAIL_DEADLINE_MS = 10000;
 
-function withDeadline(promise, ms, signal) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new LookupError("offline", "ChargePoint took too long")), ms);
-    promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
-    signal?.addEventListener?.("abort", () => clearTimeout(timer), { once: true });
-  });
+// One request, ended by the caller's signal or by its own deadline: either
+// way the request itself is stopped, not just stopped being waited for.
+async function request(fetchImpl, url, init, signal, deadlineMs) {
+  const own = new AbortController();
+  const stop = () => own.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener?.("abort", stop, { once: true });
+  let late = false;
+  const timer = setTimeout(() => { late = true; own.abort(); }, deadlineMs);
+  // Raced as well, so a fetch that doesn't honour the signal still ends.
+  const ended = new Promise((_, reject) => own.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }));
+  ended.catch(() => {});
+  try {
+    let res;
+    try {
+      res = await Promise.race([fetchImpl(url, { ...init, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error", signal: own.signal }), ended]);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (late) throw new LookupError("slow", "ChargePoint took too long");
+      throw new LookupError("offline", "ChargePoint could not be reached");
+    }
+    if (res.status === 429) throw new LookupError("busy", "ChargePoint is busy", 429);
+    if (!res.ok) throw new LookupError("http", `ChargePoint answered ${res.status}`, res.status);
+    try {
+      return await Promise.race([res.json(), ended]);
+    } catch {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      throw new LookupError(late ? "slow" : "shape", "ChargePoint's answer was not readable");
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.("abort", stop);
+  }
 }
 
-// The chargers near `here`: first within about 2 km, then 8 km when there are
-// none. Each server asked may fail, as long as one answers; `partial` says one
-// didn't, so the list can say some chargers may be missing.
-export async function nearby(here, { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS } = {}) {
+// The chargers near `here`: first within about 2 km, then 8 km when every
+// server answered and none had one. Each server asked may fail, as long as
+// one answers; `partial` says one didn't, so the list can say some chargers
+// may be missing. A busy server is never asked again on its own, and a search
+// is never widened past a server that failed: an empty partial list says so.
+export async function nearby(here, { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS, allowed = () => true } = {}) {
   const hosts = hostsFor(here);
   if (!hosts.length) return { stations: [], partial: false, km: 0 };
   for (const km of [2, 8]) {
+    // The consent is read again before every send.
+    if (!allowed()) throw new DOMException("Aborted", "AbortError");
     const answers = await Promise.allSettled(hosts.map(async (host) => {
-      const answer = await withDeadline(request(fetchImpl, listUrl(host, here, km), { method: "POST", headers: { "content-type": "application/json" } }, signal), deadlineMs, signal);
+      const answer = await request(fetchImpl, listUrl(host, here, km), { method: "POST", headers: { "content-type": "application/json" } }, signal, deadlineMs);
       const list = readStationList(answer, here, host);
       if (!list) throw new LookupError("shape", "Not a station list");
       return list;
     }));
-    signal?.throwIfAborted?.();
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
-    if (!lists.length) throw answers[0].reason;
+    const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason);
+    const busy = failed.find((e) => e?.kind === "busy");
+    if (!lists.length) throw busy ?? failed[0];
     const seen = new Set();
     const stations = lists.flat()
       .filter((s) => !seen.has(s.id) && seen.add(s.id))
       .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
-    const partial = lists.length < hosts.length;
-    if (stations.length || km === 8) return { stations, partial, km };
+    const partial = failed.length > 0;
+    if (!stations.length && busy) throw busy;
+    if (stations.length || partial || km === 8) return { stations, partial, km };
   }
   return { stations: [], partial: false, km: 8 };
 }
@@ -194,17 +217,19 @@ export async function nearby(here, { fetch: fetchImpl = globalThis.fetch, signal
 // One station's details, prices included, checked to be the station asked
 // for. A pasted link carries no server, so the US one is asked first, then
 // the Canadian one.
-export async function stationInfo(station, { fetch: fetchImpl = globalThis.fetch, signal } = {}) {
-  const hosts = station.host ? [station.host] : ["us", "ca"];
-  let lastError = null;
+// Only a server saying it doesn't know the station sends the question on to
+// the next one; busy, broken or slow ends it.
+export async function stationInfo(station, { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = DETAIL_DEADLINE_MS } = {}) {
+  const hosts = (station.host ? [station.host] : ["us", "ca"]).filter((h) => LIVE[h]);
+  let lastError = new LookupError("http", "No ChargePoint server to ask");
   for (const host of hosts) {
     try {
-      const info = await request(fetchImpl, infoUrl(host, station.id), { method: "GET" }, signal);
+      const info = await request(fetchImpl, infoUrl(host, station.id), { method: "GET" }, signal, deadlineMs);
       if (!info || typeof info !== "object" || Array.isArray(info)) throw new LookupError("shape", "Not a station");
       if (idOf(info.deviceId) !== String(station.id)) throw new LookupError("invalid", "ChargePoint answered for another charger");
       return info;
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted || !(error?.kind === "http" && error.status === 404)) throw error;
       lastError = error;
     }
   }
@@ -280,10 +305,18 @@ function portsOf(info) {
     return "?";
   }));
   const level = kinds.size === 1 && !kinds.has("?") ? [...kinds][0] : null;
-  const powers = [...new Set(ports.map((p) => Number(p?.powerRange?.max)).filter((n) => n > 0 && n < 1000))];
+  // Every port's own figure, in kW: one port without one, or in another unit,
+  // and the charger's speed isn't known.
+  const powerOf = (p) => {
+    const unit = p?.powerRange?.unit;
+    const n = Number(p?.powerRange?.max);
+    return (unit === undefined || /^kw$/i.test(String(unit))) && n > 0 && n < 1000 ? n : null;
+  };
+  const each = ports.map(powerOf);
+  const powers = [...new Set(each)];
   return {
     level,
-    powerKw: powers.length === 1 ? powers[0] : null,
+    powerKw: ports.length && !each.includes(null) && powers.length === 1 ? powers[0] : null,
     shared: typeof info?.sharedPower === "boolean" ? info.sharedPower : null,
     reduced: typeof info?.reducedPower === "boolean" ? info.reducedPower : null,
   };
@@ -310,6 +343,8 @@ function touWindows(list) {
   const entries = [];
   for (const e of list) {
     if (!(e?.day === "alldays" || DAYS.includes(e?.day)) || !ok(e.startTime) || !ok(e.endTime)) return null;
+    // 0 to 0 is all day; 12:00 to 12:00 is nothing we can read.
+    if (e.startTime === e.endTime && e.startTime !== 0) return null;
     if (amountOf(e.fee) === null || !["KWH", "HOUR", "MINUTE"].includes(e.fee.unit)) return null;
     entries.push({ day: e.day, start: e.startTime / 60, end: e.endTime / 60, fee: { amount: e.fee.amount, unit: e.fee.unit } });
   }
@@ -525,7 +560,7 @@ export function quote(info, { choices = {} } = {}) {
       if (parking.touFeeList !== undefined) {
         const groups = touWindows(parking.touFeeList);
         const flat = groups && allDayFee(groups);
-        if (!groups) unknown.time.push("parkingFee.touFeeList");
+        if (!groups || groups.some((g) => g.windows.some((w) => w.fee.unit === "KWH"))) unknown.time.push("parkingFee.touFeeList");
         else if (flat) {
           if (perHourOf(flat) > 0) timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(flat), label: "Parking", basis: "connected", minute: flat.unit === "MINUTE" });
         } else if (groups.some((g) => g.windows.some((w) => w.fee.amount > 0))) {
@@ -534,7 +569,10 @@ export function quote(info, { choices = {} } = {}) {
           missing.push({
             component: "time", label: "Parking", listedAs: windowsText(groups, cur),
             perHour: rates.length === 1 ? rates[0] : null, addable: rates.length === 1,
-            reason: "It's charged at some times of day only, and the calculator's station time costs the same at every hour.",
+            perMinute: rates.length === 1 && paid.every((w) => w.fee.unit === "MINUTE") ? paid[0].fee.amount : null,
+            reason: groups.some((g) => g.windows.some((w) => !(w.fee.amount > 0)))
+              ? "It's charged at some times of day only, and the calculator's station time costs the same at every hour."
+              : "It changes with the time of day, and the calculator's station time costs the same at every hour.",
           });
         }
       }
@@ -543,7 +581,7 @@ export function quote(info, { choices = {} } = {}) {
         if (part === undefined) continue;
         const groups = touWindows(part?.touFeeList);
         const period = key === "durationBasedTouFee" ? part?.duration : null;
-        if (!groups || (key === "durationBasedTouFee" && !(Number.isInteger(period) && period > 0))) {
+        if (!groups || groups.some((g) => g.windows.some((w) => w.fee.unit === "KWH")) || (key === "durationBasedTouFee" && !(Number.isInteger(period) && period > 0))) {
           unknown.time.push(`parkingFee.${key}`);
           continue;
         }
@@ -554,6 +592,7 @@ export function quote(info, { choices = {} } = {}) {
         missing.push({
           component: "time", label: "Parking", listedAs: `${windowsText(groups, cur)}${also}`,
           perHour: rates.length === 1 ? rates[0] : null, addable: rates.length === 1,
+          perMinute: rates.length === 1 && paid.every((w) => w.fee.unit === "MINUTE") ? paid[0].fee.amount : null,
           reason: "ChargePoint's own estimates disagree about when it applies.",
         });
       }
@@ -584,25 +623,55 @@ export function quote(info, { choices = {} } = {}) {
     if (!Array.isArray(sp.taxes)) unknown.other.push("taxes");
     else for (const t of sp.taxes) {
       const pct = typeof t?.percent === "number" ? t.percent : NaN;
-      if (!(pct >= 0 && pct < 50)) { unknown.other.push("taxes"); continue; }
+      // As ChargePoint sends them: a name, a percent, and the same figure
+      // again as an amount in PERCENT.
+      const shapeOk = isObject(t) && Object.keys(t).every((k) => ["name", "percent", "amount", "unit"].includes(k))
+        && (t.unit === undefined || t.unit === "PERCENT") && (t.amount === undefined || t.amount === pct);
+      if (!shapeOk || !(pct >= 0 && pct < 50)) { unknown.other.push("taxes"); continue; }
       const nameText = text(t.name).replace(/\s*#.*$/, "").replace(/\s*\b\d{6,}\b/g, "").replace(/\s*\d+(?:[.,]\d+)?\s*%/g, "").trim() || "Tax";
       taxes.push({ kind: "tax", pct, label: nameText });
     }
   }
+
+  // A minimum is per session; a maximum per session, or per a period in hours.
+  const minOk = sp.minFee === undefined || sp.minFee === null
+    || (amountOf(sp.minFee) !== null && (sp.minFee.unit === undefined || sp.minFee.unit === "SESSION"));
+  if (!minOk) unknown.other.push("minFee");
+  const max = sp.maxFee;
+  const maxKind = max === undefined || max === null ? "none"
+    : amountOf(max) === null ? "bad"
+      : max.unit === "SESSION" ? "session"
+        : max.unit === "HOUR" && Number.isInteger(max.duration) && max.duration > 0 ? "period" : "bad";
+  if (maxKind === "bad") unknown.other.push("maxFee");
 
   // A price needs something to stand on: an energy or parking price, a
   // session fee of the owner's, or free charging. A service fee, a guest fee,
   // a tax or a limit alone is not the price of charging.
   const basis = free || energyListed || timeParts.length > 0 || missing.length > 0
     || items.some((i) => i.kind === "idle") || ownerSession > 0;
+  // A part this reader doesn't know may cost money, so with one the price
+  // isn't known at all: nothing is filled, and what was read is shown so the
+  // user can type it in from the charger's screen.
   const flagged = Object.values(unknown).flat();
-  if (flagged.length) notes.push(`ChargePoint lists a price part this calculator doesn't read (${[...new Set(flagged)].join(", ")}), so it isn't used. Check the ChargePoint app.`);
+  if (flagged.length) {
+    notes.push(`ChargePoint lists a price part this calculator can't read (${[...new Set(flagged)].join(", ")}), so nothing is filled. Enter the price from the charger's screen or the ChargePoint app.`);
+    return result("invalid", code && SYMBOLS[code] ? code : null);
+  }
   if (!basis) {
     notes.push("ChargePoint's answer has no price we can use for this charger. Check its screen or the ChargePoint app.");
     return result("invalid", code);
   }
   if (!code && !free) {
     notes.push("ChargePoint didn't say which currency these prices are in.");
+    return result("invalid");
+  }
+  if (code && !SYMBOLS[code]) {
+    notes.push(`ChargePoint gives these prices in ${code}, which this calculator doesn't use.`);
+    return result("invalid");
+  }
+  // "Free" beside a fee of the owner's can't both be true.
+  if (free && (energyListed || timeParts.some((p) => p.perHour > 0) || missing.length || ownerSession > 0 || (service !== null && service > 0))) {
+    notes.push("ChargePoint lists this charger as free but also lists fees, so we can't tell what you'd pay. Check the charger's screen or the ChargePoint app.");
     return result("invalid");
   }
 
@@ -636,7 +705,8 @@ export function quote(info, { choices = {} } = {}) {
   }
   if (guest !== null && guest > 0 && guestOk) {
     if (choice === "card" && !free) items.push({ kind: "session", amount: guest, unit: "session", label: "Guest fee", days: "all" });
-    else items.push({ kind: "note", amount: guest, unit: "session", label: "Guest fee", note: "Only when you tap a bank card without a ChargePoint account; not included." });
+    // A free charger's answer names no currency, so its guest fee has none.
+    else items.push({ kind: "note", amount: guest, unit: "session", label: "Guest fee", noCurrency: !code, note: "Only when you tap a bank card without a ChargePoint account; not included." });
   }
   items.push(...taxes);
 
@@ -647,13 +717,8 @@ export function quote(info, { choices = {} } = {}) {
   const min = amountOf(sp.minFee);
   const limit = { days: "all", clock: null };
   if (min !== null && min > 0) items.push({ kind: "floor", amount: lessService(min), unit: "session", label: "Minimum", ...limit });
-  const max = sp.maxFee;
-  if (max !== undefined && max !== null) {
-    const cap = amountOf(max);
-    if (cap === null) unknown.other.push("maxFee");
-    else if (max.unit === "SESSION") items.push({ kind: "cap", amount: lessService(cap), unit: "session", label: "Maximum", ...limit });
-    else if (Number.isInteger(max.duration) && max.duration > 0) items.push({ kind: "cap", amount: cap, unit: null, line: `per ${spanText(max.duration / 60)}`, label: `Maximum per ${spanText(max.duration / 60)}`, ...limit });
-  }
+  if (maxKind === "session") items.push({ kind: "cap", amount: lessService(amountOf(max)), unit: "session", label: "Maximum", ...limit });
+  if (maxKind === "period") items.push({ kind: "cap", amount: amountOf(max), unit: null, line: `per ${spanText(max.duration / 60)}`, label: `Maximum per ${spanText(max.duration / 60)}`, ...limit });
 
   // A part is complete when everything this answer says about it was read.
   // Then what it doesn't list costs nothing (and replaces the last charger's

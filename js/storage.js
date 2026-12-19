@@ -488,8 +488,21 @@ export function clearPrefs() {
 // It must build through defaultPrefs(): spreading DEFAULT_PREFS hands out the
 // shared carOverrides object, so the next per-car edit writes into the defaults
 // and the reset after that gives the user their old overrides straight back.
+// Find nearby price's own keys (js/consent.js): whether the user agreed to
+// send their location, and how they start a charge. Reset everything clears
+// them here, in the start-up graph, so they go even when that feature never
+// loaded. A test pins these to consent.js's names.
+export const LOOKUP_KEYS = ["sicc.consent.v1", "sicc.choices.v1"];
+
 export function resetPrefs() {
   clearPrefs();
+  for (const key of LOOKUP_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  }
   const prefs = defaultPrefs();
   savePrefs(prefs);
   return prefs;

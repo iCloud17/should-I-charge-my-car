@@ -210,12 +210,52 @@ test("prices with no currency are invalid", () => {
   assert.equal(cp.quote(info({ energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } } })).status, "invalid", "an amount in an unknown currency must not be filled");
 });
 
-// A part ChargePoint lists that this reader doesn't know leaves only that part incomplete.
-test("an unknown energy part leaves energy incomplete and the session fee known", () => {
-  const q = cp.quote(info({ currencyCode: "USD", energyFee: { fixedFee: { amount: 0.3, unit: "KWH" }, surgeFee: { amount: 1 } }, flatFee: { amount: 1, unit: "SESSION" } }));
-  assert.equal(q.complete.energy, false, "an energy part we can't read means the energy price may be more");
-  assert.equal(q.complete.session, true, "the session fee is still fully known");
-  assert.ok(q.notes.some((n) => /surgeFee/.test(n)), "the user should be told which part wasn't read");
+// A part ChargePoint lists that this reader doesn't know may cost money, so nothing is filled.
+test("a price part this reader doesn't know leaves the price unknown", () => {
+  const sp = { currencyCode: "USD", energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } }, flatFee: { amount: 1, unit: "SESSION" } };
+  for (const [what, extra] of [
+    ["an unknown energy part", { energyFee: { ...sp.energyFee, surgeFee: { amount: 1 } } }],
+    ["parking priced per kWh", { parkingFee: { touFeeList: [{ day: "alldays", startTime: 0, endTime: 0, fee: { amount: 0.1, unit: "KWH" } }] } }],
+    ["a duration fee with no duration", { parkingFee: { durationBasedFee: { initialFee: { amount: 1.5, unit: "HOUR" }, nextFee: {} } } }],
+    ["a tax in hours", { taxes: [{ name: "Tax", percent: 7, amount: 7, unit: "HOUR" }] }],
+    ["a minimum per hour", { minFee: { amount: 5, unit: "HOUR" } }],
+    ["a maximum in an unknown unit", { maxFee: { amount: 5, unit: "KWH" } }],
+    ["a window from noon to noon", { energyFee: { touFeeList: [{ day: "alldays", startTime: 43200, endTime: 43200, fee: { amount: 0.3, unit: "KWH" } }] } }],
+  ]) {
+    const q = cp.quote(info({ ...sp, ...extra }));
+    assert.equal(q.status, "invalid", `${what} must leave the price unknown, not partly filled`);
+    assert.ok(q.notes.some((n) => /can't read/.test(n)), `the user should be told about ${what}`);
+  }
+  assert.equal(cp.quote(info({ ...sp, taxes: [{ name: "GST 5%", percent: 5, amount: 5, unit: "PERCENT" }] })).status, "ready", "a tax as ChargePoint sends it is read");
+});
+
+// Money in a currency the calculator doesn't use, or "free" beside a fee, is no price.
+test("an unsupported currency or a contradictory free station is invalid", () => {
+  assert.equal(cp.quote(info({ currencyCode: "XYZ", energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } } })).status, "invalid", "XYZ prices must not be filled as dollars");
+  assert.equal(cp.quote(info({ free: true, energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } }, currencyCode: "USD" })).status, "invalid", "free and $0.30/kWh can't both be true");
+});
+
+// A free station's guest fee is shown without a currency ChargePoint never gave.
+test("a free station's guest fee is shown without a currency symbol", async () => {
+  const { planPriceFill, describePlan } = await import("../js/priceText.js");
+  const q = cp.quote(info({ free: true, guestFee: { amount: 1, unit: "SESSION" } }), { choices: { start: "account" } });
+  const words = describePlan(planPriceFill(q.read, "C$"), "C$");
+  assert.ok(words.shown.some((l) => /^Guest fee: 1 per session \(the currency isn't given\)/.test(l)), "the amount must not be shown as C$");
+});
+
+// A guest fee by the hour isn't a session fee, so it is not added as one (E25b).
+test("a guest fee in the wrong unit is not added as a session fee", () => {
+  const q = cp.quote(info({ ...TWIN, guestFee: { amount: 3, unit: "HOUR" } }), { choices: { start: "card" } });
+  assert.notEqual(Math.round(sessionTotal(q) * 100) / 100, 3.49, "an hourly guest fee must not be added per session");
+  assert.equal(q.status, "invalid", "a guest fee we can't read leaves the price unknown");
+});
+
+// A port without a kW figure, or in another unit, leaves the speed unknown.
+test("the speed is known only when every port gives it in kW", () => {
+  const ports = (list) => ({ portsInfo: { ports: list.map((max, i) => ({ level: "L2", displayLevel: "AC", powerRange: i === 2 ? { max, unit: "W" } : { max, unit: "kW" } })) } });
+  assert.equal(cp.quote(info(TWIN, ports(["7.2", "7.2"])), { choices: { start: "account" } }).station.powerKw, 7.2, "two ports at 7.2 kW: 7.2");
+  assert.equal(cp.quote(info(TWIN, ports(["7.2", undefined])), { choices: { start: "account" } }).station.powerKw, null, "a port with no figure leaves it unknown");
+  assert.equal(cp.quote(info(TWIN, ports(["7.2", "7.2", "7200"])), { choices: { start: "account" } }).station.powerKw, null, "a figure in W isn't a kW speed");
 });
 
 // A cap for a period is shown as that, never as the most a session costs.
@@ -230,4 +270,57 @@ test("the station's speed facts are read from its ports", () => {
   assert.deepEqual([q.station.level, q.station.powerKw, q.station.shared, q.station.reduced], ["ac", 6.6, false, false], "an AC 6.6 kW port, power not shared or reduced");
   const unflagged = cp.quote(info(TWIN, { sharedPower: undefined }), { choices: { start: "account" } });
   assert.equal(unflagged.station.shared, null, "a missing flag is unknown, never assumed false");
+});
+
+// --- Round 9: what is sent again ---------------------------------------------------
+
+// A busy server beside an empty one ends the search; it isn't widened and asked again.
+test("a busy server is not asked again by a wider search", async () => {
+  const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 429, body: {} } : { body: LIST([]) }));
+  await assert.rejects(cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch }), (e) => e.kind === "busy", "with nothing found, the busy server is the answer");
+  assert.equal(calls.length, 2, "each server should be asked once, not again at 8 km");
+});
+
+// A server that failed means an empty list may be incomplete, so the search isn't widened past it.
+test("an empty list beside a failed server is reported partial, not widened", async () => {
+  const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([]) }));
+  const found = await cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch });
+  assert.deepEqual([found.stations.length, found.partial], [0, true], "no chargers, and a server didn't answer");
+  assert.equal(calls.length, 2, "nothing should be asked at 8 km");
+});
+
+// Only "not found here" sends a linked station's question on to the next server.
+test("a linked station is asked of the next server only after a not-found", async () => {
+  for (const status of [429, 500]) {
+    const { fetch, calls } = net(() => ({ status, body: {} }));
+    await assert.rejects(cp.stationInfo({ id: "5420851", host: null }, { fetch }), `a ${status} should end the lookup`);
+    assert.equal(calls.length, 1, `a ${status} must not send the number to the Canadian server too`);
+  }
+});
+
+// The deadline stops the request itself, not just the waiting.
+test("a request past its deadline is aborted", async () => {
+  let signal = null;
+  const fetch = (_url, init) => { signal = init.signal; return new Promise(() => {}); };
+  await assert.rejects(cp.stationInfo({ id: "5420851", host: "us" }, { fetch, deadlineMs: 20 }), (e) => e.kind === "slow", "a slow answer should be reported as slow");
+  assert.equal(signal.aborted, true, "the request should be stopped, not left running");
+});
+
+// The consent is read before each send, including the wider search.
+test("the wider search is not sent once the consent is gone", async () => {
+  let ok = true;
+  const { fetch, calls } = net(() => { ok = false; return { body: LIST([]) }; });
+  await assert.rejects(cp.nearby({ lat: 37.41, lon: -122 }, { fetch, allowed: () => ok }), (e) => e.name === "AbortError", "the search should stop");
+  assert.equal(calls.length, 1, "no request may go after the consent was withdrawn");
+});
+
+// A server switched off is never asked.
+test("a server switched off is not asked", () => {
+  const was = cp.LIVE.ca;
+  cp.LIVE.ca = false;
+  try {
+    assert.deepEqual(cp.hostsFor({ lat: 49.26, lon: -123.11 }), ["us"], "the Canadian server must not be asked while it is off");
+  } finally {
+    cp.LIVE.ca = was;
+  }
 });
