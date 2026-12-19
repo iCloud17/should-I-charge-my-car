@@ -126,13 +126,16 @@ const canSizeCharge = (m, drawKw) => m.batteryKwh > 0 && drawKw > 0;
 
 // What to add so the fees count, named for what is actually missing. A list
 // car always has a battery size, so there it is the charge power.
-function feesLeftOutHint(m, drawKw) {
+function sizingWanted(m, drawKw) {
   const battery = "your battery size under Adjust details";
   const power = "a charge power under Charger speed";
   const noBattery = !(m.batteryKwh > 0);
   const noPower = !(drawKw > 0);
-  const add = noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
-  return `Add ${add} to include the fees.`;
+  return noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
+}
+
+function feesLeftOutHint(m, drawKw) {
+  return `Add ${sizingWanted(m, drawKw)} to include the fees.`;
 }
 
 // Battery is already at (or above) the charge target - there's nothing to
@@ -243,31 +246,46 @@ function limitCard(bound, { cur, session, drawKw }) {
 }
 
 // A minimum or maximum the user chose to apply without (the screenshot showed
-// one we couldn't read) can turn the verdict one way only: a minimum can only
-// add to the cost, so "Use gas" stands, while "Charge it" or a toss-up may not;
-// a maximum can only take away, the other way round. Where the verdict could
-// turn, the card says what the limit would have to be for charging to win,
-// from the break-even price, instead of a verdict. Null when nothing turns.
-function unreadLimitAt(limits, v) {
+// one we couldn't read, or two that contradict each other) can turn the
+// verdict one way only: a minimum can only add to the cost, so "Use gas"
+// stands, while "Charge it" or a toss-up may not; a maximum can only take
+// away, the other way round. Where the verdict could turn, the card says what
+// the limit would have to be for charging to cost less than gas, from the
+// break-even price, instead of a verdict. With both unknown, either way could
+// turn; with the charge unsized there is no total to compare. Against free
+// gas charging can't win whatever the limits, so the verdict stands. Null
+// when nothing turns.
+function unreadLimitAt(limits, v, be, sized) {
   const kinds = [].concat(limits?.unread ?? []);
-  if (kinds.includes("floor") && v !== "gas") return "floor";
-  if (kinds.includes("cap") && v !== "worth") return "cap";
+  if (!kinds.length || !(be > 0)) return null;
+  const floor = kinds.includes("floor");
+  const cap = kinds.includes("cap");
+  if (!sized) return floor && cap ? "both" : floor ? "floor" : "cap";
+  if (floor && cap) return "both";
+  if (floor && v !== "gas") return "floor";
+  if (cap && v !== "worth") return "cap";
   return null;
 }
 
-function unreadLimitCard(kind, v, { be, cur, session, drawKw }) {
+function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
+  const sized = session.kwhFromCharger > 0 && Number.isFinite(session.totalCost);
   const total = session.totalCost;
   const under = be * session.kwhFromCharger;
-  const what = kind === "floor" ? "minimum" : "maximum";
-  const tossUp = v === "close" || (kind === "floor" ? total >= under : total <= under);
+  const what = kind === "floor" ? "minimum" : kind === "cap" ? "maximum" : "minimum and maximum";
+  const tossUp = sized && kind !== "both" && (v === "close" || (kind === "floor" ? total >= under : total <= under));
+  const sub = !sized
+    ? `We couldn't read this charger's ${what}, so its price per kWh alone can't say whether this beats gas. Add ${sizingWanted(m, drawKw)} to price the whole charge.`
+    : kind === "both"
+      ? `This charge comes to ${money(total, cur)}, not counting this charger's minimum and maximum, which we couldn't be sure of. It costs less than gas if the session comes to under ${money(under, cur)}; check them on the charger's screen or app.`
+      : tossUp
+        ? `This charge comes to ${money(total, cur)}, about the same as gas. This charger's ${what}, which we couldn't read, can only ${kind === "floor" ? "add to" : "lower"} it.`
+        : `Charging costs less than gas if this charger's ${what} is under ${money(under, cur)}. This charge comes to ${money(total, cur)}${kind === "floor" ? "" : " before the maximum"}; we couldn't read the ${what}, so check it on the charger's screen or app.`;
   return {
     verdict: "none",
     headline: tossUp
       ? kind === "floor" ? "\u2248 Toss-up, or gas" : "\u2248 Toss-up, or charge it"
-      : `Check the ${what}`,
-    sub: tossUp
-      ? `This charge comes to ${money(total, cur)}, about the same as gas. This charger's ${what}, which we couldn't read, can only ${kind === "floor" ? "add to" : "lower"} it.`
-      : `Charging wins if this charger's ${what} is under ${money(under, cur)}. This charge comes to ${money(total, cur)}${kind === "floor" ? "" : " before the maximum"}; we couldn't read the ${what}, so check it on the charger's screen or app.`,
+      : kind === "both" ? "Check the limits" : `Check the ${what}`,
+    sub,
     detailLine: hiddenLine(),
     timeline: Number.isFinite(session.minutes) && session.minutes > 0
       ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
@@ -277,7 +295,7 @@ function unreadLimitCard(kind, v, { be, cur, session, drawKw }) {
     worthTip: hiddenTip(),
     showBriefly: false,
     counted: false,
-    limitBound: { kind: "unread", limit: kind },
+    limitBound: { kind: "unread", limit: kind === "both" ? ["floor", "cap"] : [kind] },
   };
 }
 
@@ -370,7 +388,7 @@ export function cardFor(model) {
   if (bound) return limitCard(bound, model);
 
   const v = verdict(effective, be);
-  const unread = session.kwhFromCharger > 0 ? unreadLimitAt(limits, v) : null;
+  const unread = unreadLimitAt(limits, v, be, session.kwhFromCharger > 0 && Number.isFinite(session.totalCost));
   if (unread) return unreadLimitCard(unread, v, model);
 
   // Layman framing: the gas price that would cost the same per mile, plus how

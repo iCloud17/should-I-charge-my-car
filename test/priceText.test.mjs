@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readPriceText, planPriceFill, currencyFits, sessionLimits, describePlan } from "../js/priceText.js";
+import { readPriceText, planPriceFill, currencyFits, sessionLimits, describePlan, limitsFromAmounts } from "../js/priceText.js";
 
 const planFor = (text, currency = "$") => planPriceFill(readPriceText(text), currency);
 const shownKinds = (plan) => plan.shown.map((s) => s.kind);
@@ -596,4 +596,25 @@ test("impossible or empty clock times are not filled", () => {
     assert.ok(plan.checks.some((c) => c.kind === "badClock"), `"${window}" should be reported as unreadable`);
     assert.equal(plan.fill?.rateMode, undefined, `"${window}" must not fill a schedule`);
   }
+});
+
+// --- Round 7 review ------------------------------------------------------------
+
+// A mark and a code that name different currencies leave the price in doubt.
+test("a currency mark and code that disagree fill nothing", () => {
+  assert.equal(planFor("Energy C$0.27/kWh USD").blocked?.kind, "currencies", "C$ and USD on one price can't both be right");
+  assert.equal(planFor("Energy $0.27/kWh EUR").blocked?.kind, "currencies", "a $ price labelled EUR is in doubt");
+});
+
+// Two minimums, or a minimum above the maximum, can't both be right, so neither is kept.
+test("limits that disagree are kept as neither, and named as in doubt", () => {
+  assert.deepEqual(limitsFromAmounts({ floor: [9, 2], cap: [] }), { min: null, max: null, unsure: ["floor"] }, "two different minimums can't both be the minimum");
+  assert.deepEqual(limitsFromAmounts({ floor: [9], cap: [5] }), { min: null, max: null, unsure: ["floor", "cap"] }, "a $9 minimum with a $5 maximum is a misread");
+  const words = describePlan(planFor("Energy $0.30/kWh\nMinimum cost $9.00/session\nMaximum cost $5.00/session"), "$");
+  assert.match(words.shown.join(" "), /disagrees with another limit/, "the preview should say why neither limit is used");
+});
+
+// "Min. 33.25" is a misread minimum too, and is asked about like "Minimum 33.25".
+test("a bare Min. label with a misread amount is flagged", () => {
+  assert.deepEqual(readPriceText("Energy $0.30/kWh\nMin. 33.25").unreadLimits.map((u) => [u.kind, u.guess]), [["floor", 3.25]], "the minimum should be asked about, with $3.25 offered");
 });

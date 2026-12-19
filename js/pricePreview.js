@@ -13,7 +13,7 @@
 // gets back reset(), for Reset everything.
 
 import { $ } from "./ui.js";
-import { describePlan, sessionLimits } from "./priceText.js";
+import { describePlan, limitAmounts, limitsFromAmounts } from "./priceText.js";
 import { track } from "./analytics.js";
 
 let opts = null;
@@ -131,9 +131,11 @@ function blockerFor(plan, words) {
   const what = floor ? "minimum" : "maximum";
   const cur = currencyNow();
   // A guess is offered only where it fits the other limits: a minimum above
-  // the maximum, or a maximum below the minimum, is a misread too.
-  const known = limitsFor(plan, i) ?? {};
-  const fits = (n) => Number.isFinite(n) && n > 0 && (floor ? !(known.max > 0 && n > known.max) : !(known.min > 0 && n < known.min));
+  // the maximum, or a maximum below the minimum, is a misread too, and one
+  // beside another of its kind (read, or answered) would compete with it.
+  const known = amountsSaid(plan, i);
+  const fits = (n) => Number.isFinite(n) && n > 0 && !known[u.kind].length
+    && (floor ? !known.cap.some((max) => n > max) : !known.floor.some((min) => n < min));
   const guess = fits(u.guess) ? u.guess : null;
   const said = (change) => () => answer({ limitAnswers: Object.assign([...current.limitAnswers], { [i]: change }) });
   return {
@@ -147,28 +149,30 @@ function blockerFor(plan, words) {
   };
 }
 
-// The limits the result keeps after Apply: the ones read, plus what the user
-// said about the ones we couldn't read (only those before `upTo`, when asking
-// about that one). A pair that contradicts itself is kept as neither, and
-// said to be unread.
-function limitsFor(plan, upTo = Infinity) {
-  let { min, max } = sessionLimits(plan) ?? { min: null, max: null };
-  const unread = [];
+// Every limit amount known so far: the ones read, plus what the user said
+// about the ones we couldn't read (only those before `upTo`, when asking
+// about that one). { floor: [...], cap: [...], skipped: [kinds] }.
+function amountsSaid(plan, upTo = Infinity) {
+  const read = limitAmounts(plan);
+  const known = { floor: [...read.floor], cap: [...read.cap], skipped: [] };
   (plan.unreadLimits ?? []).forEach((u, n) => {
     if (n >= upTo) return;
     const said = current.limitAnswers[n];
-    if (said?.amount > 0) {
-      if (u.kind === "floor") min = said.amount;
-      else max = said.amount;
-    } else if (said?.skipped) unread.push(u.kind);
+    if (said?.amount > 0) known[u.kind].push(said.amount);
+    else if (said?.skipped) known.skipped.push(u.kind);
   });
-  if (min > 0 && max > 0 && min > max) {
-    unread.push("floor", "cap");
-    min = max = null;
-  }
-  const kinds = [...new Set(unread)];
-  if (!(min > 0) && !(max > 0) && !kinds.length) return null;
-  return { min: min > 0 ? min : null, max: max > 0 ? max : null, ...(kinds.length ? { unread: kinds } : {}) };
+  return known;
+}
+
+// The limits the result keeps after Apply, checked as a set: one of a kind
+// is kept; two of a kind, or a minimum above the maximum, are kept as
+// neither and, like a skipped one, the result asks about them.
+function limitsFor(plan) {
+  const known = amountsSaid(plan);
+  const { min, max, unsure } = limitsFromAmounts(known);
+  const kinds = [...new Set([...known.skipped, ...unsure])];
+  if (min === null && max === null && !kinds.length) return null;
+  return { min, max, ...(kinds.length ? { unread: kinds } : {}) };
 }
 
 // Show a source's plan: `planFor(currency)` builds it for the calculator's

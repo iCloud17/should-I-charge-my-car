@@ -187,6 +187,7 @@ export function findPrices(line) {
     // ("$2.2S"): not a price, so the line is reported as unread.
     if (/^[.,]\d/.test(rest) || (/^[A-Za-z0-9]/.test(rest) && !after.unit && !MIN_LABEL_AHEAD.test(rest))) return;
     let length2 = after.length;
+    let clash = null;
     const code = rest.slice(after.length).match(CODE_AFTER);
     if (code) {
       const symbol = SYMBOL_OF_ISO[code[1]];
@@ -196,7 +197,11 @@ export function findPrices(line) {
       if (!iso && (currency === null || currency === symbol || (currency === "$" && DOLLAR_CODES.has(code[1])))) {
         iso = code[1];
         currency = symbol;
-      } else if (iso && iso !== code[1]) iso = "MIXED";
+      } else if (iso !== code[1]) {
+        // "C$0.27/kWh USD", "$0.27/kWh EUR": the mark and the code disagree,
+        // so this price's currency is in doubt, and so is every price's.
+        clash = [iso ?? currency ?? mark, code[1]];
+      }
       length2 += code[0].length;
       if (!after.unit) {
         const unitAfterCode = unitOf(rest.slice(length2));
@@ -204,7 +209,7 @@ export function findPrices(line) {
         length2 += unitAfterCode.length;
       }
     }
-    found.push({ index, end: index + length + length2, amount, currency, mark, iso, unit: after.unit });
+    found.push({ index, end: index + length + length2, amount, currency, mark, iso, unit: after.unit, ...(clash ? { clash } : {}) });
   };
   for (const m of scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)) {
     if (!/\d/.test(m[2])) continue;
@@ -369,7 +374,8 @@ export function readPriceText(text) {
       if (free !== null) pendingFree = free;
       const amountUnderLabel = /^[^A-Za-z]*\d[^A-Za-z]*$/.test(line) && buffer.length > 0
         && WORDS.cost.test(buffer[buffer.length - 1]) && !/\d/.test(buffer[buffer.length - 1]);
-      if ((WORDS.cost.test(line) || amountUnderLabel) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
+      const limitLabel = /^\W*(?:min|max)(?:imum)?\b\.?/i.test(line);
+      if ((WORDS.cost.test(line) || amountUnderLabel || limitLabel) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
         // A cost line whose amount could not be read. Its label belongs to that
         // amount, so it does not label the next price.
         const label = [...buffer, line].reverse().find((l) => WORDS.cost.test(l) && !/\d/.test(l))
@@ -412,6 +418,7 @@ export function readPriceText(text) {
         currency: price.currency,
         mark: price.mark,
         iso: price.iso,
+        clash: price.clash ?? null,
         section,
         // The words around the price, kept to tell a session's limit from a
         // period's ("Maximum per 5 hours" on the line above "$25").
@@ -501,6 +508,8 @@ const DOLLAR_CODES = new Set(["USD", "CAD", "AUD"]);
 // currency it is that one ("C$2.00" and "$0.30/kWh"). Two named currencies,
 // or a bare mark that can't be the named one, leave every price in doubt.
 function currencyOfItems(items) {
+  const clash = items.find((i) => i.clash);
+  if (clash) return { currency: null, currencies: clash.clash, exact: true };
   const codes = [...new Set(items.map((i) => i.iso).filter(Boolean))];
   const bare = [...new Set(items.filter((i) => i.currency && !i.iso).map((i) => i.currency))];
   if (codes.length > 1) return { currency: SYMBOL_OF_ISO[codes[0]] ?? null, currencies: codes, exact: true };
@@ -786,14 +795,34 @@ function isSessionLimit(item) {
   if (item.unit === "session") return !PER_PERIOD.test(words);
   return item.unit == null && !PER_PERIOD.test(`${words} ${item.line ?? ""}`);
 }
-export function sessionLimits(plan) {
-  const one = (kind) => {
-    const amounts = [...new Set((plan?.shown ?? []).filter((s) => s.kind === kind && isSessionLimit(s.item)).map((s) => s.item.amount))];
+// Every session minimum and maximum the plan read: { floor: [...], cap: [...] }.
+export function limitAmounts(plan) {
+  const of = (kind) => [...new Set((plan?.shown ?? []).filter((s) => s.kind === kind && isSessionLimit(s.item)).map((s) => s.item.amount))];
+  return { floor: of("floor"), cap: of("cap") };
+}
+
+// The limits from a set of amounts: one of a kind is kept; two different
+// ones of a kind, or a minimum above the maximum, are kept as neither and
+// named in `unsure`, so the result asks about them instead of acting as if
+// the screen showed none.
+export function limitsFromAmounts({ floor, cap }) {
+  const unsure = new Set();
+  const one = (kind, list) => {
+    const amounts = [...new Set(list)];
+    if (amounts.length > 1) unsure.add(kind);
     return amounts.length === 1 ? amounts[0] : null;
   };
-  let min = one("floor");
-  let max = one("cap");
-  if (min !== null && max !== null && min > max) min = max = null;
+  let min = one("floor", floor);
+  let max = one("cap", cap);
+  if (min !== null && max !== null && min > max) {
+    unsure.add("floor").add("cap");
+    min = max = null;
+  }
+  return { min, max, unsure: [...unsure] };
+}
+
+export function sessionLimits(plan) {
+  const { min, max } = limitsFromAmounts(limitAmounts(plan));
   return min === null && max === null ? null : { min, max };
 }
 
@@ -873,13 +902,19 @@ export function describePlan(plan, cur) {
 
   const fees = fill?.sessionFee ?? 0;
   const limits = sessionLimits(plan);
+  const unsure = limitsFromAmounts(limitAmounts(plan)).unsure;
+  const disagrees = (kind, item) => unsure.includes(kind) && isSessionLimit(item);
   const shown = plan.shown.map(({ kind, item, neverBinds }) => {
     const label = item.label ? `${item.label}: ` : "";
     switch (kind) {
-      case "cap": return limits?.max === item.amount
+      case "cap": return disagrees("cap", item)
+        ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
+        : limits?.max === item.amount
         ? `${label}${priceText(cur, item)}. If a charge comes to more, the result says "At most ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
         : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it; a long charge may show more than you'd pay.`;
-      case "floor": return neverBinds
+      case "floor": return disagrees("floor", item)
+        ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
+        : neverBinds
         ? `${label}${priceText(cur, item)}. The fees alone are ${moneyText(cur, fees)}, so it doesn't change the price.`
         : limits?.min === item.amount
           ? `${label}${priceText(cur, item)}. If a charge comes to less, the result says "At least ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`

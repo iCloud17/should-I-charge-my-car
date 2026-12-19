@@ -1169,7 +1169,7 @@ test("the cost-only card also leads with a binding minimum", () => {
 test("an unread minimum turns a charge-it verdict into the minimum it depends on", () => {
   const c = card({ limits: { min: null, max: null, unread: ["floor"] } });
   assert.equal(c.headline, "Check the minimum", "the verdict depends on the minimum, so the card asks for it");
-  assert.match(c.sub, /^Charging wins if this charger's minimum is under \$4\.67\./, "charging wins only while the minimum stays under break-even x kWh (0.4667 x 10)");
+  assert.match(c.sub, /^Charging costs less than gas if this charger's minimum is under \$4\.67\./, "charging wins only while the minimum stays under break-even x kWh (0.4667 x 10)");
   assert.equal(c.verdict, "none", "a verdict the unread minimum could overturn must not be painted");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.match(c.sub, /\$3\.25/, "the card should still say what the charge comes to");
@@ -1186,7 +1186,31 @@ test("an unread minimum leaves a use-gas verdict alone", () => {
 test("an unread maximum turns a use-gas verdict into the maximum it depends on", () => {
   const gas = card({ effective: 0.6, session: { totalCost: 6 }, limits: { min: null, max: null, unread: ["cap"] } });
   assert.equal(gas.headline, "Check the maximum", "the verdict depends on the maximum, so the card asks for it");
-  assert.match(gas.sub, /^Charging wins if this charger's maximum is under \$4\.67\./, "charging wins if the maximum holds the cost under break-even x kWh");
+  assert.match(gas.sub, /^Charging costs less than gas if this charger's maximum is under \$4\.67\./, "charging wins if the maximum holds the cost under break-even x kWh");
   assert.equal(gas.counted, false, "a withheld verdict must not be counted as one shown");
   assert.equal(card({ limits: { min: null, max: null, unread: ["cap"] } }).counted, true, "a maximum can't make a cheap charge dearer, so charge it stands");
+});
+
+// With both limits unread, either one could turn the verdict, whichever it is.
+test("an unread minimum and maximum together give no verdict either way", () => {
+  for (const over of [{}, { effective: 0.6, session: { totalCost: 6 } }]) {
+    const c = card({ ...over, limits: { min: null, max: null, unread: ["floor", "cap"] } });
+    assert.equal(c.headline, "Check the limits", "a verdict either limit could overturn must not be shown");
+    assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  }
+});
+
+// An unsized charge has no total to hold against the minimum, so its rate alone can't decide.
+test("an unread minimum on an unsized charge asks for the size instead of a verdict", () => {
+  const c = card({ m: { batteryKwh: NaN }, session: { kwhFromCharger: 0, totalCost: NaN }, limits: { min: null, max: null, unread: ["floor"] } });
+  assert.equal(c.headline, "Check the minimum", "a rate-only verdict could be overturned by the minimum");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.match(c.sub, /battery size/, "the card should say what would let it price the whole charge");
+});
+
+// Charging can't beat free gas, so an unread maximum changes nothing there.
+test("against free gas an unread maximum leaves the verdict alone", () => {
+  const c = card({ be: 0, effective: 0.2, limits: { min: null, max: null, unread: ["cap"] } });
+  assert.equal(c.counted, true, "use gas is right against free gas whatever the maximum is");
+  assert.doesNotMatch(c.sub, /\$0\.00/, "the card must not ask whether the maximum is under $0.00");
 });

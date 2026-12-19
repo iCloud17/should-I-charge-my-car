@@ -1592,7 +1592,7 @@ function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
   }
   // Said by the headline instead when the card leads with the unread limit.
   for (const kind of [].concat(limits?.unread ?? [])) {
-    if (limitBound?.kind === "unread" && limitBound.limit === kind) continue;
+    if (limitBound?.kind === "unread" && limitBound.limit.includes(kind)) continue;
     parts.push(kind === "cap"
       ? "This charger has a maximum we couldn't read, so a long charge may cost less than shown."
       : "This charger has a minimum we couldn't read, so a short charge may cost more than shown.");
