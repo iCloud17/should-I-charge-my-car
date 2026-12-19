@@ -121,8 +121,11 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   const owner = quote.ownerZero === true || (Boolean(plan.fill) && (Boolean(plan.fill.rateMode) || plan.fill.timeTiers?.length > 0
     || (plan.fill.sessionFee !== undefined && items.some((i) => i.kind === "session" && i.owner))));
   if (!owner) {
-    // What could be read is listed to type in, with what couldn't.
+    // What could be read is listed to type in, with what couldn't, and the
+    // limits and idle fee the charger lists, as plain prices.
     if (plan.fill) more.shown.push(...describePlan(plan, cur).used);
+    for (const s of plan.shown.filter((x) => ["floor", "cap", "idle"].includes(x.kind))) more.shown.push(`${s.item.label}: ${itemsText([s.item], cur)}`);
+    plan.shown = [];
     plan.fill = null;
     more.shown.push(...notIncluded(missing));
     return plan;

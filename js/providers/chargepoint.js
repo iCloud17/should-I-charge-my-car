@@ -408,7 +408,9 @@ function windowsText(groups, cur) {
   return groups.flatMap((g) => g.windows.filter((w) => w.fee.amount > 0).map((w) => {
     const clock = clockOf(w);
     const unit = w.fee.unit === "KWH" ? "/kWh" : w.fee.unit === "MINUTE" ? "/min" : "/hr";
-    const when = [clock ? `${clockText(clock.start)}–${clockText(clock.end)}` : "", g.days === "all" ? "" : g.days].filter(Boolean).join(" ");
+    // An all-day entry beside clock windows is the price outside them.
+    const otherTimes = !clock && g.windows.some((x) => clockOf(x)) ? "at other times" : "";
+    const when = [clock ? `${clockText(clock.start)}–${clockText(clock.end)}` : otherTimes, g.days === "all" ? "" : g.days].filter(Boolean).join(" ");
     return `${moneyText(cur, w.fee.amount)}${unit}${when ? ` ${when}` : ""}`;
   })).join(", ");
 }
@@ -498,7 +500,7 @@ export function quote(info, { choices = {} } = {}) {
   let energyListed = false;
   const energy = sp.energyFee;
   if (energy !== undefined && energy !== null) {
-    if (!isObject(energy)) unknown.energy.push("energyFee");
+    if (!isObject(energy) || !Object.keys(energy).length) unknown.energy.push("energyFee");
     else {
       for (const key of Object.keys(energy)) if (!["fixedFee", "touFeeList"].includes(key)) unknown.energy.push(`energyFee.${key}`);
       if (energy.fixedFee !== undefined) {
@@ -508,6 +510,7 @@ export function quote(info, { choices = {} } = {}) {
           items.push({ kind: "energy", amount: f.amount, unit: "kWh", label: "Energy", days: "all", clock: null, duration: null, section: 0 });
         } else if (perHourOf(f) !== null) {
           energyListed = true;
+          if (perHourOf(f) === 0) ownerZero = true;
           timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(f), label: "Energy", basis: "energy", minute: f.unit === "MINUTE" });
         } else unknown.energy.push("energyFee.fixedFee");
       }
@@ -520,6 +523,7 @@ export function quote(info, { choices = {} } = {}) {
           items.push({ kind: "energy", amount: flat.amount, unit: "kWh", label: "Energy", days: "all", clock: null, duration: null, section: 0 });
         } else if (flat) {
           energyListed = true;
+          if (perHourOf(flat) === 0) ownerZero = true;
           timeParts.push({ from: 0, to: Infinity, perHour: perHourOf(flat), label: "Energy", basis: "energy", minute: flat.unit === "MINUTE" });
         } else if (groups.length === 1 && groups[0].days === "all" && groups[0].windows.every((w) => w.fee.unit === "KWH")) {
           // Prices by the clock, the same every day: the calculator's schedule.
@@ -545,7 +549,7 @@ export function quote(info, { choices = {} } = {}) {
   // missing: never filled, never treated as free.
   const parking = sp.parkingFee;
   if (parking !== undefined && parking !== null) {
-    if (!isObject(parking)) unknown.time.push("parkingFee");
+    if (!isObject(parking) || !Object.keys(parking).length) unknown.time.push("parkingFee");
     else {
       const known = ["fixedFee", "durationBasedFee", "chargingBasedFee", "touFeeList", "durationBasedTouFee", "chargingBasedTouFee"];
       for (const key of Object.keys(parking)) if (!known.includes(key)) unknown.time.push(`parkingFee.${key}`);

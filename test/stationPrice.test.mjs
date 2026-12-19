@@ -242,3 +242,20 @@ test("parking charged at every hour must be entered, not dismissed", () => {
   assert.ok(!some.missing[0].needsEntry && some.missing[0].addable, "parking at some hours only can be added or ruled out");
   assert.ok(some.fill, "a $0 session fee the owner lists, with parking at some hours, fills (the subtotal flow)");
 });
+
+// --- Round 11 ----------------------------------------------------------------------
+
+// With nothing to apply, the charger's limits stay in view with its prices, to type in.
+test("a station with nothing to apply still shows its limits", () => {
+  const p = plan({ currencyCode: "CAD", parkingFee: { touFeeList: [{ day: "alldays", startTime: 0, endTime: 28800, fee: { amount: 10, unit: "HOUR" } }, { day: "alldays", startTime: 28800, endTime: 0, fee: { amount: 5, unit: "HOUR" } }] }, minFee: { amount: 5 }, maxFee: { amount: 100, unit: "SESSION" } }, { cur: "C$" });
+  const shown = describeStationPlan(p, "C$").shown.join(" | ");
+  assert.equal(p.fill, null, "nothing is applied");
+  assert.match(shown, /Minimum: C\$5\.00/, "the minimum should still be shown");
+  assert.match(shown, /Maximum: C\$100\.00/, "the maximum should still be shown");
+});
+
+// An energy price of $0 by the hour, listed outright, is a price.
+test("a listed $0 energy price by the hour counts as the owner's price", () => {
+  const p = plan({ currencyCode: "USD", energyFee: { fixedFee: { amount: 0, unit: "HOUR" } }, serviceFee: { amount: 0.25, unit: "SESSION" } });
+  assert.ok(p.fill, "free energy by the hour, listed outright, should fill");
+});

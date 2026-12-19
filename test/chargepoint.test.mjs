@@ -325,3 +325,16 @@ test("a server switched off is not asked", () => {
     cp.LIVE.ca = was;
   }
 });
+
+// An empty fee object is a part this reader can't read, not one that isn't there.
+test("an empty fee object leaves the price unknown", () => {
+  for (const sp of [{ energyFee: {}, parkingFee: { fixedFee: { amount: 2, unit: "HOUR" } } }, { energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } }, parkingFee: {} }]) {
+    assert.equal(cp.quote(info({ currencyCode: "USD", ...sp })).status, "invalid", `${JSON.stringify(sp)} must not read as a complete $0 part`);
+  }
+});
+
+// An all-day price beside time windows is said to be for the other times.
+test("an all-day parking price beside windows is labelled as the other times", () => {
+  const q = cp.quote(info({ currencyCode: "CAD", energyFee: { fixedFee: { amount: 0.3, unit: "KWH" } }, parkingFee: { touFeeList: [{ day: "alldays", startTime: 0, endTime: 0, fee: { amount: 1, unit: "HOUR" } }, { day: "alldays", startTime: 21600, endTime: 79200, fee: { amount: 2, unit: "HOUR" } }] } }));
+  assert.match(q.missing[0].listedAs, /C\$1\.00\/hr at other times/, "the $1 is the price outside 6 AM–10 PM");
+});
