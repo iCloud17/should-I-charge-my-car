@@ -1214,3 +1214,10 @@ test("against free gas an unread maximum leaves the verdict alone", () => {
   assert.equal(c.counted, true, "use gas is right against free gas whatever the maximum is");
   assert.doesNotMatch(c.sub, /\$0\.00/, "the card must not ask whether the maximum is under $0.00");
 });
+
+// A charge with its size known but no total can't be fixed by entering the size again.
+test("an unread minimum with no total doesn't ask for a size already entered", () => {
+  const c = card({ m: { batteryKwh: 60 }, session: { totalCost: NaN }, limits: { min: null, max: null, unread: ["floor"] } });
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.doesNotMatch(c.sub, /battery size|charge power/, "the battery size and power are already entered");
+});

@@ -273,8 +273,11 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
   const under = be * session.kwhFromCharger;
   const what = kind === "floor" ? "minimum" : kind === "cap" ? "maximum" : "minimum and maximum";
   const tossUp = sized && kind !== "both" && (v === "close" || (kind === "floor" ? total >= under : total <= under));
+  const canSize = m.batteryKwh > 0 && drawKw > 0;
   const sub = !sized
-    ? `We couldn't read this charger's ${what}, so its price per kWh alone can't say whether this beats gas. Add ${sizingWanted(m, drawKw)} to price the whole charge.`
+    ? canSize
+      ? `We couldn't read this charger's ${what}, and this charge couldn't be priced in full. Check the charger's prices.`
+      : `We couldn't read this charger's ${what}, so its price per kWh alone can't say whether this beats gas. Add ${sizingWanted(m, drawKw)} to price the whole charge.`
     : kind === "both"
       ? `This charge comes to ${money(total, cur)}, not counting this charger's minimum and maximum, which we couldn't be sure of. It costs less than gas if the session comes to under ${money(under, cur)}; check them on the charger's screen or app.`
       : tossUp

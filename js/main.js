@@ -1585,7 +1585,10 @@ function undoPriceFill() {
 // converting the gas price.
 function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
   const parts = [];
-  if (limits && !limitBound && (limits.min || limits.max)) {
+  // A known limit is said here unless the headline already leads with it; an
+  // unread one's card ("Check the minimum") doesn't, so a read maximum beside
+  // it is still said.
+  if (limits && (!limitBound || limitBound.kind === "unread") && (limits.min || limits.max)) {
     const min = limits.min ? `at least ${money(limits.min, cur)}` : "";
     const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
     parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);
