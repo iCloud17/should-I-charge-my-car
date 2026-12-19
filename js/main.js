@@ -1936,7 +1936,10 @@ function attachEvents() {
   document.addEventListener("focusin", (e) => {
     const el = e.target;
     if (isNumField(el) && !touchedFields.has(el)) {
-      requestAnimationFrame(() => { try { el.select(); } catch (_) { /* ignore */ } });
+      // Only if the field still has focus a frame later: select() focuses the
+      // field, so it would pull focus back from whatever took it meanwhile
+      // (a preview opened by a paste, say).
+      requestAnimationFrame(() => { try { if (document.activeElement === el) el.select(); } catch (_) { /* ignore */ } });
     }
   });
 
