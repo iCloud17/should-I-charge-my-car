@@ -157,6 +157,13 @@ test("the best-value and worth-limit tips are off while a limit is known", () =>
   assert.match(body, /worthLimitMin = !limits && /, "render() offers a worth-it limit even when the charger has a minimum or maximum");
 });
 
+// An older cached cardUi.js ignores a charger's limits and would show a verdict
+// the minimum overturns, so the feature only loads beside one that has them.
+test("the screenshot feature loads only beside a result card that knows limits", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.match(src, /typeof Card\.limitBound === "function"\) import\("\.\/shotImport\.js"\)/, "main.js loads the feature without checking cardUi.js can show its limits");
+});
+
 // The feature's block starts hidden, so a copy that fails to load leaves no dead button.
 test("the screenshot block starts hidden until its module loads", () => {
   assert.match(read("../index.html"), /<div class="shot" id="shotImport" hidden>/, "#shotImport must start hidden in index.html");
@@ -167,12 +174,13 @@ test("Reset everything drops the price undo and closes the preview", () => {
   const body = bodyOf(stripComments(read("../js/main.js")), "resetEverything");
   assert.match(body, /priceUndo = null;/, "after Reset, Undo would bring back the charger Reset cleared");
   assert.match(body, /pricePreviewApi\?\.reset\(\);/, "after Reset, a preview still open could fill the cleared charger");
+  assert.ok(body.search(/pricePreviewApi\?\.reset\(\);/) < body.search(/^\s*boot\(\);$/m), "the preview must end before boot() paints the fresh calculator");
 });
 
 // main.js renders with an index.html cached from before #priceNote existed.
 test("the result's price note is optional in the page", () => {
   const src = stripComments(read("../js/main.js"));
-  assert.doesNotMatch(src, /\$\("priceNote"\)\.(?:hidden|textContent)/, "writing to #priceNote without checking it exists throws on an older cached page");
+  assert.doesNotMatch(src, /\$\("priceNote"\)\./, "using #priceNote without checking it exists throws on an older cached page");
 });
 
 const lookbehinds = (src) => stripComments(src).match(/\(\?<[=!]/g) ?? [];

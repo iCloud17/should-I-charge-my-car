@@ -1590,7 +1590,13 @@ function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
     const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
     parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);
   }
-  if (limits?.unread) parts.push(`This charger has a ${limits.unread === "cap" ? "maximum" : "minimum"} we couldn't read, so a ${limits.unread === "cap" ? "long" : "short"} charge may cost ${limits.unread === "cap" ? "less" : "more"} than shown.`);
+  // Said by the headline instead when the card leads with the unread limit.
+  for (const kind of [].concat(limits?.unread ?? [])) {
+    if (limitBound?.kind === "unread" && limitBound.limit === kind) continue;
+    parts.push(kind === "cap"
+      ? "This charger has a maximum we couldn't read, so a long charge may cost less than shown."
+      : "This charger has a minimum we couldn't read, so a short charge may cost more than shown.");
+  }
   if (currencyFrom) parts.push(`Your gas price wasn't converted from ${currencyFrom}; check it.`);
   return parts.join(" ");
 }
@@ -2660,7 +2666,9 @@ async function init() {
   // the network and another from an older release's cache when the signal is
   // weak, and an import the older file lacks fails the whole module graph.
   // Apart, a mismatch can only keep this feature hidden, never the calculator.
-  import("./shotImport.js")
+  // A cardUi.js from before limits existed would show a verdict a charger's
+  // minimum overturns, so with one the feature stays hidden too.
+  if (typeof Card.limitBound === "function") import("./shotImport.js")
     .then(({ initShotImport }) => { pricePreviewApi = initShotImport({
       currency: () => prefs.currency,
       currencies: () => CURRENCIES.map((c) => c.sym),

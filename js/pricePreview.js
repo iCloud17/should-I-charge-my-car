@@ -17,10 +17,11 @@ import { describePlan, sessionLimits } from "./priceText.js";
 import { track } from "./analytics.js";
 
 let opts = null;
-// While the panel is open: { thumbUrl, source, planFor, raw, plan, pending,
-// limitAnswer, returnFocus }. `pending` is a currency the user chose for this
-// charger, written to the calculator only on Apply. `limitAnswer` is what the
-// user said about a minimum the screen shows but we couldn't read.
+// While the panel is open: { thumbUrl, source, planFor, raw, plan, shownCur,
+// pending, limitAnswers, returnFocus }. `pending` is a currency the user chose
+// for this charger, written to the calculator only on Apply. `limitAnswers[i]`
+// is what the user said about the plan's unreadLimits[i], a minimum or maximum
+// the screen shows but we couldn't read: { amount } or { skipped: true }.
 let current = null;
 
 // Every start of a lookup and every close takes a new ticket, so work that
@@ -49,7 +50,7 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
   dropUndo();
   closePreview({ restoreFocus: false });
   takeTicket();
-  current = { thumbUrl, source: null, planFor: null, raw: "", plan: null, pending: null, limitAnswer: null, returnFocus };
+  current = { thumbUrl, source: null, planFor: null, raw: "", plan: null, shownCur: null, pending: null, limitAnswers: [], returnFocus };
   $("shotThumb").src = thumbUrl || "";
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
@@ -114,7 +115,8 @@ function showBlocker(blocker) {
 }
 
 // What stands between this plan and Apply, first things first: prices in
-// another currency, then a minimum or maximum we couldn't read.
+// another currency, then each minimum or maximum we couldn't read, one at a
+// time.
 function blockerFor(plan, words) {
   const b = plan.blocked;
   if (b?.kind === "currency" && opts.currencies().includes(b.symbol)) {
@@ -122,30 +124,51 @@ function blockerFor(plan, words) {
   }
   if (b) return { text: words.blocked, actions: [] };
   const unread = plan.unreadLimits ?? [];
-  if (unread.length && plan.fill && current.limitAnswer === null) {
-    const first = unread[0];
-    const what = first.kind === "cap" ? "maximum" : "minimum";
-    const guess = first.kind === "floor" && Number.isFinite(first.guess) && first.guess > 0 ? first.guess : null;
-    const cur = currencyNow();
-    return {
-      text: `The screenshot shows a ${what} we couldn't read ("${first.line}"). A ${first.kind === "cap" ? "long" : "short"} charge may cost it, so say what it is before Apply.`,
-      actions: [
-        ...(guess !== null ? [{ label: `It's ${moneyText(cur, guess)}`, run: () => answer({ limitAnswer: { min: guess } }) }] : []),
-        { label: "Apply without it", run: () => answer({ limitAnswer: { skipped: first.kind } }) },
-      ],
-    };
-  }
-  return null;
+  const i = unread.findIndex((_, n) => !current.limitAnswers[n]);
+  if (i < 0 || !plan.fill) return null;
+  const u = unread[i];
+  const floor = u.kind === "floor";
+  const what = floor ? "minimum" : "maximum";
+  const cur = currencyNow();
+  // A guess is offered only where it fits the other limits: a minimum above
+  // the maximum, or a maximum below the minimum, is a misread too.
+  const known = limitsFor(plan, i) ?? {};
+  const fits = (n) => Number.isFinite(n) && n > 0 && (floor ? !(known.max > 0 && n > known.max) : !(known.min > 0 && n < known.min));
+  const guess = fits(u.guess) ? u.guess : null;
+  const said = (change) => () => answer({ limitAnswers: Object.assign([...current.limitAnswers], { [i]: change }) });
+  return {
+    text: guess !== null
+      ? `The screenshot shows a ${what} we couldn't read ("${u.line}"). Is it ${moneyText(cur, guess)}? A ${floor ? "short charge costs at least" : "long charge costs at most"} the ${what}.`
+      : `The screenshot shows a ${what} we couldn't read ("${u.line}"). Apply without it, and the result will say a ${floor ? "short charge may cost more" : "long charge may cost less"}.`,
+    actions: [
+      ...(guess !== null ? [{ label: `It's ${moneyText(cur, guess)}`, run: said({ amount: guess }) }] : []),
+      { label: "Apply without it", run: said({ skipped: true }) },
+    ],
+  };
 }
 
 // The limits the result keeps after Apply: the ones read, plus what the user
-// said about one we couldn't read.
-function limitsFor(plan) {
-  const read = sessionLimits(plan);
-  const said = current.limitAnswer;
-  if (said?.min) return { min: said.min, max: read?.max ?? null };
-  if (said?.skipped) return { ...(read ?? { min: null, max: null }), unread: said.skipped };
-  return read;
+// said about the ones we couldn't read (only those before `upTo`, when asking
+// about that one). A pair that contradicts itself is kept as neither, and
+// said to be unread.
+function limitsFor(plan, upTo = Infinity) {
+  let { min, max } = sessionLimits(plan) ?? { min: null, max: null };
+  const unread = [];
+  (plan.unreadLimits ?? []).forEach((u, n) => {
+    if (n >= upTo) return;
+    const said = current.limitAnswers[n];
+    if (said?.amount > 0) {
+      if (u.kind === "floor") min = said.amount;
+      else max = said.amount;
+    } else if (said?.skipped) unread.push(u.kind);
+  });
+  if (min > 0 && max > 0 && min > max) {
+    unread.push("floor", "cap");
+    min = max = null;
+  }
+  const kinds = [...new Set(unread)];
+  if (!(min > 0) && !(max > 0) && !kinds.length) return null;
+  return { min: min > 0 ? min : null, max: max > 0 ? max : null, ...(kinds.length ? { unread: kinds } : {}) };
 }
 
 // Show a source's plan: `planFor(currency)` builds it for the calculator's
@@ -164,11 +187,12 @@ function render() {
   const cur = currencyNow();
   const plan = planFor(cur);
   current.plan = plan;
-  // Once the user has said what an unread minimum is, or to go without it,
+  current.shownCur = cur;
+  // Once the user has said what an unread limit is, or to go without it,
   // "check the screenshot" for it is no longer news.
-  const answered = current.limitAnswer && plan.unreadLimits?.[0];
-  const words = describePlan(answered
-    ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && s.item.line === answered.line)) }
+  const answered = (plan.unreadLimits ?? []).filter((_, n) => current.limitAnswers[n]).map((u) => u.line);
+  const words = describePlan(answered.length
+    ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && answered.includes(s.item.line))) }
     : plan, cur);
   if (plan.fill && !plan.blocked) {
     const kept = keptParts(plan.fill);
@@ -177,8 +201,12 @@ function render() {
   if (current.pending && current.pending !== opts.currency()) {
     words.checks.unshift(`Apply switches the calculator to ${current.pending}. Your gas price isn't converted, so check it after.`);
   }
-  if (current.limitAnswer?.min) words.used.push(`Minimum: ${moneyText(cur, current.limitAnswer.min)} per session (as you said)`);
-  if (current.limitAnswer?.skipped) words.checks.push(`The ${current.limitAnswer.skipped === "cap" ? "maximum" : "minimum"} we couldn't read is left out. The result will say so.`);
+  (plan.unreadLimits ?? []).forEach((u, n) => {
+    const said = current.limitAnswers[n];
+    const what = u.kind === "cap" ? "maximum" : "minimum";
+    if (said?.amount > 0) words.used.push(`${u.kind === "cap" ? "Maximum" : "Minimum"}: ${moneyText(cur, said.amount)} per session (as you said)`);
+    else if (said?.skipped) words.checks.push(`The ${what} we couldn't read is left out. The result will say so.`);
+  });
 
   const blocker = blockerFor(plan, words);
   showBlocker(blocker);
@@ -192,7 +220,9 @@ function render() {
   $("shotRawHead").textContent = source.raw;
   $("shotRaw").textContent = raw;
   $("shotApplyBtn").disabled = !canApply;
-  say(canApply ? source.check : blocker ? "" : words.blocked || source.nothing);
+  // A blocker with buttons is read with the button that gets focus; one with
+  // none (two currencies) has only the status line to say it.
+  say(canApply ? source.check : blocker?.actions.length ? "" : words.blocked || source.nothing);
 }
 
 function focusNext() {
@@ -213,7 +243,7 @@ function apply() {
   // The currency may have changed since the plan was shown (the picker in the
   // header): plan again, and if anything moved, show it before applying.
   const fresh = current.planFor(currencyNow());
-  if (JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])) {
+  if (currencyNow() !== current.shownCur || JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])) {
     render();
     say("The prices changed with the currency. Check them, then Apply.");
     focusNext();
@@ -255,6 +285,7 @@ function endAll() {
   closePreview({ restoreFocus: false });
   takeTicket();
   dropUndo();
+  say("");
 }
 
 export function initPricePreview(options) {
@@ -263,7 +294,10 @@ export function initPricePreview(options) {
   $("shotCancelBtn").addEventListener("click", cancel);
   $("shotUndoBtn").addEventListener("click", undo);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && current && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
+    // An open dialog or list (the currency menu, the car search) takes its own
+    // Escape; this one is the preview's only when the key isn't theirs.
+    const inList = event.target?.closest?.('[role="listbox"], [aria-haspopup="listbox"], [role="combobox"]');
+    if (event.key === "Escape" && current && !event.defaultPrevented && !inList && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       cancel();
     }

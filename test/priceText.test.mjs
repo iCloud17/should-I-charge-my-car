@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readPriceText, planPriceFill, currencyFits, sessionLimits } from "../js/priceText.js";
+import { readPriceText, planPriceFill, currencyFits, sessionLimits, describePlan } from "../js/priceText.js";
 
 const planFor = (text, currency = "$") => planPriceFill(readPriceText(text), currency);
 const shownKinds = (plan) => plan.shown.map((s) => s.kind);
@@ -538,4 +538,62 @@ test("each tax is added or not by what its own line says", () => {
   const plan = planFor("Energy €0.30/kWh\nTax included 5%\nLocal tax not included 9%", "€");
   assert.deepEqual(plan.fill.taxes, [{ label: "Local tax not included", pct: 9 }], "only the 9% not in the prices is added");
   assert.deepEqual(planFor("Energy $0.30/kWh\nAll prices include tax\nSales tax 5%").fill.taxes, [], "a tax the prices include is not added again");
+});
+
+// --- Round 6 review ------------------------------------------------------------
+
+// A currency code after a price names its dollar, as one before it does.
+test("a currency code after a price names that price's currency", () => {
+  assert.equal(planFor("Energy $0.27/kWh CAD").blocked?.read, "C$", "$0.27/kWh CAD is Canadian dollars");
+  assert.equal(planFor("Energy $0.27/kWh USD", "C$").blocked?.read, "US$", "$0.27/kWh USD is US dollars");
+  assert.equal(planFor("Energy $0.27/kWh (CAD)\nSession fee USD 2.00", "C$").blocked?.kind, "currencies", "CAD and USD on one screen must not both fill");
+  assert.equal(planFor("Energy $0.27 CAD/kWh", "C$").fill?.yourRate, 0.27, "the unit after the code still makes it a per-kWh price");
+});
+
+// A line that starts by naming another fee is another fee, even with no label line between.
+test("a fee named at the start of the next line is not a tier of the one above", () => {
+  const plan = planFor("Energy $1.50/hr\nParking while charging $5/hr after 4 hours");
+  assert.equal(plan.fill?.timeTiers, undefined, "energy by the hour and parking are not one fee in two tiers");
+  assert.ok(plan.checks.some((c) => c.kind === "timeSections"), "the user should be asked to enter station time");
+  assert.deepEqual(planFor("Station time $1.00/hr for the first 2 hrs\n$5.00/hr after").fill.timeTiers, [{ start: 0, perHour: 1 }, { start: 120, perHour: 5 }], "an unnamed next line is still the next tier");
+});
+
+// An unnamed line after an idle fee goes on with that idle fee.
+test("the tier after an idle fee is still the idle fee", () => {
+  const plan = planFor("Parking $1.00/hr for the first 2 hrs\n$5.00/hr after");
+  assert.equal(plan.fill?.timeTiers, undefined, "$5.00/hr after a parking fee must not become station time from the start");
+});
+
+// "All days" is every session; a week's, a month's, a night's or an idle fee's limit is not.
+test("a limit for all days is a session's, and one for a longer period or an idle fee is not", () => {
+  assert.deepEqual(sessionLimits(planFor("Energy $0.30/kWh\nAll days minimum $3.25/session")), { min: 3.25, max: null }, "all days means every session");
+  for (const line of ["Max idle fee $15", "Monthly maximum $50", "Maximum $40 per week", "Maximum $15 overnight"]) {
+    assert.equal(sessionLimits(planFor(`Energy $0.30/kWh\n${line}`)), null, `"${line}" is not the most a session costs`);
+  }
+});
+
+// A limit's period stays in its sentence, so it doesn't read as a session's.
+test("a limit for a period is shown with its period", () => {
+  const words = describePlan(planFor("Energy $0.30/kWh\nMaximum $25 per 5 hours"), "$");
+  assert.match(words.shown.join(" "), /\$25\.00 \(per 5 hours\)/, "the $25 is for 5 hours, and the sentence should say so");
+});
+
+// Every unread money limit is asked about, with a guess where one is safe.
+test("each unread minimum and maximum is flagged, and only for what a session costs", () => {
+  const kinds = (text) => readPriceText(`Energy $0.30/kWh\n${text}`).unreadLimits.map((u) => [u.kind, u.guess]);
+  assert.deepEqual(kinds("Minimum cost\n33.25"), [["floor", 3.25]], "an amount alone under its label belongs to it");
+  assert.deepEqual(kinds("Minimum cost 33.25\nMaximum cost 310.25"), [["floor", 3.25], ["cap", 10.25]], "both limits should be asked about");
+  assert.deepEqual(kinds("Minimum cost 3.25"), [["floor", 3.25]], "an amount with cents whose $ was dropped can be offered");
+  for (const line of ["Minimum per day 33.25", "Minimum stay 30 min", "Minimum power 6.6 kW"]) {
+    assert.deepEqual(kinds(line), [], `"${line}" is not a minimum for what a session costs`);
+  }
+});
+
+// A time no clock shows is a misread, not a window.
+test("impossible or empty clock times are not filled", () => {
+  for (const window of ["14am-6pm", "00:00-24:30", "9am-9am"]) {
+    const plan = planFor(`Energy $0.10/kWh\n${window} $0.40/kWh`);
+    assert.ok(plan.checks.some((c) => c.kind === "badClock"), `"${window}" should be reported as unreadable`);
+    assert.equal(plan.fill?.rateMode, undefined, `"${window}" must not fill a schedule`);
+  }
 });

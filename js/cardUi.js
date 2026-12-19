@@ -242,6 +242,45 @@ function limitCard(bound, { cur, session, drawKw }) {
   };
 }
 
+// A minimum or maximum the user chose to apply without (the screenshot showed
+// one we couldn't read) can turn the verdict one way only: a minimum can only
+// add to the cost, so "Use gas" stands, while "Charge it" or a toss-up may not;
+// a maximum can only take away, the other way round. Where the verdict could
+// turn, the card says what the limit would have to be for charging to win,
+// from the break-even price, instead of a verdict. Null when nothing turns.
+function unreadLimitAt(limits, v) {
+  const kinds = [].concat(limits?.unread ?? []);
+  if (kinds.includes("floor") && v !== "gas") return "floor";
+  if (kinds.includes("cap") && v !== "worth") return "cap";
+  return null;
+}
+
+function unreadLimitCard(kind, v, { be, cur, session, drawKw }) {
+  const total = session.totalCost;
+  const under = be * session.kwhFromCharger;
+  const what = kind === "floor" ? "minimum" : "maximum";
+  const tossUp = v === "close" || (kind === "floor" ? total >= under : total <= under);
+  return {
+    verdict: "none",
+    headline: tossUp
+      ? kind === "floor" ? "\u2248 Toss-up, or gas" : "\u2248 Toss-up, or charge it"
+      : `Check the ${what}`,
+    sub: tossUp
+      ? `This charge comes to ${money(total, cur)}, about the same as gas. This charger's ${what}, which we couldn't read, can only ${kind === "floor" ? "add to" : "lower"} it.`
+      : `Charging wins if this charger's ${what} is under ${money(under, cur)}. This charge comes to ${money(total, cur)}${kind === "floor" ? "" : " before the maximum"}; we couldn't read the ${what}, so check it on the charger's screen or app.`,
+    detailLine: hiddenLine(),
+    timeline: Number.isFinite(session.minutes) && session.minutes > 0
+      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
+      : hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind: "unread", limit: kind },
+  };
+}
+
 export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
@@ -331,6 +370,8 @@ export function cardFor(model) {
   if (bound) return limitCard(bound, model);
 
   const v = verdict(effective, be);
+  const unread = session.kwhFromCharger > 0 ? unreadLimitAt(limits, v) : null;
+  if (unread) return unreadLimitCard(unread, v, model);
 
   // Layman framing: the gas price that would cost the same per mile, plus how
   // much cheaper/pricier charging is per mile. Everyone intuits gas prices.
