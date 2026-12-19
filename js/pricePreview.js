@@ -5,10 +5,12 @@
 //
 // A source (shotImport.js today) opens the panel, then shows a plan. The plan
 // is rebuilt whenever the user answers something in the panel, such as which
-// currency these prices are in, so what Apply fills is always what is shown.
+// currency these prices are in, and again at Apply, so what Apply fills is
+// always what is shown.
 //
 // main.js owns the charger, so it passes in how to fill it and how to put it
-// back: initPricePreview({ currency, currencies, apply, undo, dropUndo }).
+// back: initPricePreview({ currency, currencies, apply, undo, dropUndo }). It
+// gets back reset(), for Reset everything.
 
 import { $ } from "./ui.js";
 import { describePlan, sessionLimits } from "./priceText.js";
@@ -16,9 +18,16 @@ import { track } from "./analytics.js";
 
 let opts = null;
 // While the panel is open: { thumbUrl, source, planFor, raw, plan, pending,
-// returnFocus }. `pending` is a currency the user chose for this charger,
-// written to the calculator only on Apply.
+// limitAnswer, returnFocus }. `pending` is a currency the user chose for this
+// charger, written to the calculator only on Apply. `limitAnswer` is what the
+// user said about a minimum the screen shows but we couldn't read.
 let current = null;
+
+// Every start of a lookup and every close takes a new ticket, so work that
+// finishes late (a clipboard read, a download) can tell it was overtaken.
+let ticketNow = 0;
+export const takeTicket = () => ++ticketNow;
+export const ticketValid = (ticket) => ticket === ticketNow;
 
 export function say(text, { undo = false } = {}) {
   $("shotStatusText").textContent = text;
@@ -39,13 +48,14 @@ function list(id, lines) {
 export function openPreview({ thumbUrl = null, heading, returnFocus = null }) {
   dropUndo();
   closePreview({ restoreFocus: false });
-  current = { thumbUrl, source: null, planFor: null, raw: "", plan: null, pending: null, returnFocus };
+  takeTicket();
+  current = { thumbUrl, source: null, planFor: null, raw: "", plan: null, pending: null, limitAnswer: null, returnFocus };
   $("shotThumb").src = thumbUrl || "";
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
   for (const id of ["shotUsed", "shotShown", "shotChecks"]) list(id, []);
   $("shotShownHead").hidden = true;
-  $("shotBlocker").hidden = true;
+  showBlocker(null);
   $("shotRaw").textContent = "";
   $("shotApplyBtn").disabled = true;
   $("shotPanel").hidden = false;
@@ -60,6 +70,7 @@ export function closePreview({ restoreFocus = true } = {}) {
   if (!was) return;
   if (was.thumbUrl) URL.revokeObjectURL(was.thumbUrl);
   current = null;
+  takeTicket();
   $("shotPanel").hidden = true;
   $("shotThumb").removeAttribute("src");
   $("shotRaw").textContent = "";
@@ -80,15 +91,71 @@ function keptParts(fill) {
 }
 
 const currencyNow = () => current?.pending ?? opts.currency();
+const moneyText = (cur, n) => `${cur}${n.toFixed(2)}`;
+
+// The one thing in the way of Apply, and what fixes it, as a sentence and
+// buttons. Each button is described by the sentence, so a screen reader that
+// lands on it hears why it is there.
+function showBlocker(blocker) {
+  $("shotBlocker").hidden = !blocker;
+  $("shotBlockerText").textContent = blocker?.text ?? "";
+  $("shotBlockerActions").replaceChildren(...(blocker?.actions ?? []).map(({ label, run }) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pill shot__btn";
+    btn.textContent = label;
+    btn.setAttribute("aria-describedby", "shotBlockerText");
+    btn.addEventListener("click", run);
+    return btn;
+  }));
+  if (blocker) $("shotHeading").setAttribute("aria-describedby", "shotBlockerText");
+  else $("shotHeading").removeAttribute("aria-describedby");
+}
+
+// What stands between this plan and Apply, first things first: prices in
+// another currency, then a minimum or maximum we couldn't read.
+function blockerFor(plan, words) {
+  const b = plan.blocked;
+  if (b?.kind === "currency" && opts.currencies().includes(b.symbol)) {
+    return { text: words.blocked, actions: [{ label: `Use ${b.symbol} for this charger`, run: () => answer({ pending: b.symbol }) }] };
+  }
+  if (b) return { text: words.blocked, actions: [] };
+  const unread = plan.unreadLimits ?? [];
+  if (unread.length && plan.fill && current.limitAnswer === null) {
+    const first = unread[0];
+    const what = first.kind === "cap" ? "maximum" : "minimum";
+    const guess = first.kind === "floor" && Number.isFinite(first.guess) && first.guess > 0 ? first.guess : null;
+    const cur = currencyNow();
+    return {
+      text: `The screenshot shows a ${what} we couldn't read ("${first.line}"). A ${first.kind === "cap" ? "long" : "short"} charge may cost it, so say what it is before Apply.`,
+      actions: [
+        ...(guess !== null ? [{ label: `It's ${moneyText(cur, guess)}`, run: () => answer({ limitAnswer: { min: guess } }) }] : []),
+        { label: "Apply without it", run: () => answer({ limitAnswer: { skipped: first.kind } }) },
+      ],
+    };
+  }
+  return null;
+}
+
+// The limits the result keeps after Apply: the ones read, plus what the user
+// said about one we couldn't read.
+function limitsFor(plan) {
+  const read = sessionLimits(plan);
+  const said = current.limitAnswer;
+  if (said?.min) return { min: said.min, max: read?.max ?? null };
+  if (said?.skipped) return { ...(read ?? { min: null, max: null }), unread: said.skipped };
+  return read;
+}
 
 // Show a source's plan: `planFor(currency)` builds it for the calculator's
-// currency, or for one the user picked in the panel. Focus stays where
-// openPreview put it, on the heading, so a screen reader reads the preview
-// from the top and the status line says what to do next.
+// currency, or for one the user picked in the panel. Focus stays on the
+// heading, where openPreview put it, unless something stands in the way of
+// Apply: then it moves to what fixes it, which says why.
 export function showPreview(handle, { source, planFor, raw = "" }) {
   if (!isCurrent(handle)) return;
   Object.assign(current, { source, planFor, raw });
   render();
+  focusNext();
 }
 
 function render() {
@@ -96,25 +163,26 @@ function render() {
   const cur = currencyNow();
   const plan = planFor(cur);
   current.plan = plan;
-  const words = describePlan(plan, cur);
-  const canApply = Boolean(plan.fill) && !plan.blocked;
-  if (canApply) {
+  // Once the user has said what an unread minimum is, or to go without it,
+  // "check the screenshot" for it is no longer news.
+  const answered = current.limitAnswer && plan.unreadLimits?.[0];
+  const words = describePlan(answered
+    ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && s.item.line === answered.line)) }
+    : plan, cur);
+  if (plan.fill && !plan.blocked) {
     const kept = keptParts(plan.fill);
     if (kept.length) words.checks.push(`${source.kept}: ${kept.join(", ")}.`);
   }
   if (current.pending && current.pending !== opts.currency()) {
     words.checks.unshift(`Apply switches the calculator to ${current.pending}. Your gas price isn't converted, so check it after.`);
   }
+  if (current.limitAnswer?.min) words.used.push(`Minimum: ${moneyText(cur, current.limitAnswer.min)} per session (as you said)`);
+  if (current.limitAnswer?.skipped) words.checks.push(`The ${current.limitAnswer.skipped === "cap" ? "maximum" : "minimum"} we couldn't read is left out. The result will say so.`);
 
-  // The one thing in the way, with what fixes it: prices in another currency
-  // the calculator can show get a button that shows them in it.
-  const blocker = plan.blocked?.kind === "currency" && opts.currencies().includes(plan.blocked.symbol) ? plan.blocked : null;
-  $("shotBlocker").hidden = !words.blocked;
-  $("shotBlockerText").textContent = words.blocked ?? "";
-  $("shotCurrencyBtn").hidden = !blocker;
-  if (blocker) $("shotCurrencyBtn").textContent = `Use ${blocker.symbol} for this charger`;
-
-  $("shotHeading").textContent = canApply || blocker ? source.heading : "Nothing we can fill";
+  const blocker = blockerFor(plan, words);
+  showBlocker(blocker);
+  const canApply = Boolean(plan.fill) && !plan.blocked && !blocker;
+  $("shotHeading").textContent = canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" ? source.heading : "Nothing we can fill";
   list("shotUsed", words.used);
   list("shotShown", words.shown);
   $("shotShownHead").hidden = !words.shown.length;
@@ -125,23 +193,36 @@ function render() {
   say(canApply ? source.check : blocker ? "" : words.blocked || source.nothing);
 }
 
-function useCurrency() {
-  const symbol = current?.plan?.blocked?.symbol;
-  if (!symbol) return;
-  current.pending = symbol;
+function focusNext() {
+  const action = $("shotBlockerActions").querySelector("button");
+  (action ?? $("shotHeading")).focus();
+}
+
+function answer(change) {
+  if (!current) return;
+  Object.assign(current, change);
   render();
-  $(current.plan.fill && !current.plan.blocked ? "shotApplyBtn" : "shotHeading").focus();
+  focusNext();
 }
 
 function apply() {
   const plan = current?.plan;
-  if (!plan?.fill || plan.blocked) return;
+  if (!plan?.fill || plan.blocked || !$("shotBlocker").hidden) return;
+  // The currency may have changed since the plan was shown (the picker in the
+  // header): plan again, and if anything moved, show it before applying.
+  const fresh = current.planFor(currencyNow());
+  if (JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])) {
+    render();
+    say("The prices changed with the currency. Check them, then Apply.");
+    focusNext();
+    return;
+  }
   const { source, pending } = current;
   opts.apply(plan.fill, {
     currency: pending && pending !== opts.currency() ? pending : undefined,
-    limits: sessionLimits(plan),
+    limits: limitsFor(plan),
   });
-  track(source.track === "near" ? "near-applied" : "shot-applied");
+  track("shot-applied");
   closePreview({ restoreFocus: false });
   say(source.filled, { undo: true });
   $("shotUndoBtn").focus();
@@ -160,25 +241,38 @@ function undo() {
 }
 
 // The undo puts back the charger as it was before Apply, so it is offered only
-// until the charger changes again.
+// until the charger changes again. A status line other than the undo's stays.
 export function dropUndo() {
-  if ($("shotUndoBtn").hidden) return;
   opts.dropUndo();
-  say("");
+  if (!$("shotUndoBtn").hidden) say("");
+}
+
+// Reset everything and New charger end whatever is open: the preview, a
+// lookup still running, and the undo.
+function endAll() {
+  closePreview({ restoreFocus: false });
+  takeTicket();
+  dropUndo();
 }
 
 export function initPricePreview(options) {
   opts = options;
   $("shotApplyBtn").addEventListener("click", apply);
   $("shotCancelBtn").addEventListener("click", cancel);
-  $("shotCurrencyBtn").addEventListener("click", useCurrency);
   $("shotUndoBtn").addEventListener("click", undo);
-  $("shotPanel").addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && current && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       cancel();
     }
   });
+  // The charger changing in any way ends the undo: typing, a rate mode, a
+  // speed preset, a row added or removed, or the Charge for slider.
   $("chargerTile").addEventListener("input", dropUndo);
-  $("newChargerBtn").addEventListener("click", dropUndo);
+  $("chargerTile").addEventListener("click", (event) => {
+    if (event.target.closest?.(".preset, .tou-add, .tou-del")) dropUndo();
+  });
+  $("chargeForMin")?.addEventListener("input", dropUndo);
+  $("newChargerBtn").addEventListener("click", endAll);
+  return { reset: endAll };
 }

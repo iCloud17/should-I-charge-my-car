@@ -9,7 +9,7 @@
 
 import { $ } from "./ui.js";
 import { readPriceText, planPriceFill } from "./priceText.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say } from "./pricePreview.js";
+import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid } from "./pricePreview.js";
 import { track } from "./analytics.js";
 
 // How the preview speaks about a screenshot.
@@ -38,11 +38,12 @@ async function readerUnavailable() {
 }
 
 async function pick() {
+  const ticket = takeTicket();
   if (await readerUnavailable()) {
-    say(NEEDS_DOWNLOAD);
+    if (ticketValid(ticket)) say(NEEDS_DOWNLOAD);
     return;
   }
-  $("shotFile").click();
+  if (ticketValid(ticket)) $("shotFile").click();
 }
 
 function planText(text) {
@@ -92,9 +93,10 @@ async function keepReader() {
     const { keepReaderOffline } = await import("./screenshotOcr.js");
     await keepReaderOffline();
     btn.hidden = true;
-    say("The screenshot reader now works offline.");
+    // Keep an undo that is still on offer: this is about the reader, not the charger.
+    say("The screenshot reader now works offline.", { undo: !$("shotUndoBtn").hidden });
   } catch {
-    say("Couldn't keep the reader for offline use. Try again on a better connection.");
+    say("Couldn't keep the reader for offline use. Try again on a better connection.", { undo: !$("shotUndoBtn").hidden });
   } finally {
     btn.disabled = false;
   }
@@ -106,23 +108,32 @@ function readText(text, returnFocus) {
   showPreview(handle, { source: SCREENSHOT, planFor: planText(text), raw: text.trim() || "(no text found)" });
 }
 
+// Each await may be overtaken by a newer paste, a Cancel or a New charger;
+// the ticket says so, and the older paste then does nothing.
 async function pasteFromClipboard() {
   const from = $("shotPasteBtn");
+  const ticket = takeTicket();
   try {
     const items = await navigator.clipboard.read();
     for (const item of items) {
       const type = item.types.find((t) => t.startsWith("image/"));
       if (type) {
-        if (await readerUnavailable()) return say(NEEDS_DOWNLOAD);
-        return readImage(await item.getType(type), from);
+        const blob = await item.getType(type);
+        const unavailable = await readerUnavailable();
+        if (!ticketValid(ticket)) return;
+        return unavailable ? say(NEEDS_DOWNLOAD) : readImage(blob, from);
       }
     }
     for (const item of items) {
-      if (item.types.includes("text/plain")) return readText(await (await item.getType("text/plain")).text(), from);
+      if (item.types.includes("text/plain")) {
+        const text = await (await item.getType("text/plain")).text();
+        if (ticketValid(ticket)) readText(text, from);
+        return;
+      }
     }
-    say("Nothing to paste. Copy a screenshot or the price text first.");
+    if (ticketValid(ticket)) say("Nothing to paste. Copy a screenshot or the price text first.");
   } catch {
-    say("Couldn't paste. Use Read price from a screenshot instead.");
+    if (ticketValid(ticket)) say("Couldn't paste. Use Read price from a screenshot instead.");
   }
 }
 
@@ -133,8 +144,11 @@ async function onPaste(event) {
   const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
   if (files.length) {
     event.preventDefault();
-    if (await readerUnavailable()) return say(NEEDS_DOWNLOAD);
-    readImage(files[0], $("shotPickBtn"));
+    const ticket = takeTicket();
+    const unavailable = await readerUnavailable();
+    if (!ticketValid(ticket)) return;
+    if (unavailable) say(NEEDS_DOWNLOAD);
+    else readImage(files[0], $("shotPickBtn"));
     return;
   }
   const text = event.clipboardData?.getData("text/plain");
@@ -144,9 +158,11 @@ async function onPaste(event) {
   }
 }
 
+// Returns { reset } for Reset everything, or null on an older cached page
+// without this feature.
 export function initShotImport(options) {
-  if (!$("shotImport") || !$("shotFile") || !$("shotBlocker")) return; // an older cached page without this feature
-  initPricePreview(options);
+  if (!$("shotImport") || !$("shotFile") || !$("shotBlockerActions")) return null;
+  const api = initPricePreview(options);
   $("shotPickBtn").addEventListener("click", pick);
   $("shotFile").addEventListener("change", (event) => {
     const file = event.target.files?.[0];
@@ -160,4 +176,5 @@ export function initShotImport(options) {
   $("shotKeepBtn").addEventListener("click", keepReader);
   document.addEventListener("paste", onPaste);
   $("shotImport").hidden = false;
+  return api;
 }

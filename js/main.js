@@ -294,9 +294,14 @@ function render() {
   worthTip.hidden = view.worthTip.hidden;
   setText($("worthTipLead"), view.worthTip.lead);
   setText($("worthTipSub"), view.worthTip.sub);
-  const priceNote = priceNoteText(priceNotes, cur, view.limitBound);
-  $("priceNote").hidden = !priceNote;
-  setText($("priceNote"), priceNote);
+  // Optional: an index.html cached from before this line existed may be
+  // served beside this script, and the calculator must still render.
+  const priceNoteEl = $("priceNote");
+  if (priceNoteEl) {
+    const priceNote = priceNoteText(priceNotes, cur, view.limitBound);
+    priceNoteEl.hidden = !priceNote;
+    setText(priceNoteEl, priceNote);
+  }
 
   renderAdvanced(m, cur, session, effective, timeFee, drawKw);
   updatePresetActive();
@@ -1147,8 +1152,11 @@ function resetEverything() {
   myCars = emptyCarsState();
   // New charger's own clear, so a charger input added to it is reset too.
   clearChargerInputs();
-  // A New charger undo still on offer would bring back what this just cleared.
+  // A New charger undo still on offer would bring back what this just cleared,
+  // and so would a filled price's, and a preview still open would fill it.
   dropChargerUndo();
+  priceUndo = null;
+  pricePreviewApi?.reset();
   $("carInfoNote").hidden = true;
   $("carInfoBtn").setAttribute("aria-expanded", "false");
   boot();
@@ -1495,6 +1503,8 @@ function offerNewCharger() {
 // is kept, nodes and all like New charger's undo, until the user changes the
 // charger again.
 let priceUndo = null;
+// The screenshot feature's handle, once it has loaded: { reset }.
+let pricePreviewApi = null;
 
 // What the result keeps saying about a filled price until New charger, Undo or
 // the next Apply: the charger's minimum and maximum per session, which the
@@ -1575,11 +1585,12 @@ function undoPriceFill() {
 // converting the gas price.
 function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
   const parts = [];
-  if (limits && !limitBound) {
+  if (limits && !limitBound && (limits.min || limits.max)) {
     const min = limits.min ? `at least ${money(limits.min, cur)}` : "";
     const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
     parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);
   }
+  if (limits?.unread) parts.push(`This charger has a ${limits.unread === "cap" ? "maximum" : "minimum"} we couldn't read, so a ${limits.unread === "cap" ? "long" : "short"} charge may cost ${limits.unread === "cap" ? "less" : "more"} than shown.`);
   if (currencyFrom) parts.push(`Your gas price wasn't converted from ${currencyFrom}; check it.`);
   return parts.join(" ");
 }
@@ -2650,13 +2661,13 @@ async function init() {
   // weak, and an import the older file lacks fails the whole module graph.
   // Apart, a mismatch can only keep this feature hidden, never the calculator.
   import("./shotImport.js")
-    .then(({ initShotImport }) => initShotImport({
+    .then(({ initShotImport }) => { pricePreviewApi = initShotImport({
       currency: () => prefs.currency,
       currencies: () => CURRENCIES.map((c) => c.sym),
       apply: applyPriceFill,
       undo: undoPriceFill,
       dropUndo: () => { priceUndo = null; },
-    }))
+    }); })
     .catch(() => {});
 }
 

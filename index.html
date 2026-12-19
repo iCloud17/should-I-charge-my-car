@@ -270,14 +270,15 @@
           <div class="shot__body">
             <!-- Focus lands here when the preview opens, so a screen reader
                  starts at the top of what it will say. -->
-            <p class="shot__heading" id="shotHeading" tabindex="-1">From your screenshot</p>
-            <!-- The one thing in the way of Apply, and what fixes it: prices in
-                 another currency get a button that shows them in it. -->
+            <h2 class="shot__heading" id="shotHeading" tabindex="-1">From your screenshot</h2>
+            <!-- The one thing in the way of Apply, and the buttons that fix it
+                 (js/pricePreview.js): prices in another currency, a minimum
+                 the screenshot shows but we couldn't read. -->
             <div class="shot__blocker" id="shotBlocker" hidden>
               <p class="shot__blocker-text" id="shotBlockerText"></p>
-              <button type="button" class="pill shot__btn" id="shotCurrencyBtn" hidden>Use this currency</button>
+              <div class="shot__bar" id="shotBlockerActions"></div>
             </div>
-            <ul class="shot__list" id="shotUsed" aria-live="polite"></ul>
+            <ul class="shot__list" id="shotUsed" aria-live="polite" aria-atomic="true"></ul>
             <p class="shot__sub" id="shotShownHead" hidden>Shown only, not used</p>
             <ul class="shot__list shot__list--muted" id="shotShown"></ul>
             <ul class="shot__list shot__list--check" id="shotChecks"></ul>

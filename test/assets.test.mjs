@@ -149,6 +149,32 @@ test("main.js loads the screenshot feature on its own", () => {
     "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
 });
 
+// A charger's minimum or maximum makes every "stop here" tip unsafe: a short
+// stop under the minimum costs the minimum. render() must skip them.
+test("the best-value and worth-limit tips are off while a limit is known", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "render");
+  assert.match(body, /const tip = limits \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a minimum or maximum");
+  assert.match(body, /worthLimitMin = !limits && /, "render() offers a worth-it limit even when the charger has a minimum or maximum");
+});
+
+// The feature's block starts hidden, so a copy that fails to load leaves no dead button.
+test("the screenshot block starts hidden until its module loads", () => {
+  assert.match(read("../index.html"), /<div class="shot" id="shotImport" hidden>/, "#shotImport must start hidden in index.html");
+});
+
+// Reset everything ends a filled price's undo and any open preview, as it does New charger's.
+test("Reset everything drops the price undo and closes the preview", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "resetEverything");
+  assert.match(body, /priceUndo = null;/, "after Reset, Undo would bring back the charger Reset cleared");
+  assert.match(body, /pricePreviewApi\?\.reset\(\);/, "after Reset, a preview still open could fill the cleared charger");
+});
+
+// main.js renders with an index.html cached from before #priceNote existed.
+test("the result's price note is optional in the page", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.doesNotMatch(src, /\$\("priceNote"\)\.(?:hidden|textContent)/, "writing to #priceNote without checking it exists throws on an older cached page");
+});
+
 const lookbehinds = (src) => stripComments(src).match(/\(\?<[=!]/g) ?? [];
 
 // A regex lookbehind is Safari 16.4. Unlike a missing method it fails when the
