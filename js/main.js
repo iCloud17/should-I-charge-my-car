@@ -230,10 +230,13 @@ function render() {
   // above, from Fees and the filled price.
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
-  // A price the user entered or added to station time counts only while its
-  // row still holds a price: cleared, it is not included again.
-  const cleared = (x) => (x.done === "entered" || x.done === "added") && !entryValid(x.done === "added" ? "time" : x.component);
-  if ((priceNotes.missing ?? []).some(cleared)) priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (cleared(x) ? { ...x, done: null } : x)) };
+  // A price the user entered or added counts only while the rows it was
+  // confirmed against are unchanged. Changed, it is not included again, and is
+  // asked for as an entry, since the rows may or may not still hold it.
+  const changed = (x) => x.confirmed !== undefined && entrySig(x.component) !== x.confirmed;
+  if ((priceNotes.missing ?? []).some(changed)) {
+    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, needsEntry: true, sig: x.confirmed, confirmed: undefined } : x)) };
+  }
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
   // The longest you can charge while still beating gas, and whether even a short
@@ -1732,7 +1735,9 @@ function resolveMissing(i, done) {
     $("chargerFees").open = true;
   }
   // A new list, never a change to the old one: the price's Undo holds that.
-  priceNotes = { ...priceNotes, missing: priceNotes.missing.map((m, j) => (j === i ? { ...m, done } : m)) };
+  const component = done === "added" ? "time" : x.component;
+  const confirmed = done === "excluded" ? undefined : entrySig(component);
+  priceNotes = { ...priceNotes, missing: priceNotes.missing.map((m, j) => (j === i ? { ...m, done, component, confirmed } : m)) };
   render();
   $("priceMissing").querySelector(`.price-missing__done[data-index="${i}"]`)?.focus();
 }
