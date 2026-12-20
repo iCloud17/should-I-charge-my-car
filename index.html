@@ -396,6 +396,30 @@
           </div>
           <div class="field">
             <div class="field-label-row">
+              <label for="minCost">Minimum cost</label>
+              <button type="button" id="minCostInfoBtn" class="info-btn" aria-label="What is the minimum cost?" aria-expanded="false">i</button>
+              <p class="hint info-note" id="minCostInfoNote" hidden>The least one session costs, if the charger lists it (e.g. Minimum cost 3.49 per session). A charge that comes to less costs this instead, so a short top-up can cost more per kWh than it looks. The service fee counts toward it. Leave it at 0 if the charger lists none.</p>
+            </div>
+            <div class="input-money has-suffix">
+              <span class="input-money__sym" id="curSym4">$</span>
+              <input id="minCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <span class="input-money__suffix">/session</span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
+              <label for="maxCost">Maximum cost</label>
+              <button type="button" id="maxCostInfoBtn" class="info-btn" aria-label="What is the maximum cost?" aria-expanded="false">i</button>
+              <p class="hint info-note" id="maxCostInfoNote" hidden>The most one session costs, if the charger lists it (e.g. Maximum cost 10.25 per session). A charge that comes to more costs this instead. The service fee counts toward it. Leave out a maximum for a stretch of hours or a day (e.g. 25 per 5 hours), which this box can&rsquo;t hold. Leave it at 0 if the charger lists none.</p>
+            </div>
+            <div class="input-money has-suffix">
+              <span class="input-money__sym" id="curSym5">$</span>
+              <input id="maxCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <span class="input-money__suffix">/session</span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
               <label>Station time rate while connected</label>
               <button type="button" id="timeFeeInfoBtn" class="info-btn" aria-label="What is the station time rate?" aria-expanded="false">i</button>
               <p class="hint info-note" id="timeFeeInfoNote" hidden>An hourly fee for staying plugged in, on top of the energy cost. Example: free for the first 4 hr, then 5 per hour. If the charger bills by the minute, enter the per-minute price times 60. If that&rsquo;s all it charges, set the energy rate to 0.</p>
@@ -474,7 +498,7 @@
           <ol class="faq__steps">
             <li>Pick your car, or choose &ldquo;My own car&rdquo; to enter your own numbers. To keep several cars, tap &ldquo;Add this car&rdquo; for each one, then switch between them at the top of the car section.</li>
             <li>Enter today&rsquo;s gas price. The buttons at the top right set your currency and units.</li>
-            <li>Enter the charger&rsquo;s price per kWh. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
+            <li>Enter the charger&rsquo;s price per kWh. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, minimum, maximum, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
             <li>Read the verdict at the top. It updates as you type. Your car, gas price, and settings are saved for next time. The battery sliders and the charger&rsquo;s price, fees, and speed start fresh each visit.</li>
             <li>At the next charger, tap &ldquo;New charger&rdquo; to clear the last one&rsquo;s price, fees, and speed. &ldquo;Undo&rdquo; puts them back.</li>
           </ol>

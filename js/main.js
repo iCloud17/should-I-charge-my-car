@@ -80,6 +80,9 @@ const batteryToCanonical = (v) => (batteryLive ? BATTERY.batteryToCanonical(v) :
 // load shows no best-value tip, commits number fields at 2 decimals and saves
 // the whole car form on an edit, as before; the next load has every file.
 const bestValueTip = Card.bestValueTip || (() => null);
+// A cardUi.js from before the Minimum and Maximum cost boxes: the boxes still bill.
+const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCost > 0 || maxCost > 0 || noted
+  ? { ...noted, min: minCost > 0 ? minCost : null, max: maxCost > 0 ? maxCost : null } : null));
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
 const committedFieldText = UI.committedNumText
@@ -100,6 +103,10 @@ function readInputs() {
     miPerKwh: read("miPerKwh", (v) => U.efficiencyToCanonical(v, system)),
     batteryKwh: read("batteryKwh", batteryToCanonical),
     sessionFee: read("sessionFee", asTyped) || 0,
+    // An index.html cached from before the box existed keeps what a filled
+    // price set, so its minimum is still billed.
+    minCost: $("minCost") ? read("minCost", asTyped) || 0 : prefs.minCost || 0,
+    maxCost: $("maxCost") ? read("maxCost", asTyped) || 0 : prefs.maxCost || 0,
     powerKw: read("powerKw", asTyped),
     startPct: parseNum($("startPct").value),
     targetPct: parseNum($("targetPct").value),
@@ -109,7 +116,9 @@ function readInputs() {
 // Persist a render pass. `m` must carry the RAW outlet power: persistableFrom
 // stores powerKw as typed, and the car's cap belongs downstream at drawKw.
 function persistFrom(m, save = true) {
-  prefs = persistableFrom(prefs, m);
+  // minCost and maxCost are set here too, and wherever the charger is cleared
+  // or restored, because a storage.js cached from before the boxes doesn't know them.
+  prefs = { ...persistableFrom(prefs, m), minCost: m.minCost, maxCost: m.maxCost };
   if (save) savePrefs(prefs);
 }
 
@@ -197,8 +206,9 @@ function render() {
   const rateChangeMin = durTiers ? durTiers.map((t) => t.start) : [];
   const rateChangeClock = schedule ? schedule.map((p) => p.start) : [];
   // The charger's minimum and maximum per session bound what it bills.
-  const minTotal = priceNotes.limits?.min ?? 0;
-  const maxTotal = priceNotes.limits?.max ?? Infinity;
+  const limits = chargerLimits(m.minCost, m.maxCost, priceNotes.limits);
+  const minTotal = limits?.min ?? 0;
+  const maxTotal = limits?.max ?? Infinity;
   const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin, rateChangeMin, rateChangeClock, minTotal, maxTotal };
 
   // Full charge first: its duration is the far end of the "charge for" slider.
@@ -213,8 +223,8 @@ function render() {
 
   // A minimum or maximum per session makes every "stop here" tip unsafe: the
   // tips say how long a charge stays worth it, and a stop short enough to fall
-  // under the minimum costs more per kWh than a longer one.
-  const limits = priceNotes.limits;
+  // under the minimum costs more per kWh than a longer one. `limits` is set
+  // above, from Fees and the filled price.
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
@@ -269,6 +279,8 @@ function render() {
     track(rateMode === "tod" ? "mode-time-of-day" : rateMode === "dur" ? "mode-by-duration" : "mode-flat");
   }
   if (m.sessionFee > 0) track("fees-session");
+  if (m.minCost > 0) track("fees-minimum");
+  if (m.maxCost > 0) track("fees-maximum");
   if (hasTimeTiers) track("fees-time");
   if (hasTax) track("fees-tax");
 
@@ -309,7 +321,7 @@ function render() {
   renderMissing();
   const priceNoteEl = $("priceNote");
   if (priceNoteEl) {
-    const priceNote = priceNoteText(priceNotes, cur, view.limitBound);
+    const priceNote = priceNoteText({ ...priceNotes, limits }, cur, view.limitBound);
     priceNoteEl.hidden = !priceNote;
     setText(priceNoteEl, priceNote);
   }
@@ -1343,7 +1355,7 @@ function writeDisplayValues() {
   $("startPctOut").textContent = `${$("startPct").value}%`;
   $("targetPctOut").textContent = `${$("targetPct").value}%`;
   $("carNickname").value = carNameForField();
-  for (const id of ["curSym1", "curSym2", "curSym3"]) $(id).textContent = prefs.currency;
+  for (const id of ["curSym1", "curSym2", "curSym3", "curSym4", "curSym5"]) if ($(id)) $(id).textContent = prefs.currency;
   $("currencyBtn").textContent = prefs.currency;
   renderCurrencyMenu();
 }
@@ -1354,6 +1366,8 @@ function writeDisplayValues() {
 function paintChargerFields() {
   paint("yourRate", prefs.yourRate, PRICE_DIGITS);
   paint("sessionFee", prefs.sessionFee, PRICE_DIGITS);
+  if ($("minCost")) paint("minCost", prefs.minCost, PRICE_DIGITS);
+  if ($("maxCost")) paint("maxCost", prefs.maxCost, PRICE_DIGITS);
   paint("powerKw", prefs.powerKw, 2);
   // Dynamic pricing rows bake the symbol in at creation; refresh them too on a currency change.
   for (const el of document.querySelectorAll("#touRows .input-money__sym, #durRows .input-money__sym, #timeFeeRows .input-money__sym")) {
@@ -1447,6 +1461,7 @@ function clearChargerInputs() {
   powerTouched = false;
   for (const id of CHARGER_ROW_IDS) $(id).replaceChildren();
   prefs = clearCharger(prefs);
+  prefs = { ...prefs, minCost: 0, maxCost: 0 };
   rateMode = "flat";
   chargeCapMin = null;
   capTouched = false;
@@ -1470,7 +1485,7 @@ function undoNewCharger() {
   const taken = chargerUndo;
   if (!taken) return;
   chargerUndo = null;
-  prefs = restoreCharger(prefs, taken.prefs);
+  prefs = { ...restoreCharger(prefs, taken.prefs), minCost: taken.prefs.minCost ?? 0, maxCost: taken.prefs.maxCost ?? 0 };
   priceNotes = taken.notes;
   powerTouched = taken.powerTouched;
   rateMode = taken.rateMode;
@@ -1506,7 +1521,7 @@ function dropChargerUndo() {
 // while the charger holds something to clear, and that same something ends an
 // undo still on offer.
 function offerNewCharger() {
-  const hasInput = hasChargerInput(prefs, { rows: chargerRowValues(), capTouched });
+  const hasInput = hasChargerInput(prefs, { rows: chargerRowValues(), capTouched }) || prefs.minCost > 0 || prefs.maxCost > 0;
   $("newChargerBtn").hidden = !hasInput;
   if (hasInput) dropChargerUndo();
 }
@@ -1514,11 +1529,11 @@ function offerNewCharger() {
 // --- A price filled from a screenshot (pricePreview.js) ---------------------------
 //
 // Apply replaces each part of the charger's prices the preview set: the
-// energy pricing, the service fee, the station time rows, the tax rows. A part
-// it did not mention keeps what the user entered (the preview names it), and
-// the speed stays, since a price screen rarely shows it. The charger as it was
-// is kept, nodes and all like New charger's undo, until the user changes the
-// charger again.
+// energy pricing, the service fee, the minimum and maximum cost, the station
+// time rows, the tax rows. A part it did not mention keeps what the user
+// entered (the preview names it), and the speed stays, since a price screen
+// rarely shows it. The charger as it was is kept, nodes and all like New
+// charger's undo, until the user changes the charger again.
 let priceUndo = null;
 // The screenshot feature's handle, once it has loaded: { reset }.
 let pricePreviewApi = null;
@@ -1526,11 +1541,12 @@ let pricePreviewApi = null;
 let nearApi = null;
 
 // What the result keeps saying about a filled price until New charger, Undo or
-// the next Apply: the charger's minimum and maximum per session, which the
-// calculator bills (calc.js chargeCurve); a currency the fill switched to, until
-// the user has looked at the gas price that was not converted; and prices a
-// looked-up charger lists that the calculator couldn't hold (`missing`, each
-// with `done`: null until the user adds it or says it doesn't apply).
+// the next Apply: a minimum or maximum per session the price showed but we
+// couldn't read (`limits.unread`; read ones go in the Minimum and Maximum cost
+// boxes instead); a currency the fill switched to, until the user has looked
+// at the gas price that was not converted; and prices a looked-up charger
+// lists that the calculator couldn't hold (`missing`, each with `done`: null
+// until the user adds it or says it doesn't apply).
 let priceNotes = { limits: null, currencyFrom: null, missing: [] };
 
 // The calculator's speed may be set from a charger's listing only for a car
@@ -1579,7 +1595,10 @@ function applyPriceFill(fill, { currency, limits = null, missing = [] } = {}) {
   // says so until the user edits it.
   const from = prefs.currency;
   if (currency && currency !== from) setCurrency(currency);
-  priceNotes = { limits, currencyFrom: currency && currency !== from ? from : null, missing: missing.map((x) => ({ ...x, done: null })) };
+  // The minimum and maximum go in their boxes under Fees, where the user can
+  // see and change them; the notes keep any limit we couldn't read.
+  const { min: filledMin = null, max: filledMax = null, unread = [] } = limits ?? {};
+  priceNotes = { limits: [].concat(unread).length ? { unread } : null, currencyFrom: currency && currency !== from ? from : null, missing: missing.map((x) => ({ ...x, done: null })) };
   const cur = prefs.currency;
   if (fill.rateMode) {
     $("touRows").replaceChildren();
@@ -1604,6 +1623,12 @@ function applyPriceFill(fill, { currency, limits = null, missing = [] } = {}) {
     for (const t of fill.taxes) addTaxRow(t.label, numText(t.pct, 3));
   }
   if (fill.sessionFee !== undefined) prefs = { ...prefs, sessionFee: fill.sessionFee };
+  // A limit read off the price, or none where the source lists every part
+  // (fill.minCost or fill.maxCost 0). Otherwise each box keeps what the user entered.
+  const minCost = filledMin > 0 ? filledMin : fill.minCost;
+  const maxCost = filledMax > 0 ? filledMax : fill.maxCost;
+  if (minCost !== undefined) prefs = { ...prefs, minCost };
+  if (maxCost !== undefined) prefs = { ...prefs, maxCost };
   if (fill.powerKw > 0 && speedSettable()) prefs = { ...prefs, powerKw: fill.powerKw };
   chargeCapMin = null;
   capTouched = false;
@@ -1611,7 +1636,7 @@ function applyPriceFill(fill, { currency, limits = null, missing = [] } = {}) {
   applyRateMode();
   paintChargerFields();
   updatePresetActive();
-  if (fill.sessionFee > 0 || fill.timeTiers?.length || fill.taxes?.length) $("chargerFees").open = true;
+  if (fill.sessionFee > 0 || minCost > 0 || maxCost > 0 || fill.timeTiers?.length || fill.taxes?.length) $("chargerFees").open = true;
   // What the user has entered, as filled, for each price they must enter
   // themselves: "I've entered it" waits for a change.
   priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (x.needsEntry ? { ...x, sig: entrySig(x.component) } : x)) };
@@ -1710,7 +1735,7 @@ function undoPriceFill() {
   priceUndo = null;
   if (taken.prefs.currency !== prefs.currency) setCurrency(taken.prefs.currency);
   priceNotes = taken.notes;
-  prefs = restoreCharger(prefs, taken.prefs);
+  prefs = { ...restoreCharger(prefs, taken.prefs), minCost: taken.prefs.minCost ?? 0, maxCost: taken.prefs.maxCost ?? 0 };
   rateMode = taken.rateMode;
   chargeCapMin = taken.chargeCapMin;
   capTouched = taken.capTouched;
@@ -2063,8 +2088,8 @@ function showCopyToast(message) {
 function attachEvents() {
   // Before render's listener, so the render it triggers no longer shows the note.
   $("gasPrice").addEventListener("input", () => { priceNotes = { ...priceNotes, currencyFrom: null }; });
-  const liveIds = ["gasPrice", "yourRate", "mpg", "miPerKwh", "batteryKwh", "sessionFee", "powerKw"];
-  for (const id of liveIds) $(id).addEventListener("input", render);
+  const liveIds = ["gasPrice", "yourRate", "mpg", "miPerKwh", "batteryKwh", "sessionFee", "minCost", "maxCost", "powerKw"];
+  for (const id of liveIds) $(id)?.addEventListener("input", render);
   // A speed the user typed or picked is theirs, even 6.6: a looked-up
   // charger's listed speed doesn't replace it (speedSettable).
   $("powerKw").addEventListener("input", () => { powerTouched = true; });
@@ -2346,6 +2371,8 @@ function attachEvents() {
   wireInfo("batteryInfoBtn", "batteryInfoNote");
   wireInfo("powerInfoBtn", "powerInfoNote");
   wireInfo("timeFeeInfoBtn", "timeFeeInfoNote");
+  wireInfo("minCostInfoBtn", "minCostInfoNote");
+  wireInfo("maxCostInfoBtn", "maxCostInfoNote");
   wireInfo("taxInfoBtn", "taxInfoNote");
 
   // Bookkeeping only: opening here hid the actions row for a Tab passing through.

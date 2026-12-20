@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip } from "../js/cardUi.js";
+import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip, chargerLimits } from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed, chargeCurve } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
@@ -1176,6 +1176,20 @@ test("a charge billed at the minimum gets a verdict on the minimum", () => {
 test("the details name a total set by the minimum", () => {
   const view = advanced({ session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" } });
   assert.equal(view.total.text, "$3.25 (minimum)", "the user should see why the total is more than the charge");
+});
+
+// The Minimum and Maximum cost boxes are the limits the result bills.
+test("the Minimum and Maximum cost boxes are the limits billed", () => {
+  assert.deepEqual(chargerLimits(3.49, 10.25, null), { min: 3.49, max: 10.25 }, "a minimum and a maximum in the boxes should both bind");
+  assert.deepEqual(chargerLimits(0, 10.25, null), { min: null, max: 10.25 }, "a maximum alone should bind");
+  assert.equal(chargerLimits(0, 0, null), null, "both boxes at 0 with nothing unread is no limit at all");
+});
+
+// A box with an amount answers the unread limit of its own kind, and only that one.
+test("a limit box answers an unread limit of its kind only", () => {
+  assert.deepEqual(chargerLimits(3.49, 0, { unread: ["floor", "cap"] }), { min: 3.49, max: null, unread: ["cap"] }, "a typed minimum settles the minimum, not the maximum");
+  assert.deepEqual(chargerLimits(0, 10.25, { unread: ["floor", "cap"] }), { min: null, max: 10.25, unread: ["floor"] }, "a typed maximum settles the maximum, not the minimum");
+  assert.deepEqual(chargerLimits(0, 0, { unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the boxes empty the result should still ask about the minimum");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------

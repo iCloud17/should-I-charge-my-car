@@ -119,13 +119,18 @@ export function closePreview({ restoreFocus = true } = {}) {
 }
 
 // The parts of the charger the user has filled that this plan leaves alone.
-function keptParts(fill) {
+// `limits` are the ones Apply would keep (limitsFor): a minimum or maximum
+// among them replaces its box under Fees.
+function keptParts(fill, limits) {
   const typed = (sel) => [...document.querySelectorAll(sel)].some((el) => el.value.trim() !== "");
+  const above0 = (id) => Number(String($(id)?.value ?? "").replace(",", ".")) > 0;
   const mode = document.querySelector('input[name="rateMode"]:checked')?.value;
   const energyTyped = mode === "flat" ? $("yourRate").value.trim() !== "" : typed(mode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
   return [
     !fill.rateMode && energyTyped && "energy rate",
-    fill.sessionFee === undefined && Number(String($("sessionFee").value).replace(",", ".")) > 0 && "service fee",
+    fill.sessionFee === undefined && above0("sessionFee") && "service fee",
+    fill.minCost === undefined && !(limits?.min > 0) && above0("minCost") && "minimum cost",
+    fill.maxCost === undefined && !(limits?.max > 0) && above0("maxCost") && "maximum cost",
     !fill.timeTiers && typed("#timeFeeRows .tf-rate") && "station time",
     !fill.taxes && typed("#taxRows .tax-pct") && "taxes",
   ].filter(Boolean);
@@ -242,7 +247,7 @@ function render() {
     ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && answered.includes(s.item.line))) }
     : plan, cur);
   if (plan.fill && !plan.blocked) {
-    const kept = keptParts(plan.fill);
+    const kept = keptParts(plan.fill, limitsFor(plan));
     if (kept.length) words.checks.push(`${source.kept}: ${kept.join(", ")}.`);
   }
   if (current.pending && current.pending !== opts.currency()) {

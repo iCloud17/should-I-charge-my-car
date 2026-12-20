@@ -151,6 +151,10 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   }
   if (fill.sessionFee === undefined && done.session && !notUsed(["sessionNotUsed"]) && !plan.checks.some((c) => c.kind === "daySession")) fill.sessionFee = 0;
   if (fill.timeTiers === undefined && done.time && !items.some((i) => i.kind === "time")) fill.timeTiers = [];
+  // A read limit is filled from the preview's limits; none listed clears its
+  // box. A maximum per some hours isn't one per session, so it clears it too.
+  if (done.limits && !items.some((i) => i.kind === "floor")) fill.minCost = 0;
+  if (done.limits && !items.some((i) => i.kind === "cap" && i.unit === "session")) fill.maxCost = 0;
 
   const speed = speedOf(quote.station, speedSettable);
   plan.speed = speed;
