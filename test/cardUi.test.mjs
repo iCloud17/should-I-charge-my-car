@@ -757,6 +757,7 @@ test("stopping early only claims to skip a pricier rate when a later rate costs 
   assert.match(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 30, rate: 0.6 }]).note, /pricier later rate/, "a rate that rises after the stop is the one skipped");
   assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 120, rate: 0.6 }]).note, /pricier/, "a rise after the full charge ends is never paid, so it is not skipped");
   assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 30, rate: 0.6 }, { start: 30, rate: 0.05 }]).note, /pricier/, "a rise replaced by a cheaper row at the same minute is never billed");
+  assert.doesNotMatch(chargeForSlider(60.00000000000006, 20, false, [{ start: 0, rate: 0.1 }, { start: 60, rate: 0.6 }]).note, /pricier/, "a rise at the minute an hour-long charge ends is never paid");
 });
 
 test("a 10-minute full charge ends the track, with the handle at the end", () => {
