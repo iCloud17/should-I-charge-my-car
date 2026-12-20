@@ -255,16 +255,17 @@
       </div>
       <!-- Read the price off a screenshot of the charger's app or screen. Read
            on this phone; the image never leaves it. Nothing changes until
-           Apply, and Undo puts the charger back. Its file box (#shotFile) sits
+           Apply, and Undo puts the charger back. A screenshot, its text or a
+           charger's link can also be pasted anywhere on the page. One way of
+           getting a price is on screen at a time. Its file box (#shotFile) sits
            outside the tile, so the tile still holds exactly what New charger
            clears. Hidden until js/shotImport.js or js/nearImport.js has loaded
            (main.js loads each on its own), and each shows only its own
            buttons, so a copy that fails to load leaves no dead button.
            Find nearby price asks before it sends anything (nearImport.js). -->
       <div class="shot" id="shotImport" hidden>
-        <div class="shot__bar">
-          <button type="button" class="pill shot__btn" id="shotPickBtn" hidden><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>Read price from a screenshot</button>
-          <button type="button" class="pill shot__btn" id="shotPasteBtn" hidden>Paste</button>
+        <div class="shot__bar shot__bar--main">
+          <button type="button" class="pill shot__btn" id="shotPickBtn" hidden><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>Read a screenshot</button>
           <button type="button" class="pill shot__btn" id="nearFindBtn" aria-describedby="nearFindNote" hidden><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>Find nearby price</button>
         </div>
         <p class="hint shot__note" id="nearFindNote" hidden>ChargePoint &middot; US and Canada</p>
@@ -571,7 +572,7 @@
     </form>
   </dialog>
 
-  <!-- The screenshot picker for "Read price from a screenshot". Out of the
+  <!-- The screenshot picker for "Read a screenshot". Out of the
        Charger tile, whose inputs are exactly what New charger clears, and out
        of sight: the button in the tile opens it. -->
   <input type="file" id="shotFile" class="shot__file" accept="image/*" tabindex="-1" aria-hidden="true" />

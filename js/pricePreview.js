@@ -26,13 +26,25 @@ let opts = null;
 let api = null;
 
 // Text a source can take before it is read as prices: a pasted station link
-// is a lookup, not a price list. The Paste button and a page paste both ask.
+// is a lookup, not a price list. A page paste asks.
 const takers = [];
 export function takeText(fn) {
   takers.push(fn);
 }
 export function offerText(text) {
   return takers.some((fn) => fn(text));
+}
+
+// One way of getting a price is on screen at a time. Each source says what
+// it puts away when the user turns to another (`onSwitch`), and calls
+// `switchTo` first thing when the user starts on it: before it takes its
+// ticket, so what the others close can't end the new one.
+const sources = new Map();
+export function onSwitch(name, putAway) {
+  sources.set(name, putAway);
+}
+export function switchTo(name) {
+  for (const [other, putAway] of sources) if (other !== name) putAway();
 }
 // The source of the price the undo would take back.
 let lastSource = null;
@@ -45,7 +57,7 @@ let lastSource = null;
 let current = null;
 
 // Every start of a lookup and every close takes a new ticket, so work that
-// finishes late (a clipboard read, a download) can tell it was overtaken.
+// finishes late (a pasted screenshot, a download) can tell it was overtaken.
 let ticketNow = 0;
 export const takeTicket = () => ++ticketNow;
 export const ticketValid = (ticket) => ticket === ticketNow;

@@ -171,10 +171,21 @@ test("no module uses logical assignment operators", () => {
   }
 });
 
-// The Paste button offers its text to a link lookup before reading it as prices.
+// Text pasted on the page is offered to the link lookup before it is read as prices.
 test("pasted text is offered to the link lookup before it is read as prices", () => {
-  const body = bodyOf(stripComments(read("../js/shotImport.js")), "pasteFromClipboard");
-  assert.match(body, /!offerText\(text\)\) readText\(/, "a copied ChargePoint link must reach the link lookup from the Paste button");
+  const body = bodyOf(stripComments(read("../js/shotImport.js")), "onPaste");
+  assert.match(body, /if \(!offerText\(text\)\) \{\s*switchTo\("shot"\);\s*readText\(/, "a pasted ChargePoint link must reach the link lookup before the screenshot reader");
+});
+
+// Starting one way of getting a price puts the other away first, before it takes its ticket.
+test("each way of getting a price puts the others away before it starts", () => {
+  const shot = stripComments(read("../js/shotImport.js"));
+  assert.match(bodyOf(shot, "pick"), /^function pick\(\) \{\s*switchTo\("shot"\);\s*const ticket = takeTicket\(\)/, "Read a screenshot must close the nearby list before its ticket");
+  assert.match(shot, /onSwitch\("shot", putAway\)/, "Find nearby price must be able to close a screenshot's preview");
+  const near = stripComments(read("../js/nearImport.js"));
+  assert.match(bodyOf(near, "find"), /^function find\(\) \{\s*switchTo\("near"\);/, "Find nearby price must close a screenshot's preview first");
+  assert.match(bodyOf(near, "takeLink"), /switchTo\("near"\);\s*endNear\(\);/, "a pasted link must close a screenshot's preview");
+  assert.match(near, /onSwitch\("near", endNear\)/, "a screenshot must be able to close the nearby list");
 });
 
 // The nearby source loads only beside a preview that can ask its questions.

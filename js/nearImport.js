@@ -12,7 +12,7 @@
 // charger, and replacing or closing the preview a lookup is for.
 
 import { $ } from "./ui.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, takeText, PREVIEW_FEATURES } from "./pricePreview.js";
+import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, takeText, onSwitch, switchTo, PREVIEW_FEATURES } from "./pricePreview.js";
 import { PROVIDERS, providerById, stationFromLink, nearbyProviders, planStationPrice, describeStationPlan } from "./stationPrice.js";
 import { CONSENT_KEY, hasConsent, giveConsent, revokeConsent, rememberedChoices, rememberChoices, clearAll } from "./consent.js";
 
@@ -27,7 +27,7 @@ const LOCATION_DEADLINE_MS = 20000;
 // Beyond this, the nearest charger listed may not be the one the user is at.
 const ROUGH_FIX_M = 500;
 
-const OFFLINE = "You're offline. Paste the price text, or type the price from the charger's screen.";
+const OFFLINE = "You're offline. Type the price from the charger's screen, or read it from a screenshot.";
 
 let opts = null;
 // The one lookup running now: { controller, ticket, handle, authorized, kind },
@@ -120,7 +120,7 @@ function fail(text, actions = []) {
 
 const tryAgain = () => ({ label: "Try again", run: () => retry?.() });
 const otherChargers = () => (shown ? [{ label: "Other chargers", run: () => showList(null) }] : []);
-const PASTE_OR_TYPE = "Paste a charger's link from its app, or type the price from the charger's screen.";
+const OTHER_WAYS = "Type the price from the charger's screen, or read it from a screenshot.";
 
 // Why a lookup failed, in words the user can act on.
 function failFor(error, provider) {
@@ -169,12 +169,13 @@ function consentText(networks) {
 // Find nearby price, and [Try again] after a search: asks first unless every
 // network named has the user's yes now.
 function find() {
+  switchTo("near");
   retry = find;
   // A new search: a charger's price still on screen from the last one goes,
   // so the list and an old Apply are never shown together.
   closeOurs();
   if (navigator.onLine === false) return fail(OFFLINE, [tryAgain()]);
-  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return fail(`This browser can't share your location. ${PASTE_OR_TYPE}`);
+  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return fail(`This browser can't share your location. ${OTHER_WAYS}`);
   const networks = nearbyNetworks();
   if (!networks.every((p) => hasConsent(p.id))) {
     return ask(consentText(networks), "Find chargers", () => {
@@ -201,7 +202,7 @@ function locate({ authorized = false } = {}) {
     return true;
   };
   const timer = setTimeout(() => {
-    if (settle()) fail(`Your location didn't come through. Try again, or ${PASTE_OR_TYPE.toLowerCase()}`, [tryAgain()]);
+    if (settle()) fail(`Your location didn't come through. Try again, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
   }, LOCATION_DEADLINE_MS);
   run.controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   navigator.geolocation.getCurrentPosition((pos) => {
@@ -209,7 +210,7 @@ function locate({ authorized = false } = {}) {
   }, (error) => {
     if (!settle()) return;
     if (error?.code === 1) fail("Location is off for this site. Turn it on in your browser's site settings, then try again.", [tryAgain()]);
-    else fail(`Your location didn't come through. Try again, or ${PASTE_OR_TYPE.toLowerCase()}`, [tryAgain()]);
+    else fail(`Your location didn't come through. Try again, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
   }, LOCATION);
 }
 
@@ -217,9 +218,9 @@ async function listNearby(here, accuracy, run) {
   const covering = nearbyProviders(here);
   if (!covering.length) {
     // In a network's area with its servers switched off: not "only in".
-    if (nearbyNetworks().some((p) => p.inArea?.(here))) return fail(`Finding chargers nearby isn't available here yet. ${PASTE_OR_TYPE}`);
+    if (nearbyNetworks().some((p) => p.inArea?.(here))) return fail(`Finding chargers nearby isn't available here yet. ${OTHER_WAYS}`);
     const areas = listing([...new Set(nearbyNetworks().map((p) => p.area).filter(Boolean))]);
-    return fail(`Finding chargers nearby works in the ${areas} only. ${PASTE_OR_TYPE}`);
+    return fail(`Finding chargers nearby works in the ${areas} only. ${OTHER_WAYS}`);
   }
   // Read again: "Stop" in another tab counts at once.
   const networks = covering.filter((p) => allowedFor(run, p)());
@@ -238,7 +239,7 @@ async function listNearby(here, accuracy, run) {
   if (!stations.length) {
     return fail(partial
       ? "No chargers came back, and a server didn't answer, so some may be missing. Try again in a moment."
-      : `No chargers were found near you. Try again from the charger, or ${PASTE_OR_TYPE.toLowerCase()}`, [tryAgain()]);
+      : `No chargers were found near you. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
   }
   const notes = ["Match the name on your charger."];
   if (partial) notes.push("Some chargers may be missing: a server didn't answer.");
@@ -394,12 +395,13 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
 
 // --- A pasted station link ---------------------------------------------------
 
-// A station link, from a page paste or the Paste button: ask before sending
-// its number. True when the text was a link this feature took.
+// A station link pasted on the page: ask before sending its number. True
+// when the text was a link this feature took.
 function takeLink(text) {
   const ref = stationFromLink(text ?? "");
   const provider = ref && providerById(ref.provider);
   if (!provider) return false;
+  switchTo("near");
   endNear();
   retry = () => lookUp(provider, ref);
   ask(`Look up ${provider.label} charger ${ref.id}? This sends its number to ${provider.recipient}.`, "Look up", () => lookUp(provider, ref));
@@ -448,6 +450,9 @@ export function initNearImport(options) {
   // New charger: the next stop. A list or a lookup from the last one goes.
   $("newChargerBtn")?.addEventListener("click", endNear);
   takeText(takeLink);
+  // A screenshot taken up: this feature's question, list and lookup go. The
+  // Stop link stays while the yes does.
+  onSwitch("near", endNear);
   window.addEventListener("paste", onPaste, true);
   // A stop in another tab ends everything here that depended on the yes.
   window.addEventListener("storage", (event) => {

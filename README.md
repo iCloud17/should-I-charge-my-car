@@ -20,7 +20,7 @@ The price on the charger is rarely the whole bill. Session fees, hourly fees and
 
 1. **Pick your car.** Search 176 plug-in hybrid models, or choose &ldquo;My own car&rdquo; to enter your own numbers for any car.
 2. **Enter the local gas price.** What you&rsquo;d pay at the pump right now.
-3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists. Or tap **Read price from a screenshot** and pick or paste a screenshot of the charger app's price screen: the app reads it on your phone, shows what it found, and fills the fields when you tap Apply.
+3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists. Or tap **Read a screenshot** and pick a screenshot (or paste one anywhere on the page) of the charger app's price screen: the app reads it on your phone, shows what it found, and fills the fields when you tap Apply.
 4. **Read the verdict.** Charge it, Toss-up, Use gas, or Charge briefly, with what you really pay per kWh, the break-even price, and how much you save or overpay per mile.
 
 That&rsquo;s it. Your cars, the gas price and your settings save on your device, so next time it&rsquo;s glance-and-go, even offline. The battery sliders and the charger&rsquo;s rate, fees and speed start fresh each visit, since those are facts about the stop you&rsquo;re at. At the next stop, **New charger** clears the last charger&rsquo;s details in one tap.

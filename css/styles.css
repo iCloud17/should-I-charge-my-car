@@ -1043,10 +1043,13 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   clip-path: inset(50%);
 }
 
-/* --- Read price from a screenshot --- */
+/* --- Read a screenshot, Find nearby price --- */
 #chargerTile > .charger-head + .shot { margin-top: 6px; }
-#chargerTile > .shot + #rateMode { margin-top: 10px; }
+/* Whatever follows the block (a price not included, the energy modes) starts clear of it. */
+#chargerTile > .shot:not([hidden]) { margin-bottom: 12px; }
 .shot__bar { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The ways in: side by side and the same width when both fit, stacked when not. */
+.shot__bar--main > .shot__btn { flex: 1 1 0; min-width: max-content; white-space: nowrap; }
 .shot__btn { position: relative; gap: 7px; min-height: 44px; padding: 6px 14px 6px 12px; }
 .shot__btn::before { content: ""; position: absolute; inset: -5px -1px; }
 .shot__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1104,7 +1107,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .shot__choice > .shot__bar, .shot__choice { display: flex; flex-wrap: wrap; gap: 8px; }
 .shot__choice > .shot__sub { flex-basis: 100%; margin-top: 0; }
 .shot__radio[aria-checked="true"]::after { content: "\2713"; content: "\2713" / ""; }
-.near { margin-top: 8px; }
+.near { margin-top: 10px; }
 .near__ask, .near__error { padding: 10px; border-radius: var(--radius-sm); background: var(--card); border: 1px solid var(--line); }
 .near__ask-text, .near__error-text { margin: 0 0 10px; font-size: 13px; line-height: 1.45; }
 .near__ask .btn { min-height: 44px; padding: 10px 14px; font-size: 14px; }
@@ -1118,8 +1121,9 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .near__row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .near__name { font-weight: 700; font-size: 14px; }
 .near__meta { font-size: 12px; color: var(--muted); }
-.near__stop { display: inline-block; margin-top: 8px; min-height: 44px; }
-.price-missing { margin-top: 8px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--close); font-size: 13px; line-height: 1.45; }
+.near__stop { display: inline-block; margin-top: 4px; min-height: 44px; }
+.near__stop:first-child { margin-top: 0; }
+.price-missing { margin-bottom: 12px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--close); font-size: 13px; line-height: 1.45; }
 .price-missing__item + .price-missing__item { margin-top: 10px; }
 .price-missing__text { margin: 0 0 8px; }
 .price-missing__done { margin: 0; color: var(--muted); }
