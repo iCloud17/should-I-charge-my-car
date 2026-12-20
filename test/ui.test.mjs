@@ -25,6 +25,7 @@ test("a thousands comma typed in yen, won or rupees is fifteen hundred, not 1.5"
   assert.equal(parseNum("1,50,000", "\u20B9"), 150000, "an Indian lakh grouping was not read as a whole number");
   assert.equal(committedNumText("1,500", PRICE_DIGITS, "\u00A5"), "1500", "leaving the box rewrote ¥1,500 as 1.5");
   assert.equal(parseNum("18,5", "\u20B9"), 18.5, "a comma that can't be grouping still reads as a decimal");
+  assert.equal(parseNum("0,590", "\u00A5"), 0.59, "a leading zero is never a thousands group");
 });
 
 // Euro gas prices have three decimals ("1,789 €/L"), so the decimal comma must keep working outside yen, won and rupees.

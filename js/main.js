@@ -86,15 +86,17 @@ const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCo
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const shownCarNumbers = MyCars.shownCarNumbers || savedCarNumbers;
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
+// The boxes that hold an amount of money, whose reading can depend on the currency.
+const moneyCurrency = (el) => (el.matches("#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate") ? prefs.currency : undefined);
 const committedFieldText = UI.committedNumText
-  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, prefs.currency)
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, moneyCurrency(el))
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
   const system = prefs.units;
   const read = (id, toCanonical) =>
-    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text, prefs.currency)));
+    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text, moneyCurrency($(id)))));
   const asTyped = (v) => v;
 
   return {

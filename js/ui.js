@@ -14,7 +14,8 @@
 export const $ = (id) => document.getElementById(id);
 
 // Yen, won and rupee prices are written with thousands commas and a decimal
-// point, so in those currencies "1,500" is fifteen hundred, not 1.5.
+// point, so in those currencies "1,500" is fifteen hundred, not 1.5. Pass the
+// currency for money only: a battery size or a tax is not written that way.
 const COMMA_GROUPS = new Set(["\u00A5", "\u20A9", "\u20B9"]);
 
 export function parseNum(value, currency) {
@@ -25,7 +26,7 @@ export function parseNum(value, currency) {
   // becoming 123 / 3.8).
   let s = String(value).trim().replace(/^[$€£¥\s]+/, "");
   if (!/^-?[\d.,]+$/.test(s)) return NaN; // digits + separators only
-  if (COMMA_GROUPS.has(currency) && /^-?\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d*)?$/.test(s)) s = s.replace(/,/g, "");
+  if (COMMA_GROUPS.has(currency) && /^[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d*)?$/.test(s)) s = s.replace(/,/g, "");
   // Whichever separator appears last is the decimal point; the other is a
   // thousands grouping. This lets decimal-comma locales enter prices.
   const lastComma = s.lastIndexOf(",");
