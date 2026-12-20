@@ -1562,18 +1562,19 @@ test("source guard: render() prices with the checked mode alone, and never falls
 // Without showEffective the card says "You pay" with m.yourRate (cardUi.js),
 // and outside Flat that is the Flat price hidden in Energy rate. So Time of
 // day and By duration always show the effective rate, and Flat shows it only
-// when fees make it differ. Run, not scanned: the statement is lifted out of
-// render() with rateMode and hasFees in scope. Per mode: [no fees, fees].
+// when fees or the charger's minimum make it differ. Run, not scanned: the
+// statement is lifted out of render() with rateMode, hasFees and session in
+// scope. Per mode: [no fees, fees].
 const SHOWS_EFFECTIVE = { flat: [false, true], tod: [true, true], dur: [true, true] };
 
-function effectiveShownIn(src) {
+function effectiveShownIn(src, session = {}) {
   const line = bodyOf(src, "render").match(/^  const showEffective = [^\n]*;$/m)?.[0];
   if (!line) return { error: "render() has no one-line `const showEffective = ...;` for effectiveShownIn to lift" };
   try {
-    const lift = new Function("rateMode", "hasFees", `${line}\nreturn showEffective;`);
-    return Object.fromEntries(Object.keys(SHOWS_EFFECTIVE).map((mode) => [mode, [false, true].map((hasFees) => lift(mode, hasFees))]));
+    const lift = new Function("rateMode", "hasFees", "session", `${line}\nreturn showEffective;`);
+    return Object.fromEntries(Object.keys(SHOWS_EFFECTIVE).map((mode) => [mode, [false, true].map((hasFees) => lift(mode, hasFees, session))]));
   } catch (e) {
-    return { error: `${e}. effectiveShownIn runs the line with only rateMode and hasFees in scope: give it any new name` };
+    return { error: `${e}. effectiveShownIn runs the line with only rateMode, hasFees and session in scope: give it any new name` };
   }
 }
 
@@ -1597,6 +1598,8 @@ test("source guard: outside Flat, render() shows the effective rate, never the F
     SHOWS_EFFECTIVE,
     "render() no longer shows the effective rate on every Time of day and By duration card: with no fees the card says \"You pay\" with the Flat price hidden in Energy rate, so filling one option changes another (Baadal's question)",
   );
+  // A Flat charge billed at the charger's minimum costs more per kWh than the rate typed.
+  assert.deepEqual(effectiveShownIn(read("../js/main.js"), { limitApplied: "min" }).flat, [true, true], "a total set by the minimum must not be quoted as the Flat rate, which is less than what each kWh costs");
 });
 
 // The declarations of the rule with exactly this selector, in source order,

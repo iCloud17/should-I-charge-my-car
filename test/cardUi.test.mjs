@@ -1134,7 +1134,8 @@ test("the best-value tip names a free first hour", () => {
 
 // --- A charger's minimum and maximum per session -------------------------------
 
-// A charge under the charger's minimum costs the minimum, so the card leads with it.
+// A calc.js cached from before it billed limits leaves the total under the
+// minimum; the card then leads with the minimum and gives no verdict.
 test("a charge under the minimum shows the minimum and gives no verdict", () => {
   const c = card({ be: 0.35, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
   assert.equal(c.headline, "At least $3.25", "the user pays the minimum, not the $1.00 the energy costs");
@@ -1161,6 +1162,20 @@ test("a charge over the maximum shows the maximum and gives no verdict", () => {
 test("the cost-only card also leads with a binding minimum", () => {
   const c = card({ be: NaN, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
   assert.equal(c.headline, "At least $3.25", "the cost shown must be what the user pays");
+});
+
+// A total billed at the minimum (calc.js) is what the user pays, so it gets a verdict on that price.
+test("a charge billed at the minimum gets a verdict on the minimum", () => {
+  const c = card({ be: 0.4667, effective: 0.325, session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" }, limits: { min: 3.25, max: null } });
+  assert.equal(c.counted, true, "a verdict on the price the user pays should be shown and counted");
+  assert.notEqual(c.verdict, "none", "the minimum is the price, so the card can compare it with gas");
+  assert.equal(c.limitBound?.applied, true, "the card should say the minimum set the price, for the note under it");
+});
+
+// The total in the details says when it is the charger's minimum.
+test("the details name a total set by the minimum", () => {
+  const view = advanced({ session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" } });
+  assert.equal(view.total.text, "$3.25 (minimum)", "the user should see why the total is more than the charge");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------

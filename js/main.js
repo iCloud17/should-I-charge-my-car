@@ -196,7 +196,10 @@ function render() {
   // Where the energy rate changes, so the curve bills each change at its minute.
   const rateChangeMin = durTiers ? durTiers.map((t) => t.start) : [];
   const rateChangeClock = schedule ? schedule.map((p) => p.start) : [];
-  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin, rateChangeMin, rateChangeClock };
+  // The charger's minimum and maximum per session bound what it bills.
+  const minTotal = priceNotes.limits?.min ?? 0;
+  const maxTotal = priceNotes.limits?.max ?? Infinity;
+  const curveArgs = { batteryKwh: m.batteryKwh, startPct: m.startPct, targetPct: m.targetPct, powerKw: drawKw, rateOf, sessionFee: m.sessionFee, timeTiers, taxRate, breakeven: be, startClockMin, rateChangeMin, rateChangeClock, minTotal, maxTotal };
 
   // Full charge first: its duration is the far end of the "charge for" slider.
   const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
@@ -208,8 +211,9 @@ function render() {
   // effective price is flat and stopping early changes nothing.
   const canStopEarly = hasTimeTiers || rateMode === "dur";
 
-  // A minimum or maximum per session the calculator doesn't apply makes every
-  // "stop here" tip unsafe: a short stop under the minimum costs the minimum.
+  // A minimum or maximum per session makes every "stop here" tip unsafe: the
+  // tips say how long a charge stays worth it, and a stop short enough to fall
+  // under the minimum costs more per kWh than a longer one.
   const limits = priceNotes.limits;
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
@@ -251,7 +255,9 @@ function render() {
   const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee, feesLeftOut);
 
   const effective = effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate });
-  const showEffective = rateMode !== "flat" || hasFees;
+  // A total set by the charger's minimum or maximum isn't the rate times the
+  // energy, so the card quotes what each kWh costs, as it does for fees.
+  const showEffective = rateMode !== "flat" || hasFees || Boolean(session.limitApplied);
 
   // --- Analytics: categorical funnel + feature usage (each once per session) ---
   if (Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh)) {
@@ -1521,7 +1527,7 @@ let nearApi = null;
 
 // What the result keeps saying about a filled price until New charger, Undo or
 // the next Apply: the charger's minimum and maximum per session, which the
-// calculator does not apply itself; a currency the fill switched to, until
+// calculator bills (calc.js chargeCurve); a currency the fill switched to, until
 // the user has looked at the gas price that was not converted; and prices a
 // looked-up charger lists that the calculator couldn't hold (`missing`, each
 // with `done`: null until the user adds it or says it doesn't apply).
@@ -1719,12 +1725,17 @@ function undoPriceFill() {
 // the headline already leads with one, and a currency switched without
 // converting the gas price.
 function priceNoteText({ limits, currencyFrom }, cur, limitBound) {
-  const leads = limitBound?.kind === "min" || limitBound?.kind === "max";
+  const leads = (limitBound?.kind === "min" || limitBound?.kind === "max") && !limitBound.applied;
   const parts = [];
-  // A known limit is said here unless the headline already leads with it; an
-  // unread one's card ("Check the minimum") doesn't, so a read maximum beside
-  // it is still said.
-  if (limits && !leads && (limits.min || limits.max)) {
+  // A limit the total was billed at says so, with what the charge alone comes
+  // to. Any other known limit is said here unless the headline already leads
+  // with it; an unread one's card ("Check the minimum") doesn't, so a read
+  // maximum beside it is still said.
+  if (limitBound?.applied) {
+    parts.push(limitBound.kind === "min"
+      ? `Priced at this charger's ${money(limitBound.amount, cur)} minimum per session. The charge alone comes to ${money(limitBound.total, cur)}.`
+      : `Priced at this charger's ${money(limitBound.amount, cur)} maximum per session. Without it, the charge would come to ${money(limitBound.total, cur)}.`);
+  } else if (limits && !leads && (limits.min || limits.max)) {
     const min = limits.min ? `at least ${money(limits.min, cur)}` : "";
     const max = limits.max ? `at most ${money(limits.max, cur)}` : "";
     parts.push(`This charger charges ${[min, max].filter(Boolean).join(" and ")} per session.`);

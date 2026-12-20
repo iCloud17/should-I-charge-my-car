@@ -634,3 +634,20 @@ test("limits that disagree are kept as neither, and named as in doubt", () => {
 test("a bare Min. label with a misread amount is flagged", () => {
   assert.deepEqual(readPriceText("Energy $0.30/kWh\nMin. 33.25").unreadLimits.map((u) => [u.kind, u.guess]), [["floor", 3.25]], "the minimum should be asked about, with $3.25 offered");
 });
+
+// The preview says a session minimum is billed and compared with gas, and names it with one colon.
+test("the preview says a short charge costs the minimum", () => {
+  const words = describePlan(planFor("Energy $0.30/kWh\nMinimum Cost: $3.49/session"), "$");
+  const line = words.used.find((l) => l.includes("3.49"));
+  assert.ok(line, "the minimum should be listed with what will be filled");
+  assert.match(line, /^Minimum Cost: \$3\.49/, "the label should read once, without a doubled colon");
+  assert.match(line, /costs the minimum/, "the preview should say a charge under it costs the minimum");
+  assert.doesNotMatch(words.shown.join(" "), /doesn't compare it with gas/, "the minimum is compared with gas now");
+});
+
+// With nothing to fill, a minimum is only shown, never listed as filled.
+test("a minimum with no price to fill is only shown", () => {
+  const words = describePlan(planFor("Minimum Cost: $3.49 per session"), "$");
+  assert.ok(!words.used.some((l) => l.includes("3.49")), "a minimum alone can't be applied, so it must not be listed as filled");
+  assert.ok(words.shown.some((l) => l.includes("3.49")), "the minimum should still be in view to type in");
+});

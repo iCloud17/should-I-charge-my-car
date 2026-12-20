@@ -123,7 +123,8 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   if (!owner) {
     // What could be read is listed to type in, with what couldn't, and the
     // limits and idle fee the charger lists, as plain prices.
-    if (plan.fill) more.shown.push(...describePlan(plan, cur).used);
+    // Limits are listed below, once, as plain prices.
+    if (plan.fill) more.shown.push(...describePlan({ ...plan, shown: [] }, cur).used);
     for (const s of plan.shown.filter((x) => ["floor", "cap", "idle"].includes(x.kind))) more.shown.push(`${s.item.label}: ${itemsText([s.item], cur)}`);
     plan.shown = [];
     plan.fill = null;

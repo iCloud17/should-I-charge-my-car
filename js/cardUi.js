@@ -213,17 +213,24 @@ function breakEvenSub(m, session, full, rateMode) {
 
 // The charger's minimum or maximum per session binds this charge: a total
 // under the minimum costs the minimum, one over the maximum costs the
-// maximum. The calculator applies neither, so a verdict would compare the
-// wrong price with gas. Null when neither binds or the charge isn't sized.
+// maximum. chargeCurve (calc.js) bills the limit, so the verdict judges what
+// the user pays and `applied` says the total is the limit's. A total still
+// past a limit came from a calc.js cached from before it billed them, and a
+// verdict on it would compare the wrong price with gas. Null when neither
+// binds or the charge isn't sized.
 export function limitBound(limits, session) {
   if (!limits || !(session.kwhFromCharger > 0) || !Number.isFinite(session.totalCost)) return null;
+  if (session.limitApplied === "min" || session.limitApplied === "max") {
+    return { kind: session.limitApplied, amount: session.totalCost, total: session.rawTotal, applied: true };
+  }
   const total = session.totalCost;
   if (limits.min > 0 && total < limits.min - 0.005) return { kind: "min", amount: limits.min, total };
   if (limits.max > 0 && total > limits.max + 0.005) return { kind: "max", amount: limits.max, total };
   return null;
 }
 
-// The card while a limit binds: the bound leads, and no verdict is given.
+// The card while a limit binds that the total doesn't hold: the bound leads,
+// and no verdict is given.
 function limitCard(bound, { cur, session, drawKw }) {
   const atLeast = bound.kind === "min";
   return {
@@ -341,6 +348,7 @@ export function cardFor(model) {
     worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut, limits = null, notIncluded = [],
   } = model;
   const bound = limitBound(limits, session);
+  const unbilled = bound && !bound.applied ? bound : null;
 
   if (!Number.isFinite(be)) {
     const haveCar = Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh);
@@ -355,7 +363,7 @@ export function cardFor(model) {
     if (costable && hasRate && buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
     if (hasRate && chargeIsSized) {
       if (notIncluded.length) return missingCard(notIncluded, model);
-      if (bound) return limitCard(bound, model);
+      if (unbilled) return limitCard(unbilled, model);
       // No gas price means no verdict, but the cost of the stop never needed one.
       return {
         verdict: "none",
@@ -379,6 +387,7 @@ export function cardFor(model) {
         worthTip: hiddenTip(),
         showBriefly,
         counted: false,
+        limitBound: bound,
       };
     }
     return {
@@ -422,7 +431,7 @@ export function cardFor(model) {
   if (nothingToCharge(m)) return nothingToChargeCard(m, true, showBriefly);
   if (buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
   if (notIncluded.length) return missingCard(notIncluded, model);
-  if (bound) return limitCard(bound, model);
+  if (unbilled) return limitCard(unbilled, model);
 
   const v = verdict(effective, be);
   const unread = unreadLimitAt(limits, v, be, session.kwhFromCharger > 0 && Number.isFinite(session.totalCost));
@@ -519,6 +528,7 @@ export function cardFor(model) {
     worthTip,
     showBriefly,
     counted: true,
+    limitBound: bound,
   };
 }
 
@@ -533,8 +543,9 @@ export function advancedFor(model) {
   const timeFeeRow = timeFee > 0
     ? { hidden: false, text: money(timeFee, cur) }
     : { hidden: true, text: null };
+  const limitWord = session.limitApplied === "min" ? " (minimum)" : session.limitApplied === "max" ? " (maximum)" : "";
   const totalRow = Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
-    ? { hidden: false, text: money(session.totalCost, cur) }
+    ? { hidden: false, text: `${money(session.totalCost, cur)}${limitWord}` }
     : { hidden: true, text: null };
 
   return {

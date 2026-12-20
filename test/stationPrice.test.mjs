@@ -259,3 +259,15 @@ test("a listed $0 energy price by the hour counts as the owner's price", () => {
   const p = plan({ currencyCode: "USD", energyFee: { fixedFee: { amount: 0, unit: "HOUR" } }, serviceFee: { amount: 0.25, unit: "SESSION" } });
   assert.ok(p.fill, "free energy by the hour, listed outright, should fill");
 });
+
+// With only ChargePoint's own fee to fill, nothing is applied and the minimum is listed once.
+test("a station with only the network's fee lists its minimum once", () => {
+  const p = planStationPrice({
+    status: "ready", station: { ref: { provider: "chargepoint", id: "7" }, name: "A" }, currency: "USD", choices: [], missing: [], notes: [],
+    read: { items: [{ kind: "session", amount: 0.25, unit: "session", label: "Guest fee", days: "all" }, { kind: "floor", amount: 3.49, unit: "session", label: "Minimum", days: "all" }], unread: [], currency: "$", currencies: ["$"] },
+  }, "$");
+  const words = describeStationPlan(p, "$");
+  assert.equal(p.fill, null, "the network's own fee alone is not the price of charging");
+  assert.equal(words.shown.join(" | ").match(/3\.49/g)?.length, 1, `the minimum should be listed exactly once, got: ${words.shown.join(" | ")}`);
+  assert.equal(words.used.length, 0, "nothing should be listed as filled when nothing is applied");
+});

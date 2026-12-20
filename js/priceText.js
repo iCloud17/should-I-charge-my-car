@@ -912,21 +912,25 @@ export function describePlan(plan, cur) {
   const limits = sessionLimits(plan);
   const unsure = limitsFromAmounts(limitAmounts(plan)).unsure;
   const disagrees = (kind, item) => unsure.includes(kind) && isSessionLimit(item);
-  const shown = plan.shown.map(({ kind, item, neverBinds }) => {
-    const label = item.label ? `${item.label}: ` : "";
+  // The session's minimum and maximum are billed (calc.js), so they go with
+  // the prices filled; with nothing to fill they are only shown.
+  const billedLimit = ({ kind, item, neverBinds }) => !disagrees(kind, item) && !neverBinds && isSessionLimit(item)
+    && ((kind === "floor" && limits?.min === item.amount) || (kind === "cap" && limits?.max === item.amount));
+  const labelOf = (item) => (item.label ? `${item.label.replace(/\s*:+\s*$/, "")}: ` : "");
+  const billedLines = plan.shown.filter(billedLimit).map(({ kind, item }) => `${labelOf(item)}${priceText(cur, item)}.${!fill ? ""
+    : kind === "floor" ? " A charge that comes to less costs the minimum." : " A charge that comes to more costs the maximum."}`);
+  if (fill) used.push(...billedLines);
+  const shown = (fill ? [] : billedLines).concat(plan.shown.filter((s) => !billedLimit(s)).map(({ kind, item, neverBinds }) => {
+    const label = labelOf(item);
     switch (kind) {
       case "cap": return disagrees("cap", item)
         ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
-        : limits?.max === item.amount
-        ? `${label}${priceText(cur, item)}. If a charge comes to more, the result says "At most ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
         : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it; a long charge may show more than you'd pay.`;
       case "floor": return disagrees("floor", item)
         ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
         : neverBinds
         ? `${label}${priceText(cur, item)}. The fees alone are ${moneyText(cur, fees)}, so it doesn't change the price.`
-        : limits?.min === item.amount
-          ? `${label}${priceText(cur, item)}. If a charge comes to less, the result says "At least ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
-          : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it.`;
+        : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it.`;
       case "idle": return `${label}${priceText(cur, item)}. Only if you stay plugged in after charging; not included.`;
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;
@@ -941,7 +945,7 @@ export function describePlan(plan, cur) {
       case "percent": return `${amountText(item.pct, 3)}% ("${item.line}"): we couldn't tell what this is for, so it isn't used.`;
       default: return `${label}${priceText(cur, item)}. Not used.`;
     }
-  });
+  }));
 
   const checks = plan.checks.map((c) => CHECK_TEXT[c.kind] ?? "").filter(Boolean);
   for (const c of plan.checks) {
