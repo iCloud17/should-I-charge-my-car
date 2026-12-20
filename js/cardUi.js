@@ -506,7 +506,7 @@ export function cardFor(model) {
     verdict: showBriefly ? "close" : (v === "unknown" ? "close" : v),
     // "Briefly" for a genuinely short stop, "partway" once it runs long.
     headline: showBriefly
-      ? (tip.min <= BRIEF_MAX_MIN ? "\u26A1 Charge briefly" : "\u26A1 Charge partway")
+      ? (tip.min <= BRIEF_MAX_MIN + 1e-6 ? "\u26A1 Charge briefly" : "\u26A1 Charge partway")
       : v === "worth" ? "\u26A1 Charge it" : v === "gas" ? "\u26FD Use gas" : "\u2248 Toss-up",
     // The sub always describes the CURRENT selection (updates live with the
     // slider), so it never disagrees with the price shown for it just below.

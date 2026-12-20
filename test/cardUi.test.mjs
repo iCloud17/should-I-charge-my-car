@@ -539,6 +539,14 @@ test("a long stop-early charge is partway, not briefly", () => {
   assert.equal(card({ tip: { ...TIP(), min: 61 }, showBriefly: true }).headline, "\u26A1 Charge partway");
 });
 
+// A price that jumps after exactly an hour makes a one-hour stop, and the hour worked out along the charge must still read as brief.
+test("a best-value stop at the hour a rate jumps reads as a brief charge", () => {
+  const prius = { mpg: 48, miPerKwh: 3.45, batteryKwh: 11.6, powerKw: 2.9 };
+  const tip = tipFor({ gasPrice: 4, car: prius, tiers: [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.6 }] });
+  assert.ok(tip, "no best-value tip, though the first hour is far cheaper than gas");
+  assert.equal(card({ tip, showBriefly: true }).headline, "\u26A1 Charge briefly", `a ${tip.min}-minute stop read as partway`);
+});
+
 test("when even a short charge loses, the card says so instead of a limit", () => {
   const c = card({ fullNotWorth: true, worthLimitMin: 45 });
   assert.deepEqual(c.timeNote, {

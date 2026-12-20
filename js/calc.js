@@ -44,8 +44,10 @@ export function verdict(pricePerKwh, breakeven, marginPct = 0.05) {
   if (Number.isNaN(pricePerKwh) || !Number.isFinite(breakeven) || breakeven < 0) return "unknown";
   if (breakeven === 0) return pricePerKwh > 0 ? "gas" : "close"; // free gas: charging can't win
   const band = breakeven * marginPct;
-  if (pricePerKwh <= breakeven - band) return "worth";
-  if (pricePerKwh >= breakeven + band) return "gas";
+  // A price averaged over a charge lands a hair either side of an exact edge; it counts as the edge.
+  const edge = 1e-9;
+  if (pricePerKwh <= breakeven - band + edge) return "worth";
+  if (pricePerKwh >= breakeven + band - edge) return "gas";
   return "close";
 }
 
