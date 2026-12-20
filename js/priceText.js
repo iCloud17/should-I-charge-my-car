@@ -139,12 +139,13 @@ function firstMatch(text, re, notAfter) {
   return null;
 }
 
-// "1,500" is a thousand and a half in one country and one and a half in
-// another, so a lone comma before three digits is not read as either.
-const toNumber = (s) => {
-  const t = String(s).replace(/[Oo]/g, "0");
-  return /^[1-9]\d{0,2},\d{3}$/.test(t) ? NaN : Number(t.replace(",", "."));
-};
+const toNumber = (s) => Number(String(s).replace(/[Oo]/g, "0").replace(",", "."));
+// A price of "1,500" is fifteen hundred in one country and one and a half in
+// another, so it is read as neither, and its line as unread.
+const grouped = (s) => /^[1-9]\d{0,2},\d{3}$/.test(String(s).replace(/[Oo]/g, "0"));
+const moneyNumber = (s) => (grouped(s) ? NaN : toNumber(s));
+const hasGroupedPrice = (line) => [...scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)].some((m) => grouped(m[2]))
+  || [...scan(line, PRICE_AFTER, NOT_AFTER.number)].some((m) => grouped(m[1]));
 const minutesOf = (n, unit) => (/^h/i.test(unit) ? n * 60 : n);
 
 // Minutes after midnight for "4:00 PM", "16:00", "4pm", "midnight", "noon".
@@ -223,15 +224,15 @@ export function findPrices(line) {
   for (const m of scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)) {
     if (!/\d/.test(m[2])) continue;
     const code = m[1] === "$" ? line.slice(0, m.index).match(CODE_BEFORE_DOLLAR)?.[1] : null;
-    if (code) add(m.index, m[0].length, toNumber(m[2]), DOLLAR_OF_CODE[code][0], DOLLAR_OF_CODE[code][1], DOLLAR_OF_CODE[code][1]);
-    else add(m.index, m[0].length, toNumber(m[2]), CURRENCY_OF.get(m[1]), m[1]);
+    if (code) add(m.index, m[0].length, moneyNumber(m[2]), DOLLAR_OF_CODE[code][0], DOLLAR_OF_CODE[code][1], DOLLAR_OF_CODE[code][1]);
+    else add(m.index, m[0].length, moneyNumber(m[2]), CURRENCY_OF.get(m[1]), m[1]);
   }
-  for (const m of scan(line, PRICE_S_FOR_DOLLAR, NOT_AFTER.sForDollar)) add(m.index, m[0].length, toNumber(m[1]), "$");
+  for (const m of scan(line, PRICE_S_FOR_DOLLAR, NOT_AFTER.sForDollar)) add(m.index, m[0].length, moneyNumber(m[1]), "$");
   for (const m of scan(line, PRICE_AFTER, NOT_AFTER.number)) {
-    add(m.index, m[0].length, toNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2], m[2]);
+    add(m.index, m[0].length, moneyNumber(m[1]), CURRENCY_OF.get(m[2].replace(/\.$/, "")) || m[2], m[2]);
   }
   for (const m of scan(line, PRICE_PENCE, NOT_AFTER.number)) add(m.index, m[0].length, toNumber(m[1]) / 100, "£");
-  for (const m of scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)) add(m.index, m[0].length, toNumber(m[1]), null);
+  for (const m of scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)) add(m.index, m[0].length, moneyNumber(m[1]), null);
   return found.sort((a, b) => a.index - b.index);
 }
 
@@ -391,7 +392,7 @@ export function readPriceText(text) {
       const amountUnderLabel = /^[^A-Za-z]*\d[^A-Za-z]*$/.test(line) && buffer.length > 0
         && WORDS.cost.test(buffer[buffer.length - 1]) && !/\d/.test(buffer[buffer.length - 1]);
       const limitLabel = /^\W*(?:min|max)(?:imum)?\b\.?/i.test(line);
-      if ((WORDS.cost.test(line) || amountUnderLabel || limitLabel) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
+      if ((WORDS.cost.test(line) || amountUnderLabel || limitLabel || hasGroupedPrice(line)) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
         // A cost line whose amount could not be read. Its label belongs to that
         // amount, so it does not label the next price.
         const label = [...buffer, line].reverse().find((l) => WORDS.cost.test(l) && !/\d/.test(l))

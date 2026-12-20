@@ -604,6 +604,20 @@ test("a thousands-grouped amount is not filled as a decimal", () => {
   assert.equal(planFor("Energy 0,590 €/kWh", "€").fill?.yourRate, 0.59, "a decimal comma after a zero is still a decimal");
 });
 
+// A screen can put "Maximum cost" on one line and "¥1,500/session" on the next, and the unread amount must keep its label instead of lending it to the next fee.
+test("a grouped amount under its label keeps the label, so the next fee is not taken for the limit", () => {
+  const plan = planFor("Energy ¥55/kWh\nMaximum cost\n¥1,500/session\nService fee ¥100", "¥");
+  assert.notEqual(sessionLimits(plan)?.max, 100, "the ¥100 service fee was filled as the maximum");
+  assert.equal(plan.fill?.sessionFee, 100, "the service fee was not filled as a service fee");
+  assert.ok(plan.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+});
+
+// Only money is in doubt: a tax or a duration written with a decimal comma means what it always did.
+test("a decimal comma in a tax or a duration still reads as a decimal", () => {
+  assert.deepEqual(planFor("Energy €0.29/kWh\nTax 8,875%", "€").fill?.taxes, [{ label: "Tax", pct: 8.875 }], "an 8,875% tax was not filled as 8.875%");
+  assert.match(describePlan(planFor("Energy €0.29/kWh\nTime fee €1.50/hr after the first 1,500 hours", "€"), "€").used.join(" "), /90 min/, "1,500 hours was not read as an hour and a half");
+});
+
 // "All days" is every session; a week's, a month's, a night's or an idle fee's limit is not.
 test("a limit for all days is a session's, and one for a longer period or an idle fee is not", () => {
   assert.deepEqual(sessionLimits(planFor("Energy $0.30/kWh\nAll days minimum $3.25/session")), { min: 3.25, max: null }, "all days means every session");
