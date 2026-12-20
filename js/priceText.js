@@ -514,7 +514,7 @@ export function readPriceText(text) {
   const unreadLimits = unread
     .filter((u) => WORDS.cap.test(`${u.label} ${u.line}`) || WORDS.floor.test(`${u.label} ${u.line}`) || MIN_LABEL_LINE.test(u.label))
     .filter((u) => !limitIsScoped(`${u.label} ${u.line}`) && isMoneyLimit(u))
-    .map((u) => ({ kind: WORDS.cap.test(`${u.label} ${u.line}`) ? "cap" : "floor", label: u.label, line: u.line, guess: misreadDollar(u.line) ?? plainCents(u.line) }));
+    .map((u) => ({ kind: WORDS.cap.test(`${u.label} ${u.line}`) ? "cap" : "floor", label: u.label, line: u.line, guess: hasGroupedPrice(u.line) ? null : misreadDollar(u.line) ?? plainCents(u.line) }));
   return {
     items: kept, unread, unreadLimits, taxIncluded, currency, currencies, noMark, freeAssumed,
     // The screen names its currency ("USD", "C$", "€"), so only that one fits.
