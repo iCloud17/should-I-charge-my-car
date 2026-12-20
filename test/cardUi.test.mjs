@@ -1200,6 +1200,18 @@ test("a limit box answers an unread limit of its kind only", () => {
   assert.deepEqual(chargerLimits(0, 0, { unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the boxes empty the result should still ask about the minimum");
 });
 
+// A $10 minimum beside a $1 maximum can't both hold, so the card must ask to check them rather than bill $1 and call it the minimum.
+test("a minimum above the maximum is flagged to check, not billed as either", () => {
+  const be = 0.3; // $4 gas, 40 mpg, 3 mi/kWh
+  const limits = chargerLimits(10, 1, null);
+  const session = chargeCurve({ batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 6.6, rateOf: () => 0.05, breakeven: be, minTotal: limits?.min ?? 0, maxTotal: limits?.max ?? Infinity });
+  const c = card({ m: { gasPrice: 4, mpg: 40, miPerKwh: 3 }, be, limits, session, full: session, effective: session.effectivePerKwh });
+  assert.equal(session.limitApplied, null, "the bill used one of two limits that cannot both hold");
+  assert.equal(c.headline, "Check the limits", "a verdict on a bill the limits could change either way was shown");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.doesNotMatch(advanced({ session }).total.text, /minimum|maximum/, "the details still name the total as a limit");
+});
+
 // --- A minimum or maximum the user applied without (we couldn't read it) ------
 
 // A minimum can only add to the cost, so a cheap charge's verdict could turn: the card says where.

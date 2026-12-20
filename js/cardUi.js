@@ -215,11 +215,15 @@ function breakEvenSub(m, session, full, rateMode) {
 // the Minimum cost and Maximum cost boxes under Fees, typed or put there by a
 // filled price, and any limit the filled price showed but we couldn't read
 // (`noted.unread`). A box with an amount answers an unread limit of its kind.
+// A minimum above the maximum can't both hold, so neither is billed and both
+// are flagged to check, as a price whose limits contradict each other is.
 // Null when there are none.
 export function chargerLimits(minCost, maxCost, noted) {
-  const min = minCost > 0 ? minCost : null;
-  const max = maxCost > 0 ? maxCost : null;
-  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
+  const crossed = minCost > 0 && maxCost > 0 && minCost > maxCost;
+  const min = minCost > 0 && !crossed ? minCost : null;
+  const max = maxCost > 0 && !crossed ? maxCost : null;
+  const unread = [...new Set([...[].concat(noted?.unread ?? []), ...(crossed ? ["floor", "cap"] : [])])]
+    .filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
   if (min === null && max === null && !unread.length) return null;
   return { min, max, ...(unread.length ? { unread } : {}) };
 }
