@@ -235,7 +235,7 @@ function render() {
   // asked for as an entry, since the rows may or may not still hold it.
   const changed = (x) => x.confirmed !== undefined && entrySig(x.component) !== x.confirmed;
   if ((priceNotes.missing ?? []).some(changed)) {
-    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, needsEntry: true, sig: x.confirmed, confirmed: undefined } : x)) };
+    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, needsEntry: true, sig: undefined, confirmed: undefined } : x)) };
   }
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
@@ -1573,7 +1573,8 @@ function speedSettable() {
 // What the user has entered for one part of the charger, to tell whether
 // they've changed it since a price was filled.
 function entrySig(component) {
-  const values = (sel) => [...document.querySelectorAll(sel)].map((el) => el.value ?? el.dataset.value).join("|");
+  // A unit button's choice is in data-value; its own value is always "".
+  const values = (sel) => [...document.querySelectorAll(sel)].map((el) => el.dataset.value ?? el.value).join("|");
   if (component === "energy") return `${rateMode}|${$("yourRate").value}|${values("#touRows input")}|${values("#durRows input, #durRows .row-unit")}`;
   if (component === "time") return values("#timeFeeRows input, #timeFeeRows .row-unit");
   return $("sessionFee").value;
