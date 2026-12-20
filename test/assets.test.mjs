@@ -237,6 +237,18 @@ test("Find nearby price starts hidden and announces its errors", () => {
   assert.match(html, /id="nearError" role="alert"/, "a lookup error must be announced");
 });
 
+// Each way in says inside its own button what it covers, so the ChargePoint note can't land under Read a screenshot.
+test("each way in names what it covers inside its own button", () => {
+  const html = read("../index.html");
+  const button = (id) => html.match(new RegExp(`<button[^>]*id="${id}"[\\s\\S]*?</button>`))?.[0] ?? "";
+  assert.match(button("nearFindBtn"), /id="nearFindNote"[^>]*>ChargePoint &middot; US and Canada</, "Find nearby price must say it covers ChargePoint in the US and Canada");
+  assert.match(button("shotPickBtn"), /id="shotPickNote"[^>]*>Any charger app</, "Read a screenshot must say it reads any charger app");
+  assert.doesNotMatch(button("shotPickBtn"), /ChargePoint/, "Read a screenshot reads any network's app, so it must not name ChargePoint");
+  for (const [id, title, note] of [["shotPickBtn", "shotPickTitle", "shotPickNote"], ["nearFindBtn", "nearFindTitle", "nearFindNote"]]) {
+    assert.match(button(id), new RegExp(`aria-labelledby="${title}" aria-describedby="${note}"`), `${id} must be named by its title alone and described by its second line, so a screen reader hears a short name`);
+  }
+});
+
 // The feature's block starts hidden, so a copy that fails to load leaves no dead button.
 test("the screenshot block starts hidden until its module loads", () => {
   assert.match(read("../index.html"), /<div class="shot" id="shotImport" hidden>/, "#shotImport must start hidden in index.html");
