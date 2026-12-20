@@ -657,7 +657,7 @@ function addCurrentCar() {
   $("carName").textContent = carSummaryText(added, car);
   writeDisplayValues();
   renderMyCars();
-  render(); // a copy of an orphaned car carries no ceiling snapshot, so the estimate can move
+  render();
   // After the repaint, which clears the note. Same order removeActiveCar uses,
   // and for the same reason: this live region is the whole of what a screen
   // reader gets for either act.
