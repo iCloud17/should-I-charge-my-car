@@ -21,7 +21,9 @@ export function track(path) {
     gc.count({ path: `e-${path}`, title: path, event: true });
     sent.add(path);
     return true;
-  } catch (_) { return true; } // sent-or-not unknown; don't retry on error
+  } catch (_) {
+    return true;
+  } // sent-or-not unknown; don't retry on error
 }
 
 // GoatCounter loads async, so an event known at boot (e.g. "launched as an

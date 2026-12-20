@@ -2,8 +2,8 @@
 // Canonical: distance = miles, energy = kWh, volume = gallons,
 // fuel economy = MPG, EV efficiency = mi/kWh, gas price = $/gallon.
 
-export const LITERS_PER_GALLON = 3.785411784;      // US gallon
-export const LITERS_PER_IMP_GALLON = 4.54609;      // UK imperial gallon
+export const LITERS_PER_GALLON = 3.785411784; // US gallon
+export const LITERS_PER_IMP_GALLON = 4.54609; // UK imperial gallon
 export const KM_PER_MILE = 1.609344;
 // Canonical fuel economy is US MPG. The imperial gallon is larger, so the same
 // car reads ~20% more miles per (imperial) gallon: mpg_imp = mpg_us * this.
@@ -26,10 +26,10 @@ export function usMpgFromImpMpg(mpgImp) {
 }
 // km/L (distance per litre) <-> canonical US MPG. Used by India / Japan / Korea.
 export function kmPerLFromMpg(mpgUs) {
-  return mpgUs > 0 ? mpgUs * KM_PER_MILE / LITERS_PER_GALLON : NaN;
+  return mpgUs > 0 ? (mpgUs * KM_PER_MILE) / LITERS_PER_GALLON : NaN;
 }
 export function mpgFromKmPerL(kmPerL) {
-  return kmPerL > 0 ? kmPerL * LITERS_PER_GALLON / KM_PER_MILE : NaN;
+  return kmPerL > 0 ? (kmPerL * LITERS_PER_GALLON) / KM_PER_MILE : NaN;
 }
 
 // --- EV efficiency ----------------------------------------------------------
@@ -207,14 +207,20 @@ export function fixTypedBatteries(prefs, carsState, arrived, getCar) {
   const overrides = prefs?.carOverrides && typeof prefs.carOverrides === "object" ? prefs.carOverrides : {};
   const nextOverrides = {};
   for (const [carId, ov] of Object.entries(overrides)) {
-    nextOverrides[carId] = ov && typeof ov === "object" && "batteryKwh" in ov ? { ...ov, batteryKwh: fix(carId, ov.batteryKwh) } : ov;
+    nextOverrides[carId] =
+      ov && typeof ov === "object" && "batteryKwh" in ov ? { ...ov, batteryKwh: fix(carId, ov.batteryKwh) } : ov;
   }
   const nextPrefs = { ...prefs, carOverrides: nextOverrides, batteryKwh: fix(prefs?.carId || "", prefs?.batteryKwh) };
   const prefsChanged = hit;
 
   hit = false;
   const saved = Array.isArray(carsState?.cars) ? carsState.cars : [];
-  const nextCars = { ...carsState, cars: saved.map((car) => ("batteryKwh" in (car || {}) ? { ...car, batteryKwh: fix(car.carId, car.batteryKwh) } : car)) };
+  const nextCars = {
+    ...carsState,
+    cars: saved.map((car) =>
+      "batteryKwh" in (car || {}) ? { ...car, batteryKwh: fix(car.carId, car.batteryKwh) } : car,
+    ),
+  };
   return { prefs: nextPrefs, cars: nextCars, prefsChanged, carsChanged: hit };
 }
 

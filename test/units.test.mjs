@@ -27,8 +27,7 @@ import {
 import { chargeCurve } from "../js/calc.js";
 import { numText } from "../js/cardUi.js";
 
-const approx = (a, b, eps = 1e-6) =>
-  assert.ok(Math.abs(a - b) <= eps, `expected ${a} ~= ${b}`);
+const approx = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `expected ${a} ~= ${b}`);
 
 test("imperial gallon is ~20% larger than US gallon", () => {
   approx(IMP_PER_US_MPG, 4.54609 / 3.785411784);
@@ -83,7 +82,7 @@ test("labels: UK is miles + MPG + liter; metric is km + L/100km", () => {
 
 test("kmL: economy is km/L (distance per litre) round-tripping US MPG", () => {
   // A 52 US-MPG car reads ~22.1 km/L.
-  approx(kmPerLFromMpg(52), 52 * KM_PER_MILE / LITERS_PER_GALLON);
+  approx(kmPerLFromMpg(52), (52 * KM_PER_MILE) / LITERS_PER_GALLON);
   assert.ok(Math.abs(kmPerLFromMpg(52) - 22.1) < 0.1);
   approx(mpgFromKmPerL(kmPerLFromMpg(52)), 52);
   approx(economyForDisplay(52, "kmL"), kmPerLFromMpg(52));
@@ -202,7 +201,11 @@ test("an empty or unset field falls through to the conversion in every system", 
     const got = canonicalFromField("", blank, (t) => economyToCanonical(Number(t) || NaN, system));
     assert.ok(!Number.isFinite(got), `blank stays unset in ${system}`);
   }
-  assert.equal(canonicalFromField("7", undefined, (t) => Number(t)), 7, "no painted record at all");
+  assert.equal(
+    canonicalFromField("7", undefined, (t) => Number(t)),
+    7,
+    "no painted record at all",
+  );
 });
 
 // --- The battery box: usable size on screen, charger energy underneath -------
@@ -210,10 +213,13 @@ test("an empty or unset field falls through to the conversion in every system", 
 // One writeDisplayValues pass over the battery field, then the full charge the
 // math bills for whatever the field holds afterwards.
 const paintBattery = (stored) => ({ text: show(batteryForDisplay(stored)), value: stored });
-const fullChargeKwh = (field, shown) => chargeCurve({
-  batteryKwh: canonicalFromField(shown, field, (t) => batteryToCanonical(Number(t))),
-  startPct: 0, targetPct: 100, powerKw: 100,
-}).kwhFromCharger;
+const fullChargeKwh = (field, shown) =>
+  chargeCurve({
+    batteryKwh: canonicalFromField(shown, field, (t) => batteryToCanonical(Number(t))),
+    startPct: 0,
+    targetPct: 100,
+    powerKw: 100,
+  }).kwhFromCharger;
 
 // A RAV4 from the list shows its usable size in the box, and leaving it alone still bills the EPA's 15.1 kWh.
 test("a listed car shows its usable battery size without changing the bill", () => {
@@ -226,7 +232,10 @@ test("a listed car shows its usable battery size without changing the bill", () 
 test("a typed battery size is billed with charging losses on top", () => {
   const field = paintBattery(15.1);
   const billed = fullChargeKwh(field, "13.3");
-  assert.ok(Math.abs(billed - 13.3 / 0.88) < 1e-9, `a typed 13.3 kWh battery should take about 15.11 kWh from the charger, got ${billed}`);
+  assert.ok(
+    Math.abs(billed - 13.3 / 0.88) < 1e-9,
+    `a typed 13.3 kWh battery should take about 15.11 kWh from the charger, got ${billed}`,
+  );
 });
 
 // A battery size someone typed must read back exactly as typed after a reload, not as a rounded neighbour.
@@ -252,24 +261,46 @@ const CUSTOM = "__custom__";
 // What an old build left behind: a RAV4 picked from the list with an edited
 // battery, a custom car on screen, and saved cars both edited and untouched.
 const oldPrefs = () => ({
-  carId: CUSTOM, mpg: 40, miPerKwh: 3, batteryKwh: 12,
-  carOverrides: { rav4: { mpg: 41, miPerKwh: 2.78, batteryKwh: 13.3 }, [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: 12 } },
+  carId: CUSTOM,
+  mpg: 40,
+  miPerKwh: 3,
+  batteryKwh: 12,
+  carOverrides: {
+    rav4: { mpg: 41, miPerKwh: 2.78, batteryKwh: 13.3 },
+    [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: 12 },
+  },
 });
-const oldCars = () => ({ v: 1, activeId: null, cars: [
-  { id: "a1", carId: CUSTOM, label: "", name: "Mine", batteryKwh: 12 },
-  { id: "a2", carId: "rav4", label: "RAV4", name: "", batteryKwh: 15.1 },
-  { id: "a3", carId: "rav4", label: "RAV4", name: "Spare" },
-] });
+const oldCars = () => ({
+  v: 1,
+  activeId: null,
+  cars: [
+    { id: "a1", carId: CUSTOM, label: "", name: "Mine", batteryKwh: 12 },
+    { id: "a2", carId: "rav4", label: "RAV4", name: "", batteryKwh: 15.1 },
+    { id: "a3", carId: "rav4", label: "RAV4", name: "Spare" },
+  ],
+});
 
 // Someone who typed 12 before the update still sees 12 in the box, and is now billed for 12 plus the charging loss.
 test("a battery size typed before the update keeps showing as typed", () => {
   const arrived = batteryPairs(oldPrefs(), oldCars());
   const { prefs, cars, prefsChanged, carsChanged } = fixTypedBatteries(oldPrefs(), oldCars(), arrived, rowOf);
   assert.ok(prefsChanged && carsChanged, "there were typed sizes to fix in both stores");
-  assert.equal(paintBattery(prefs.batteryKwh).text, "12", "the custom car on screen should still show the 12 its owner typed");
+  assert.equal(
+    paintBattery(prefs.batteryKwh).text,
+    "12",
+    "the custom car on screen should still show the 12 its owner typed",
+  );
   assert.equal(paintBattery(prefs.carOverrides[CUSTOM].batteryKwh).text, "12", "its saved override should show 12 too");
-  assert.equal(paintBattery(cars.cars[0].batteryKwh).text, "12", "the saved custom car should show 12 when switched to");
-  assert.equal(paintBattery(prefs.carOverrides.rav4.batteryKwh).text, "13.3", "an edited RAV4 battery should still show the 13.3 that was typed");
+  assert.equal(
+    paintBattery(cars.cars[0].batteryKwh).text,
+    "12",
+    "the saved custom car should show 12 when switched to",
+  );
+  assert.equal(
+    paintBattery(prefs.carOverrides.rav4.batteryKwh).text,
+    "13.3",
+    "an edited RAV4 battery should still show the 13.3 that was typed",
+  );
   approx(fullChargeKwh(paintBattery(prefs.batteryKwh), "12"), 12 / 0.88);
 });
 
@@ -278,26 +309,45 @@ test("list numbers are left alone", () => {
   const arrived = batteryPairs(oldPrefs(), oldCars());
   const { cars } = fixTypedBatteries(oldPrefs(), oldCars(), arrived, rowOf);
   assert.equal(cars.cars[1].batteryKwh, 15.1, "a saved RAV4 holding the list's 15.1 must keep billing 15.1");
-  assert.equal("batteryKwh" in cars.cars[2], false, "a saved car with no number of its own must keep inheriting the list's");
+  assert.equal(
+    "batteryKwh" in cars.cars[2],
+    false,
+    "a saved car with no number of its own must keep inheriting the list's",
+  );
 });
 
 // A battery size typed after the update already went through the new conversion, so the fix must never add the loss to it again.
 test("a number typed after the update is never fixed", () => {
   const arrived = batteryPairs(oldPrefs(), oldCars());
   const typedLater = batteryToCanonical(12);
-  const later = { ...oldPrefs(), batteryKwh: typedLater, carOverrides: { [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: typedLater } } };
+  const later = {
+    ...oldPrefs(),
+    batteryKwh: typedLater,
+    carOverrides: { [CUSTOM]: { mpg: 40, miPerKwh: 3, batteryKwh: typedLater } },
+  };
   const { prefs } = fixTypedBatteries(later, { v: 1, activeId: null, cars: [] }, arrived, rowOf);
-  assert.equal(prefs.batteryKwh, typedLater, "a size typed on the new build is already right and must stay exactly as stored");
+  assert.equal(
+    prefs.batteryKwh,
+    typedLater,
+    "a size typed on the new build is already right and must stay exactly as stored",
+  );
   assert.equal(paintBattery(prefs.batteryKwh).text, "12", "and the box should still show the 12 that was typed");
 });
 
 // Nothing saved, or only list numbers, means there is nothing to fix and nothing should change.
 test("a fresh install or an untouched list car changes nothing", () => {
   const fresh = { carId: null, mpg: null, miPerKwh: null, batteryKwh: null, carOverrides: {} };
-  assert.deepEqual(batteryPairs(fresh, { v: 1, activeId: null, cars: [] }), [], "a fresh install has no battery numbers to note");
+  assert.deepEqual(
+    batteryPairs(fresh, { v: 1, activeId: null, cars: [] }),
+    [],
+    "a fresh install has no battery numbers to note",
+  );
   const listOnly = { carId: "rav4", mpg: 38, miPerKwh: 2.78, batteryKwh: 15.1, carOverrides: {} };
   const result = fixTypedBatteries(listOnly, { v: 1, activeId: null, cars: [] }, batteryPairs(listOnly, null), rowOf);
-  assert.ok(!result.prefsChanged && !result.carsChanged, "an untouched list car has nothing typed to fix, so nothing is rewritten");
+  assert.ok(
+    !result.prefsChanged && !result.carsChanged,
+    "an untouched list car has nothing typed to fix, so nothing is rewritten",
+  );
   assert.equal(result.prefs.batteryKwh, 15.1, "and its number stays the list's");
 });
 
@@ -322,12 +372,20 @@ test("distances read in meters, then kilometers, for metric systems", () => {
   assert.equal(distanceText(0.064, "metric"), "60 m", "short distances should round to 10 m");
   assert.equal(distanceText(0.65, "kmL"), "650 m", "km/L drivers use meters too");
   assert.equal(distanceText(1.234, "metric"), "1.2 km", "a kilometer or more should read in tenths of a km");
-  assert.equal(distanceText(0.997, "metric"), "1 km", "a distance that rounds to 1000 m should read as 1 km, not 1000 m");
+  assert.equal(
+    distanceText(0.997, "metric"),
+    "1 km",
+    "a distance that rounds to 1000 m should read as 1 km, not 1000 m",
+  );
 });
 
 // A charger right next to you is still some way off, and a missing distance shows nothing.
 test("a tiny distance never reads as zero, and a missing one reads as nothing", () => {
-  assert.equal(distanceText(0, "imperial"), "50 ft", "standing at the charger should read as the smallest step, not 0 ft");
+  assert.equal(
+    distanceText(0, "imperial"),
+    "50 ft",
+    "standing at the charger should read as the smallest step, not 0 ft",
+  );
   assert.equal(distanceText(0.001, "metric"), "10 m", "a meter away should read as the smallest step, not 0 m");
   assert.equal(distanceText(null, "metric"), "", "a charger without a known spot should show no distance");
   assert.equal(distanceText(NaN, "imperial"), "", "a broken distance should show nothing rather than NaN");

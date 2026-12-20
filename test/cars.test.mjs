@@ -144,7 +144,8 @@ test("source guard: the preset click handler writes the preset's own kW, uncappe
 
   const end = src.indexOf("\n  });", start);
   assert.notEqual(end, -1, "could not find the end of the handler");
-  const body = src.slice(start, end)
+  const body = src
+    .slice(start, end)
     .split("\n")
     .filter((line) => !line.trim().startsWith("//"))
     .join("\n");
@@ -163,14 +164,28 @@ test("source guard: the preset click handler writes the preset's own kW, uncappe
 async function loadFrom(json) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => json });
-  try { return await loadCars(); } finally { globalThis.fetch = realFetch; }
+  try {
+    return await loadCars();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 // One model spelled two ways across years still lists its years newest first, not one spelling's years before the other's.
 test("the car list orders a model's years newest first whatever the case of its name", async () => {
   const row = (year, model) => ({ id: `${year}-${model}`, make: "Ford", model, year });
-  const list = await loadFrom({ cars: [row(2013, "C-MAX Energi Plug-in Hybrid"), row(2017, "C-MAX Energi Plug-In Hybrid"), row(2016, "C-MAX Energi Plug-in Hybrid")] });
-  assert.deepEqual(list.map((c) => c.year), [2017, 2016, 2013], "the 2017 Plug-In row is out of year order with the Plug-in rows");
+  const list = await loadFrom({
+    cars: [
+      row(2013, "C-MAX Energi Plug-in Hybrid"),
+      row(2017, "C-MAX Energi Plug-In Hybrid"),
+      row(2016, "C-MAX Energi Plug-in Hybrid"),
+    ],
+  });
+  assert.deepEqual(
+    list.map((c) => c.year),
+    [2017, 2016, 2013],
+    "the 2017 Plug-In row is out of year order with the Plug-in rows",
+  );
 });
 
 // The shipped list never shows an older year of a model above a newer one.
@@ -179,7 +194,10 @@ test("every model in the shipped list runs newest year first", async () => {
   const key = (c) => `${c.make}|${c.model}`.toLowerCase();
   for (let i = 1; i < list.length; i++) {
     if (key(list[i]) !== key(list[i - 1])) continue;
-    assert.ok(list[i].year <= list[i - 1].year, `${list[i].make} ${list[i].model}: ${list[i].year} is listed after ${list[i - 1].year}`);
+    assert.ok(
+      list[i].year <= list[i - 1].year,
+      `${list[i].make} ${list[i].model}: ${list[i].year} is listed after ${list[i - 1].year}`,
+    );
   }
 });
 
@@ -193,12 +211,16 @@ test("rebuilding the car list keeps the oldest shipped year and every charge spe
   try {
     mkdirSync(path.join(dir, "scripts"));
     mkdirSync(path.join(dir, "data"));
-    for (const f of ["seed.mjs", "patch-chargekw.mjs"]) copyFileSync(new URL(`../scripts/${f}`, import.meta.url), path.join(dir, "scripts", f));
-    writeFileSync(path.join(dir, "scripts", ".vehicles.cache.csv"), [
-      "atvType,make,model,year,comb08,combE,rangeCityA,rangeHwyA,charge240",
-      `Plug-in Hybrid,Chevrolet,Volt,${oldest},37,36,38,35,4`,
-      "Plug-in Hybrid,Toyota,RAV4 Prime 4WD,2024,38,36,43,40,4.5",
-    ].join("\n"));
+    for (const f of ["seed.mjs", "patch-chargekw.mjs"])
+      copyFileSync(new URL(`../scripts/${f}`, import.meta.url), path.join(dir, "scripts", f));
+    writeFileSync(
+      path.join(dir, "scripts", ".vehicles.cache.csv"),
+      [
+        "atvType,make,model,year,comb08,combE,rangeCityA,rangeHwyA,charge240",
+        `Plug-in Hybrid,Chevrolet,Volt,${oldest},37,36,38,35,4`,
+        "Plug-in Hybrid,Toyota,RAV4 Prime 4WD,2024,38,36,43,40,4.5",
+      ].join("\n"),
+    );
     for (const script of ["scripts/seed.mjs", "scripts/patch-chargekw.mjs"]) {
       execFileSync(process.execPath, [script], { cwd: dir, stdio: "pipe", timeout: 20000 });
     }
@@ -208,8 +230,14 @@ test("rebuilding the car list keeps the oldest shipped year and every charge spe
       [oldest, 2024],
       `a rebuild with the default settings dropped the ${oldest} car the app ships today`,
     );
-    assert.ok(rebuilt.cars.every((c) => c.chargeKw > 0), "a rebuilt car came out with no charge speed for the app to cap with");
-    assert.ok(rebuilt._note.includes(`every model year >= ${oldest}.`), "the data's note names a different oldest year than the file holds");
+    assert.ok(
+      rebuilt.cars.every((c) => c.chargeKw > 0),
+      "a rebuilt car came out with no charge speed for the app to cap with",
+    );
+    assert.ok(
+      rebuilt._note.includes(`every model year >= ${oldest}.`),
+      "the data's note names a different oldest year than the file holds",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

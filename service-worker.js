@@ -53,16 +53,20 @@ self.addEventListener("install", (event) => {
   // Fetch each asset fresh from the network (cache: "reload") so a previous
   // service worker can't poison the new cache with stale files during install.
   event.waitUntil(
-    caches.open(CACHE)
+    caches
+      .open(CACHE)
       .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" }))))
-      .then(() => self.skipWaiting())
+      .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
   // Drop any other caches, including older versioned ones (sicc-v*).
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -73,8 +77,9 @@ function isAppShell(request) {
   if (request.mode !== "navigate") return false;
   const url = new URL(request.url);
   const scope = new URL(self.registration.scope);
-  return url.origin === scope.origin &&
-    (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html");
+  return (
+    url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html")
+  );
 }
 
 // Network-first with an offline/slow fallback to cache. Guarantees the latest
@@ -90,9 +95,16 @@ function isAppShell(request) {
 function networkFirst(request) {
   return new Promise((resolve) => {
     const fromCache = () =>
-      caches.match(request, { ignoreSearch: request.mode === "navigate" })
+      caches
+        .match(request, { ignoreSearch: request.mode === "navigate" })
         .then((cached) => cached || (isAppShell(request) ? caches.match("./index.html") : undefined));
-    const timer = setTimeout(() => fromCache().then((cached) => { if (cached) resolve(cached); }), NET_TIMEOUT_MS);
+    const timer = setTimeout(
+      () =>
+        fromCache().then((cached) => {
+          if (cached) resolve(cached);
+        }),
+      NET_TIMEOUT_MS,
+    );
     fetch(request)
       .then((res) => {
         clearTimeout(timer);
@@ -103,7 +115,10 @@ function networkFirst(request) {
         if (res && res.status >= 500) fromCache().then((cached) => resolve(cached || res));
         else resolve(res);
       })
-      .catch(() => { clearTimeout(timer); fromCache().then((cached) => resolve(cached || Response.error())); });
+      .catch(() => {
+        clearTimeout(timer);
+        fromCache().then((cached) => resolve(cached || Response.error()));
+      });
   });
 }
 

@@ -8,16 +8,42 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  loadMyCars, saveMyCars, clearMyCars, emptyCarsState,
-  sanitizeCarsPayload, payloadVersion, cleanName,
-  migrateCars, migrateIfNeeded, CUSTOM_CAR_ID,
-  addMyCar, removeMyCar, setActiveMyCar, newMyCarId,
-  reconcileMyCars, refreshMyCars,
-  savedCarCeilingKw, savedCarNumbers, savedCarDraft, shownCarNumbers,
-  activeMyCar, findMyCarByCarId, applyMyCarEdit, renameMyCar, carEditPatch,
-  CARS_V, MAX_MY_CARS,
+  loadMyCars,
+  saveMyCars,
+  clearMyCars,
+  emptyCarsState,
+  sanitizeCarsPayload,
+  payloadVersion,
+  cleanName,
+  migrateCars,
+  migrateIfNeeded,
+  CUSTOM_CAR_ID,
+  addMyCar,
+  removeMyCar,
+  setActiveMyCar,
+  newMyCarId,
+  reconcileMyCars,
+  refreshMyCars,
+  savedCarCeilingKw,
+  savedCarNumbers,
+  savedCarDraft,
+  shownCarNumbers,
+  activeMyCar,
+  findMyCarByCarId,
+  applyMyCarEdit,
+  renameMyCar,
+  carEditPatch,
+  CARS_V,
+  MAX_MY_CARS,
 } from "../js/myCars.js";
-import { defaultPrefs, applyCarSelection, applyCarEdit, CAR_EDIT_FIELDS, MAX_CUSTOM_NAME_LEN, MAX_STORED_NUMBER } from "../js/storage.js";
+import {
+  defaultPrefs,
+  applyCarSelection,
+  applyCarEdit,
+  CAR_EDIT_FIELDS,
+  MAX_CUSTOM_NAME_LEN,
+  MAX_STORED_NUMBER,
+} from "../js/storage.js";
 import { carCeilingKw } from "../js/cars.js";
 
 const CARS_KEY = "sicc.cars.v1";
@@ -28,8 +54,12 @@ function fakeStorage(initial = {}) {
   return {
     map,
     getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { map.set(k, String(v)); },
-    removeItem: (k) => { map.delete(k); },
+    setItem: (k, v) => {
+      map.set(k, String(v));
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
   };
 }
 
@@ -41,10 +71,21 @@ function seed(raw) {
 }
 
 function car(over = {}) {
-  return { id: "c1", carId: "volt-2018", label: "2018 Chevrolet Volt", name: "", mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4, ...over };
+  return {
+    id: "c1",
+    carId: "volt-2018",
+    label: "2018 Chevrolet Volt",
+    name: "",
+    mpg: 42,
+    miPerKwh: 3.4,
+    batteryKwh: 18.4,
+    ...over,
+  };
 }
 
-beforeEach(() => { seed(); });
+beforeEach(() => {
+  seed();
+});
 
 // --- The shape --------------------------------------------------------------
 
@@ -102,7 +143,11 @@ test("one bad car is dropped and the rest are kept", () => {
     cars: [car({ id: "c1" }), null, "nope", car({ id: "c2" }), { id: "c3" }, car({ id: "c4" })],
     activeId: "c4",
   });
-  assert.deepEqual(out.cars.map((c) => c.id), ["c1", "c2", "c4"], "the empty c3 goes, the good ones stay");
+  assert.deepEqual(
+    out.cars.map((c) => c.id),
+    ["c1", "c2", "c4"],
+    "the empty c3 goes, the good ones stay",
+  );
   assert.equal(out.activeId, "c4");
 });
 
@@ -112,12 +157,28 @@ test("a repeated id is dropped rather than renamed", () => {
     cars: [car({ id: "c1", name: "First" }), car({ id: "c1", name: "Impostor" }), car({ id: "c2" })],
     activeId: "c1",
   });
-  assert.deepEqual(out.cars.map((c) => c.id), ["c1", "c2"]);
+  assert.deepEqual(
+    out.cars.map((c) => c.id),
+    ["c1", "c2"],
+  );
   assert.equal(out.cars[0].name, "First", "the first one wins, the shadow is unreachable anyway");
 });
 
 test("an id outside the charset is refused, including __proto__", () => {
-  for (const bad of ["__proto__", "constructor", "prototype", "c 1", "C1", "c-1", "c_1", "", "a".repeat(33), 1, null, {}]) {
+  for (const bad of [
+    "__proto__",
+    "constructor",
+    "prototype",
+    "c 1",
+    "C1",
+    "c-1",
+    "c_1",
+    "",
+    "a".repeat(33),
+    1,
+    null,
+    {},
+  ]) {
     const out = sanitizeCarsPayload({ v: 1, cars: [car({ id: bad })], activeId: null });
     assert.deepEqual(out.cars, [], `${String(bad)} must not survive as an id`);
   }
@@ -155,7 +216,11 @@ test("the custom car's sentinel is a legitimate carId, not a failed one", () => 
     cars: [car({ id: "c1", carId: CUSTOM_CAR_ID, label: "", name: "Van" }), car({ id: "c2", carId: "__proto__" })],
     activeId: "c1",
   });
-  assert.deepEqual(out.cars.map((c) => c.carId), [CUSTOM_CAR_ID], "the custom car stays, the unreachable one goes");
+  assert.deepEqual(
+    out.cars.map((c) => c.carId),
+    [CUSTOM_CAR_ID],
+    "the custom car stays, the unreachable one goes",
+  );
   assert.equal(out.cars[0].name, "Van");
   assert.equal(out.cars[0].mpg, 42, "with the numbers the user typed into it");
   assert.equal(out.activeId, "c1", "and the selection still points at it");
@@ -167,7 +232,11 @@ test("a legitimate car in the same payload as an unaddressable one survives", ()
     cars: [car({ id: "c1", carId: "__proto__", mpg: 39 }), car({ id: "c2", carId: "volt-2019" })],
     activeId: "c1",
   });
-  assert.deepEqual(out.cars.map((c) => c.id), ["c2"], "one tampered entry does not cost the others");
+  assert.deepEqual(
+    out.cars.map((c) => c.id),
+    ["c2"],
+    "one tampered entry does not cost the others",
+  );
   assert.equal(out.activeId, "c2", "and a selection pointing at the dropped one re-points");
 });
 
@@ -190,7 +259,11 @@ test("a battery past the bound is dropped rather than clamped, so no field rende
   const out = sanitizeCarsPayload({ v: 1, cars: [car({ batteryKwh: 1e308 })], activeId: "c1" });
   assert.equal(out.cars[0].batteryKwh, undefined, "dropped, not held at a maximum");
   assert.equal(out.cars.length, 1, "and the rest of the car survives it");
-  assert.equal(savedCarCeilingKw({ carId: null, maxKw: 1e308 }, () => null), Infinity, "a bogus snapshot is no ceiling");
+  assert.equal(
+    savedCarCeilingKw({ carId: null, maxKw: 1e308 }, () => null),
+    Infinity,
+    "a bogus snapshot is no ceiling",
+  );
 });
 
 test("a car with no carId describes no car, numbers or not", () => {
@@ -212,7 +285,10 @@ test("the list is capped on the way out of storage too", () => {
   const many = Array.from({ length: 9 }, (_, i) => car({ id: `c${i + 1}` }));
   const out = sanitizeCarsPayload({ v: 1, cars: many, activeId: "c9" });
   assert.equal(out.cars.length, MAX_MY_CARS, "a hand-edited store walks past the write-side cap");
-  assert.deepEqual(out.cars.map((c) => c.id), ["c1", "c2", "c3", "c4", "c5"]);
+  assert.deepEqual(
+    out.cars.map((c) => c.id),
+    ["c1", "c2", "c3", "c4", "c5"],
+  );
   assert.equal(out.activeId, "c1", "and a selection that fell off the end re-points deterministically");
 });
 
@@ -229,7 +305,11 @@ test("a null activeId means no car is selected, and survives a round trip", () =
   // a car the user never chose.
   const out = sanitizeCarsPayload({ v: 1, cars: [car({ id: "c1" })], activeId: null });
   assert.equal(out.activeId, null);
-  assert.equal(sanitizeCarsPayload({ v: 1, cars: [], activeId: "c1" }).activeId, null, "and with no cars there is nothing to select");
+  assert.equal(
+    sanitizeCarsPayload({ v: 1, cars: [], activeId: "c1" }).activeId,
+    null,
+    "and with no cars there is nothing to select",
+  );
 });
 
 // --- The name field ---------------------------------------------------------
@@ -242,7 +322,18 @@ test("cleanName strips bidi overrides, which is the one that matters here", () =
   // U+061C is in the set for that reason and no other. Its Arabic name puts it
   // next to the two joiners this file deliberately KEEPS, and unlike them it
   // spells nothing: it only reorders.
-  for (const ch of ["\u061C", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"]) {
+  for (const ch of [
+    "\u061C",
+    "\u202A",
+    "\u202B",
+    "\u202C",
+    "\u202D",
+    "\u202E",
+    "\u2066",
+    "\u2067",
+    "\u2068",
+    "\u2069",
+  ]) {
     assert.equal(cleanName(`Out${ch}lander`, 40), "Outlander", `${escape(ch)} must not survive`);
   }
 });
@@ -251,7 +342,11 @@ test("cleanName strips zero-width and soft hyphen, so two names cannot look equa
   for (const ch of ["\u200B", "\u200E", "\u200F", "\u2060", "\uFEFF", "\u00AD"]) {
     assert.equal(cleanName(`My${ch}Car`, 40), "MyCar", `${escape(ch)} must not survive`);
   }
-  assert.equal(cleanName("\u200B\u202E\uFEFF", 40), "", "a name made only of invisibles collapses to empty, not to whitespace");
+  assert.equal(
+    cleanName("\u200B\u202E\uFEFF", 40),
+    "",
+    "a name made only of invisibles collapses to empty, not to whitespace",
+  );
 });
 
 test("cleanName keeps the two joiners, which carry meaning rather than hiding it", () => {
@@ -271,7 +366,7 @@ test("cleanName keeps the two joiners, which carry meaning rather than hiding it
 });
 
 test("cleanName NFC normalizes, so one name has one spelling", () => {
-  const composed = "Citro\u00ebn";        // e with diaeresis, one code point
+  const composed = "Citro\u00ebn"; // e with diaeresis, one code point
   const decomposed = "Citro\u0065\u0308n"; // e + combining diaeresis
   assert.equal(cleanName(decomposed, 40), composed);
   assert.equal(cleanName(decomposed, 40), cleanName(composed, 40));
@@ -321,7 +416,11 @@ test("the version is re-read at write time, not trusted from load time", () => {
   assert.equal(state.readOnly, false);
 
   globalThis.localStorage.setItem(CARS_KEY, JSON.stringify({ v: 99, cars: [], activeId: null }));
-  assert.deepEqual(saveMyCars(state), { ok: false, reason: "read-only" }, "the newer payload wins even though our load said writable");
+  assert.deepEqual(
+    saveMyCars(state),
+    { ok: false, reason: "read-only" },
+    "the newer payload wins even though our load said writable",
+  );
 });
 
 test("the store says WHICH refusal it hit, because they need different sentences", () => {
@@ -333,8 +432,12 @@ test("the store says WHICH refusal it hit, because they need different sentences
   const readOnly = saveMyCars(emptyCarsState());
 
   globalThis.localStorage = {
-    getItem() { return null; },
-    setItem() { throw new Error("private mode"); },
+    getItem() {
+      return null;
+    },
+    setItem() {
+      throw new Error("private mode");
+    },
     removeItem() {},
   };
   const unavailable = saveMyCars(emptyCarsState());
@@ -364,7 +467,11 @@ test("saving writes once, and only to sicc.cars.v1", () => {
   const store = seed();
   let writes = 0;
   const realSet = store.setItem;
-  store.setItem = (k, v) => { writes++; assert.equal(k, CARS_KEY); realSet(k, v); };
+  store.setItem = (k, v) => {
+    writes++;
+    assert.equal(k, CARS_KEY);
+    realSet(k, v);
+  };
   saveMyCars({ v: CARS_V, cars: [car(), car({ id: "c2" })], activeId: "c1" });
   assert.equal(writes, 1, "one setItem, never incremental");
 });
@@ -384,9 +491,15 @@ test("nothing in this module reads or writes sicc.prefs.v1", () => {
 
 test("a store that throws on every call leaves the app working", () => {
   globalThis.localStorage = {
-    getItem() { throw new Error("private mode"); },
-    setItem() { throw new Error("private mode"); },
-    removeItem() { throw new Error("private mode"); },
+    getItem() {
+      throw new Error("private mode");
+    },
+    setItem() {
+      throw new Error("private mode");
+    },
+    removeItem() {
+      throw new Error("private mode");
+    },
   };
   assert.deepEqual(loadMyCars(), { ...emptyCarsState(), readOnly: false });
   assert.deepEqual(saveMyCars({ v: CARS_V, cars: [car()], activeId: "c1" }), { ok: false, reason: "unavailable" });
@@ -404,7 +517,7 @@ const DATASET = {
   "volt-2018": { id: "volt-2018", mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4, chargeKw: 3.6 },
   "prius-2021": { id: "prius-2021", mpg: 54, miPerKwh: 4.0, batteryKwh: 8.8, chargeKw: 3.3 },
 };
-const labelFor = (id) => ({ "volt-2018": "2018 Chevrolet Volt", "prius-2021": "2021 Toyota Prius Prime" }[id] ?? "");
+const labelFor = (id) => ({ "volt-2018": "2018 Chevrolet Volt", "prius-2021": "2021 Toyota Prius Prime" })[id] ?? "";
 
 function legacyPrefs(over = {}) {
   return { ...defaultPrefs(), carId: "volt-2018", mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4, ...over };
@@ -413,7 +526,9 @@ function legacyPrefs(over = {}) {
 test("MIGRATION IS LOSSLESS: every saved override survives", () => {
   const prefs = legacyPrefs({
     carId: "volt-2018",
-    mpg: 39, miPerKwh: 3.1, batteryKwh: 17,
+    mpg: 39,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
     carOverrides: {
       "volt-2018": { mpg: 39, miPerKwh: 3.1, batteryKwh: 17 },
       "prius-2021": { mpg: 51, miPerKwh: 3.8, batteryKwh: 8.2 },
@@ -424,7 +539,11 @@ test("MIGRATION IS LOSSLESS: every saved override survives", () => {
   assert.equal(payload.cars.length, 2);
   const byCarId = Object.fromEntries(payload.cars.map((c) => [c.carId, c]));
   assert.deepEqual(
-    { mpg: byCarId["prius-2021"].mpg, miPerKwh: byCarId["prius-2021"].miPerKwh, batteryKwh: byCarId["prius-2021"].batteryKwh },
+    {
+      mpg: byCarId["prius-2021"].mpg,
+      miPerKwh: byCarId["prius-2021"].miPerKwh,
+      batteryKwh: byCarId["prius-2021"].batteryKwh,
+    },
     { mpg: 51, miPerKwh: 3.8, batteryKwh: 8.2 },
     "the car that was not selected keeps every number it had",
   );
@@ -433,7 +552,9 @@ test("MIGRATION IS LOSSLESS: every saved override survives", () => {
 test("ACCEPTANCE: after migration the app would render identically", () => {
   const prefs = legacyPrefs({
     carId: "prius-2021",
-    mpg: 51, miPerKwh: 3.8, batteryKwh: 8.2, // what is in the fields right now
+    mpg: 51,
+    miPerKwh: 3.8,
+    batteryKwh: 8.2, // what is in the fields right now
     carOverrides: {
       "volt-2018": { mpg: 39, miPerKwh: 3.1, batteryKwh: 17 },
       "prius-2021": { mpg: 51, miPerKwh: 3.8, batteryKwh: 8.2 },
@@ -483,11 +604,21 @@ test("ORDERING is deterministic and does not depend on insertion order", () => {
   const a = migrateCars(legacyPrefs({ carId: "b-car", mpg: 2, carOverrides: forward }), labelFor).payload;
   const b = migrateCars(legacyPrefs({ carId: "b-car", mpg: 2, carOverrides: backward }), labelFor).payload;
   assert.deepEqual(a, b);
-  assert.deepEqual(a.cars.map((c) => c.carId), ["b-car", "a-car", "c-car"], "active first, then ascending");
+  assert.deepEqual(
+    a.cars.map((c) => c.carId),
+    ["b-car", "a-car", "c-car"],
+    "active first, then ascending",
+  );
 });
 
 test("an override with no matching active car still becomes a car", () => {
-  const prefs = legacyPrefs({ carId: null, mpg: null, miPerKwh: null, batteryKwh: null, carOverrides: { "prius-2021": { mpg: 51 } } });
+  const prefs = legacyPrefs({
+    carId: null,
+    mpg: null,
+    miPerKwh: null,
+    batteryKwh: null,
+    carOverrides: { "prius-2021": { mpg: 51 } },
+  });
   const { payload } = migrateCars(prefs, labelFor);
   assert.equal(payload.cars.length, 1);
   assert.equal(payload.cars[0].carId, "prius-2021");
@@ -501,16 +632,24 @@ test("a carId with no override mints a car from the live top-level numbers", () 
   const { payload } = migrateCars(prefs, labelFor);
   assert.equal(payload.cars.length, 1);
   assert.deepEqual(payload.cars[0], {
-    id: "c1", carId: "volt-2018", label: "2018 Chevrolet Volt", name: "",
-    mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4,
+    id: "c1",
+    carId: "volt-2018",
+    label: "2018 Chevrolet Volt",
+    name: "",
+    mpg: 42,
+    miPerKwh: 3.4,
+    batteryKwh: 18.4,
   });
   assert.equal(payload.activeId, "c1");
 });
 
 test("the custom car becomes a normal car, and customName lands in name", () => {
   const prefs = legacyPrefs({
-    carId: CUSTOM_CAR_ID, customName: "The van",
-    mpg: 22, miPerKwh: 2.1, batteryKwh: 14,
+    carId: CUSTOM_CAR_ID,
+    customName: "The van",
+    mpg: 22,
+    miPerKwh: 2.1,
+    batteryKwh: 14,
     carOverrides: { [CUSTOM_CAR_ID]: { mpg: 22, miPerKwh: 2.1, batteryKwh: 14 } },
   });
   const { payload } = migrateCars(prefs, labelFor);
@@ -528,7 +667,8 @@ test("customName never leaks onto a car that is not the custom one", () => {
 
 test("a hostile customName is narrowed on the way through", () => {
   const prefs = legacyPrefs({
-    carId: CUSTOM_CAR_ID, customName: "My\u202ECar\u200B\u0000",
+    carId: CUSTOM_CAR_ID,
+    customName: "My\u202ECar\u200B\u0000",
     carOverrides: { [CUSTOM_CAR_ID]: { mpg: 22 } },
   });
   assert.equal(migrateCars(prefs, labelFor).payload.cars[0].name, "MyCar");
@@ -542,11 +682,23 @@ test("no car and no overrides produces ZERO cars, not a phantom", () => {
 });
 
 test("migrateCars never throws, whatever it is handed", () => {
-  for (const bad of [undefined, null, 42, "x", [], {}, { carOverrides: "nope" }, { carId: 7 }, { carOverrides: { a: "nope" } }]) {
+  for (const bad of [
+    undefined,
+    null,
+    42,
+    "x",
+    [],
+    {},
+    { carOverrides: "nope" },
+    { carId: 7 },
+    { carOverrides: { a: "nope" } },
+  ]) {
     assert.doesNotThrow(() => migrateCars(bad, labelFor), `${JSON.stringify(bad)} must not throw`);
   }
   // A label lookup that throws costs the label, never the numbers.
-  const boom = () => { throw new Error("dataset not loaded"); };
+  const boom = () => {
+    throw new Error("dataset not loaded");
+  };
   const { payload } = migrateCars(legacyPrefs({ carOverrides: { "volt-2018": { mpg: 39 } } }), boom);
   assert.equal(payload.cars[0].label, "");
   assert.equal(payload.cars[0].mpg, 42);
@@ -555,15 +707,26 @@ test("migrateCars never throws, whatever it is handed", () => {
 });
 
 test("a prototype-polluting override key is skipped by the migration", () => {
-  const overrides = JSON.parse('{"__proto__":{"mpg":99},"constructor":{"mpg":98},"prototype":{"mpg":97},"volt-2018":{"mpg":39}}');
-  const { payload } = migrateCars(legacyPrefs({ carId: null, mpg: null, miPerKwh: null, batteryKwh: null, carOverrides: overrides }), labelFor);
-  assert.deepEqual(payload.cars.map((c) => c.carId), ["volt-2018"]);
+  const overrides = JSON.parse(
+    '{"__proto__":{"mpg":99},"constructor":{"mpg":98},"prototype":{"mpg":97},"volt-2018":{"mpg":39}}',
+  );
+  const { payload } = migrateCars(
+    legacyPrefs({ carId: null, mpg: null, miPerKwh: null, batteryKwh: null, carOverrides: overrides }),
+    labelFor,
+  );
+  assert.deepEqual(
+    payload.cars.map((c) => c.carId),
+    ["volt-2018"],
+  );
   assert.equal({}.mpg, undefined);
 });
 
 test("bad numbers in an override do not travel", () => {
   const prefs = legacyPrefs({
-    carId: null, mpg: null, miPerKwh: null, batteryKwh: null,
+    carId: null,
+    mpg: null,
+    miPerKwh: null,
+    batteryKwh: null,
     carOverrides: { "volt-2018": { mpg: -99, miPerKwh: 0, batteryKwh: 17, powerKw: 3.3 } },
   });
   const c = migrateCars(prefs, labelFor).payload.cars[0];
@@ -582,7 +745,11 @@ test("over the cap, the extras are LEFT BEHIND and reported, never silently disc
   const { payload, dropped } = migrateCars(prefs, labelFor);
 
   assert.equal(payload.cars.length, MAX_MY_CARS);
-  assert.deepEqual(payload.cars.map((c) => c.carId), ["d", "a", "b", "c", "e"], "active first, then ascending");
+  assert.deepEqual(
+    payload.cars.map((c) => c.carId),
+    ["d", "a", "b", "c", "e"],
+    "active first, then ascending",
+  );
   assert.deepEqual(dropped, ["f", "g"], "and the caller is told exactly what did not fit");
   assert.equal(payload.activeId, "c1", "the car on screen is never the one that falls off");
 });
@@ -604,7 +771,13 @@ test("the reported overflow is exactly the set of cars that did not make it", ()
   // left behind a car that is sitting in the list.
   const carOverrides = {
     "\u0001": { mpg: -1 }, // carId cleans to empty and no number survives: not a car
-    a: { mpg: 30 }, b: { mpg: 30 }, c: { mpg: 30 }, d: { mpg: 30 }, e: { mpg: 30 }, f: { mpg: 30 }, g: { mpg: 30 },
+    a: { mpg: 30 },
+    b: { mpg: 30 },
+    c: { mpg: 30 },
+    d: { mpg: 30 },
+    e: { mpg: 30 },
+    f: { mpg: 30 },
+    g: { mpg: 30 },
   };
   const { payload, dropped } = migrateCars(legacyPrefs({ carId: "d", mpg: 30, carOverrides }), labelFor);
   const present = new Set(payload.cars.map((c) => c.carId));
@@ -618,7 +791,11 @@ test("migrateIfNeeded writes exactly once, and only when there is nothing there"
   const store = seed();
   let writes = 0;
   const realSet = store.setItem;
-  store.setItem = (k, v) => { writes++; assert.equal(k, CARS_KEY); realSet(k, v); };
+  store.setItem = (k, v) => {
+    writes++;
+    assert.equal(k, CARS_KEY);
+    realSet(k, v);
+  };
 
   const prefs = legacyPrefs({ carOverrides: { "volt-2018": { mpg: 39 }, "prius-2021": { mpg: 51 } } });
   const first = migrateIfNeeded(prefs, labelFor);
@@ -673,7 +850,9 @@ test("nothing to migrate is a normal outcome and writes nothing", () => {
 test("a migration that cannot be written falls back instead of half-writing", () => {
   globalThis.localStorage = {
     getItem: () => null,
-    setItem() { throw new Error("quota"); },
+    setItem() {
+      throw new Error("quota");
+    },
     removeItem() {},
   };
   const res = migrateIfNeeded(legacyPrefs({ carOverrides: { "volt-2018": { mpg: 39 } } }), labelFor);
@@ -683,8 +862,11 @@ test("a migration that cannot be written falls back instead of half-writing", ()
 
 test("a store that throws on read fails safe rather than throwing into the app", () => {
   globalThis.localStorage = {
-    getItem() { throw new Error("blocked"); },
-    setItem() {}, removeItem() {},
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {},
+    removeItem() {},
   };
   const res = migrateIfNeeded(legacyPrefs(), labelFor);
   assert.equal(res.migrated, false);
@@ -709,7 +891,15 @@ test("migrating does not touch sicc.prefs.v1, which is the rollback", () => {
 
 // --- Adding, removing, selecting --------------------------------------------
 
-const draft = (over = {}) => ({ carId: "volt-2018", label: "2018 Chevrolet Volt", name: "", mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4, ...over });
+const draft = (over = {}) => ({
+  carId: "volt-2018",
+  label: "2018 Chevrolet Volt",
+  name: "",
+  mpg: 42,
+  miPerKwh: 3.4,
+  batteryKwh: 18.4,
+  ...over,
+});
 
 function fill(n) {
   let state = emptyCarsState();
@@ -760,7 +950,10 @@ test("a minted id survives a save and load round trip", () => {
   seed();
   const state = fill(3);
   assert.equal(saveMyCars(state).ok, true);
-  assert.deepEqual(loadMyCars().cars.map((c) => c.id), state.cars.map((c) => c.id));
+  assert.deepEqual(
+    loadMyCars().cars.map((c) => c.id),
+    state.cars.map((c) => c.id),
+  );
 });
 
 test("minted ids stay distinct with the clock and the random source held still", () => {
@@ -791,7 +984,10 @@ test("removing the selected car selects the one BEFORE it, the way a tab bar doe
   const onC = setActiveMyCar(state, c.id).state;
   const res = removeMyCar(onC, c.id);
   assert.equal(res.ok, true);
-  assert.deepEqual(res.state.cars.map((x) => x.name), [a.name, b.name]);
+  assert.deepEqual(
+    res.state.cars.map((x) => x.name),
+    [a.name, b.name],
+  );
   assert.equal(res.state.activeId, b.id, "B, not A");
 
   // And again from there: removing B lands on A.
@@ -910,7 +1106,10 @@ test("a refresh takes the DISK's list, so a car another tab added arrives", () =
   const mine = fill(2);
   const theirs = addMyCar(mine, draft({ name: "Weekend" })).state;
   const next = reconcileMyCars(theirs, mine.activeId);
-  assert.deepEqual(next.cars.map((c) => c.name), ["Car 1", "Car 2", "Weekend"]);
+  assert.deepEqual(
+    next.cars.map((c) => c.name),
+    ["Car 1", "Car 2", "Weekend"],
+  );
   assert.equal(next.activeId, mine.activeId, "and my selection is still mine");
 });
 
@@ -919,7 +1118,10 @@ test("a car another tab REMOVED does not come back", () => {
   const theirs = removeMyCar(mine, mine.cars[2].id).state;
   const next = reconcileMyCars(theirs, mine.activeId);
   assert.equal(next.cars.length, 2, "a merge here would resurrect a deliberate deletion");
-  assert.equal(next.cars.some((c) => c.id === mine.cars[2].id), false);
+  assert.equal(
+    next.cars.some((c) => c.id === mine.cars[2].id),
+    false,
+  );
 });
 
 test("the disk's own activeId is ignored: the selection belongs to this tab", () => {
@@ -953,7 +1155,11 @@ test("no selection stays no selection, even once another tab has saved a car", (
 test("an emptied store leaves nothing selected rather than throwing", () => {
   assert.deepEqual(reconcileMyCars(emptyCarsState(), "c1"), { v: CARS_V, cars: [], activeId: null });
   for (const bad of [undefined, null, 42, "x", {}, { cars: "nope" }]) {
-    assert.deepEqual(reconcileMyCars(bad, "c1"), { v: CARS_V, cars: [], activeId: null }, `disk: ${JSON.stringify(bad)}`);
+    assert.deepEqual(
+      reconcileMyCars(bad, "c1"),
+      { v: CARS_V, cars: [], activeId: null },
+      `disk: ${JSON.stringify(bad)}`,
+    );
   }
 });
 
@@ -972,13 +1178,20 @@ test("refreshMyCars reads the store and WRITES NOTHING", () => {
   saveMyCars(fill(2));
   const before = store.getItem(CARS_KEY);
   let writes = 0;
-  store.setItem = () => { writes += 1; };
-  store.removeItem = () => { writes += 1; };
+  store.setItem = () => {
+    writes += 1;
+  };
+  store.removeItem = () => {
+    writes += 1;
+  };
 
   const back = refreshMyCars(null);
   assert.equal(writes, 0, "the refresh path wrote to storage");
   assert.equal(store.map.get(CARS_KEY), before, "and the payload is byte-identical");
-  assert.deepEqual(back.cars.map((c) => c.name), ["Car 1", "Car 2"]);
+  assert.deepEqual(
+    back.cars.map((c) => c.name),
+    ["Car 1", "Car 2"],
+  );
 });
 
 test("refreshMyCars keeps the read-only flag, so a newer build's payload stays unwritable", () => {
@@ -990,9 +1203,15 @@ test("refreshMyCars keeps the read-only flag, so a newer build's payload stays u
 
 test("a refresh survives a store that throws on every call", () => {
   globalThis.localStorage = {
-    getItem() { throw new Error("nope"); },
-    setItem() { throw new Error("nope"); },
-    removeItem() { throw new Error("nope"); },
+    getItem() {
+      throw new Error("nope");
+    },
+    setItem() {
+      throw new Error("nope");
+    },
+    removeItem() {
+      throw new Error("nope");
+    },
   };
   assert.doesNotThrow(() => refreshMyCars("c1"));
   assert.deepEqual(refreshMyCars("c1").cars, []);
@@ -1062,14 +1281,26 @@ test("an unresolvable carId falls back to the snapshot, which is the whole point
   // estimate would quietly get faster.
   const orphan = { id: "c1", carId: "volt-2017", mpg: 42, maxKw: 3.6 };
   assert.equal(savedCarCeilingKw(orphan, getCar), 3.6);
-  assert.equal(savedCarCeilingKw({ ...orphan, maxKw: undefined }, getCar), Infinity, "and with no snapshot it is the cap that is lost");
+  assert.equal(
+    savedCarCeilingKw({ ...orphan, maxKw: undefined }, getCar),
+    Infinity,
+    "and with no snapshot it is the cap that is lost",
+  );
 });
 
 test("THE LIVE DATASET WINS over a stale snapshot, in both directions", () => {
   // A reseed that corrects a chargeKw has to take effect, so the snapshot is a
   // fallback and never a cache of a number that has moved on.
-  assert.equal(savedCarCeilingKw({ carId: "volt-2018", maxKw: 99 }, getCar), 3.6, "a snapshot above the live figure does not raise it");
-  assert.equal(savedCarCeilingKw({ carId: "volt-2018", maxKw: 1.1 }, getCar), 3.6, "and one below it does not lower it");
+  assert.equal(
+    savedCarCeilingKw({ carId: "volt-2018", maxKw: 99 }, getCar),
+    3.6,
+    "a snapshot above the live figure does not raise it",
+  );
+  assert.equal(
+    savedCarCeilingKw({ carId: "volt-2018", maxKw: 1.1 }, getCar),
+    3.6,
+    "and one below it does not lower it",
+  );
   // Measured against the real dataset rule rather than a restatement of it.
   assert.equal(savedCarCeilingKw({ carId: "volt-2018", maxKw: 99 }, getCar), carCeilingKw(DATASET["volt-2018"]));
 
@@ -1100,7 +1331,11 @@ test("a tampered snapshot goes through the same positive rule as every other num
 test("savedCarCeilingKw re-checks the stored field rather than trusting it", () => {
   // It can be handed a record that did not come through the loader.
   for (const bad of [0, -3, NaN, Infinity, "3.6", null, {}]) {
-    assert.equal(savedCarCeilingKw({ carId: "gone-2019", maxKw: bad }, getCar), Infinity, `${String(bad)} is not a ceiling`);
+    assert.equal(
+      savedCarCeilingKw({ carId: "gone-2019", maxKw: bad }, getCar),
+      Infinity,
+      `${String(bad)} is not a ceiling`,
+    );
   }
   assert.equal(savedCarCeilingKw(null, getCar), Infinity, "and no car at all is not a throw");
   assert.equal(savedCarCeilingKw({ carId: "volt-2018" }), Infinity, "nor is a missing lookup");
@@ -1116,7 +1351,9 @@ test("a car with no dataset pointer is never handed another car's ceiling", () =
 });
 
 test("a lookup that throws or answers with junk costs the snapshot, never the car", () => {
-  const boom = () => { throw new Error("dataset not loaded"); };
+  const boom = () => {
+    throw new Error("dataset not loaded");
+  };
   const res = addMyCar(emptyCarsState(), draft({ carId: "volt-2018" }), boom);
   assert.equal(res.ok, true, "the car is still saved");
   assert.equal(res.state.cars[0].maxKw, undefined);
@@ -1130,8 +1367,16 @@ test("a lookup that throws or answers with junk costs the snapshot, never the ca
   // A lookup shaped to return the figure rather than the row fails closed,
   // rather than half-working and hiding the mismatch.
   for (const junk of [undefined, null, 3.6, "3.6", true]) {
-    assert.equal(addMyCar(emptyCarsState(), draft(), () => junk).state.cars[0].maxKw, undefined, `${String(junk)} is not a dataset row`);
-    assert.equal(savedCarCeilingKw({ carId: "volt-2018", maxKw: 3.6 }, () => junk), 3.6, `${String(junk)} must not count as a resolved row`);
+    assert.equal(
+      addMyCar(emptyCarsState(), draft(), () => junk).state.cars[0].maxKw,
+      undefined,
+      `${String(junk)} is not a dataset row`,
+    );
+    assert.equal(
+      savedCarCeilingKw({ carId: "volt-2018", maxKw: 3.6 }, () => junk),
+      3.6,
+      `${String(junk)} must not count as a resolved row`,
+    );
   }
 
   // A row carrying a figure that is not a figure takes no snapshot either. The
@@ -1146,7 +1391,14 @@ test("a lookup that throws or answers with junk costs the snapshot, never the ca
 test("maxKw is the DATASET's answer whenever the dataset has a row to answer with", () => {
   const base = addMyCar(emptyCarsState(), draft(), getCar).state.cars[0].maxKw;
   assert.equal(base, 3.6);
-  for (const noise of [{ powerKw: 9.9 }, { maxKw: 9.9 }, { chargeKw: 9.9 }, { mpg: 9.9 }, { label: "9.9" }, { name: "9.9 kW" }]) {
+  for (const noise of [
+    { powerKw: 9.9 },
+    { maxKw: 9.9 },
+    { chargeKw: 9.9 },
+    { mpg: 9.9 },
+    { label: "9.9" },
+    { name: "9.9 kW" },
+  ]) {
     const got = addMyCar(emptyCarsState(), draft(noise), getCar).state.cars[0].maxKw;
     assert.equal(got, base, `${JSON.stringify(noise)} moved the ceiling`);
   }
@@ -1166,12 +1418,29 @@ test("COPYING AN ORPHAN KEEPS THE CEILING, because nothing else can supply it", 
   // used to be created with no ceiling at all, so it estimated faster than the
   // car it was copied from, in the app's own voice, with nothing on screen
   // saying the two differed.
-  const orphan = { id: "c1", carId: "gone-2019", label: "2019 Ghost", name: "", mpg: 44, miPerKwh: 3.1, batteryKwh: 12, maxKw: 3.6 };
+  const orphan = {
+    id: "c1",
+    carId: "gone-2019",
+    label: "2019 Ghost",
+    name: "",
+    mpg: 44,
+    miPerKwh: 3.1,
+    batteryKwh: 12,
+    maxKw: 3.6,
+  };
   assert.equal(savedCarCeilingKw(orphan, getCar), 3.6);
 
-  const copy = addMyCar(emptyCarsState(), { ...savedCarDraft(orphan), carId: orphan.carId, label: orphan.label }, getCar).state.cars[0];
+  const copy = addMyCar(
+    emptyCarsState(),
+    { ...savedCarDraft(orphan), carId: orphan.carId, label: orphan.label },
+    getCar,
+  ).state.cars[0];
   assert.equal(copy.maxKw, 3.6, "the snapshot survived the copy");
-  assert.equal(savedCarCeilingKw(copy, getCar), savedCarCeilingKw(orphan, getCar), "so the copy caps where the original does");
+  assert.equal(
+    savedCarCeilingKw(copy, getCar),
+    savedCarCeilingKw(orphan, getCar),
+    "so the copy caps where the original does",
+  );
 
   // And the numbers came too, which for an orphan is the only way it has any:
   // there is no row to inherit from, so a copy with none shows whatever car was
@@ -1193,12 +1462,19 @@ test("NO OUTLET VALUE CAN REACH maxKw, through either writer", () => {
   // whole separation is for. Every key a caller or a legacy store could carry
   // an outlet in is loaded with one distinctive number, and none of them may
   // appear anywhere in a saved car.
-  assert.equal(CAR_EDIT_FIELDS.includes("maxKw"), false, "the loop that copies the editable numbers must not be able to reach it");
+  assert.equal(
+    CAR_EDIT_FIELDS.includes("maxKw"),
+    false,
+    "the loop that copies the editable numbers must not be able to reach it",
+  );
 
   const OUTLET = 7.77;
   const ov = { mpg: 39, powerKw: OUTLET, maxKw: OUTLET, chargeKw: OUTLET };
   const prefs = legacyPrefs({
-    carId: "volt-2018", powerKw: OUTLET, maxKw: OUTLET, chargeKw: OUTLET,
+    carId: "volt-2018",
+    powerKw: OUTLET,
+    maxKw: OUTLET,
+    chargeKw: OUTLET,
     carOverrides: {
       "volt-2018": ov,
       "prius-2021": { ...ov, mpg: 51 },
@@ -1209,7 +1485,11 @@ test("NO OUTLET VALUE CAN REACH maxKw, through either writer", () => {
     },
   });
   const { payload } = migrateCars(prefs, labelFor, getCar);
-  assert.equal(JSON.stringify(payload).includes(String(OUTLET)), false, "the outlet figure is nowhere in the migrated store");
+  assert.equal(
+    JSON.stringify(payload).includes(String(OUTLET)),
+    false,
+    "the outlet figure is nowhere in the migrated store",
+  );
   for (const c of payload.cars) {
     assert.equal(c.maxKw, DATASET[c.carId]?.chargeKw, `${c.carId} holds something other than the dataset's answer`);
   }
@@ -1244,20 +1524,35 @@ test("source guard: the outlet has no name inside the saved-cars module", () => 
   // new line", not "a bug is proven". Reformatting these lines will break it;
   // rewrite the guard then.
   const src = readFileSync(new URL("../js/myCars.js", import.meta.url), "utf8");
-  const code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const code = src
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
 
   assert.doesNotMatch(code, /powerKw/, "the outlet field is named in the module that snapshots the ceiling");
 
   const reads = code.split("\n").filter((l) => l.includes("chargeKw"));
-  assert.deepEqual(reads.map((l) => l.trim()), ["return row ? row.chargeKw : undefined;"], "the dataset figure is read in exactly one place, and that place is the snapshot");
+  assert.deepEqual(
+    reads.map((l) => l.trim()),
+    ["return row ? row.chargeKw : undefined;"],
+    "the dataset figure is read in exactly one place, and that place is the snapshot",
+  );
 
   const defines = code.split("\n").filter((l) => l.includes("raw.maxKw"));
-  assert.deepEqual(defines.map((l) => l.trim()), ["const snapshot = positiveNumber(raw.maxKw);"], "the stored field is narrowed in exactly one place");
+  assert.deepEqual(
+    defines.map((l) => l.trim()),
+    ["const snapshot = positiveNumber(raw.maxKw);"],
+    "the stored field is narrowed in exactly one place",
+  );
 
   const writes = code.split("\n").filter((l) => /maxKw\s*[:=](?!=)/.test(l));
   assert.equal(writes.length, 4, "four writers: the sanitizer, addMyCar, migrateCars, savedCarDraft");
   for (const line of writes) {
-    assert.match(line, /datasetChargeKw\(|newRecordCeilingKw\(|= snapshot;/, `an unaccounted writer of maxKw: ${line.trim()}`);
+    assert.match(
+      line,
+      /datasetChargeKw\(|newRecordCeilingKw\(|= snapshot;/,
+      `an unaccounted writer of maxKw: ${line.trim()}`,
+    );
   }
 });
 
@@ -1270,7 +1565,11 @@ test("source guard: a car's name and its label are capped at the same number", (
   const src = readFileSync(new URL("../js/myCars.js", import.meta.url), "utf8");
   const label = src.match(/const MAX_LABEL_LEN = (\d+)/);
   assert.ok(label, "MAX_LABEL_LEN moved or was renamed");
-  assert.equal(Number(label[1]), MAX_CUSTOM_NAME_LEN, "a name and a label disagree about how long a car's words may be");
+  assert.equal(
+    Number(label[1]),
+    MAX_CUSTOM_NAME_LEN,
+    "a name and a label disagree about how long a car's words may be",
+  );
 });
 
 // --- Wiring the store in: selection, editing, and the dual write ------------
@@ -1294,7 +1593,11 @@ test("the selected record is answered, and an empty selection is not repaired", 
 });
 
 test("picking a car the user already saved finds that record instead of a second one", () => {
-  const state = { v: CARS_V, cars: [car({ id: "c1", carId: "volt-2018" }), car({ id: "c2", carId: "prius-2021" })], activeId: "c1" };
+  const state = {
+    v: CARS_V,
+    cars: [car({ id: "c1", carId: "volt-2018" }), car({ id: "c2", carId: "prius-2021" })],
+    activeId: "c1",
+  };
   assert.equal(findMyCarByCarId(state, "prius-2021").id, "c2");
   assert.equal(findMyCarByCarId(state, "gone-2019"), null, "nothing saved for it yet");
   assert.equal(findMyCarByCarId(state, null), null);
@@ -1311,7 +1614,11 @@ test("an unedited saved car reads the LIVE dataset row, so a reseed corrects it"
   assert.deepEqual(savedCarNumbers(saved, getCar), { mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4 });
 
   const edited = { ...saved, mpg: 39 };
-  assert.deepEqual(savedCarNumbers(edited, getCar), { mpg: 39, miPerKwh: 3.4, batteryKwh: 18.4 }, "what the user typed wins, field by field");
+  assert.deepEqual(
+    savedCarNumbers(edited, getCar),
+    { mpg: 39, miPerKwh: 3.4, batteryKwh: 18.4 },
+    "what the user typed wins, field by field",
+  );
 });
 
 // A saved custom car with a figure left blank must show it blank when picked, by its chip or through search, not the figure the previous car left on screen.
@@ -1323,7 +1630,11 @@ test("picking a saved car shows its own figures and blanks the ones it lacks", (
   assert.ok(Number.isNaN(shown.miPerKwh), `the previous car's ${shown.miPerKwh} mi/kWh showed through`);
   assert.ok(Number.isNaN(shown.batteryKwh), `the previous car's ${shown.batteryKwh} kWh battery showed through`);
   const volt = { id: "c2", carId: "volt-2018", label: "2018 Chevrolet Volt", name: "" };
-  assert.deepEqual({ ...onScreen, ...shownCarNumbers(volt, getCar) }, { mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4 }, "a listed car should show its row's figures");
+  assert.deepEqual(
+    { ...onScreen, ...shownCarNumbers(volt, getCar) },
+    { mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4 },
+    "a listed car should show its row's figures",
+  );
 });
 
 test("a car with no dataset row answers only what it holds, so the fields keep what is showing", () => {
@@ -1353,11 +1664,16 @@ test("savedCarDraft answers only what the record holds, so an unedited car stays
   assert.deepEqual(savedCarDraft(fresh), { maxKw: 3.6 }, "no numbers of its own, so none travel");
   // The copy therefore inherits the same live row the original does, and a
   // reseed that corrects a figure reaches both.
-  const copy = addMyCar(emptyCarsState(), { ...savedCarDraft(fresh), carId: fresh.carId, label: fresh.label }, getCar).state.cars[0];
+  const copy = addMyCar(emptyCarsState(), { ...savedCarDraft(fresh), carId: fresh.carId, label: fresh.label }, getCar)
+    .state.cars[0];
   assert.deepEqual(savedCarNumbers(copy, getCar), savedCarNumbers(fresh, getCar));
 
   const edited = { ...fresh, mpg: 39, batteryKwh: 17 };
-  assert.deepEqual(savedCarDraft(edited), { mpg: 39, batteryKwh: 17, maxKw: 3.6 }, "miPerKwh stays absent, not undefined");
+  assert.deepEqual(
+    savedCarDraft(edited),
+    { mpg: 39, batteryKwh: 17, maxKw: 3.6 },
+    "miPerKwh stays absent, not undefined",
+  );
   assert.equal("miPerKwh" in savedCarDraft(edited), false);
 });
 
@@ -1395,21 +1711,39 @@ test("A COPY TAKES THE NUMBERS OF THE RECORD ON SCREEN, not the one-slot-per-mod
   const typed = { mpg: 11, miPerKwh: 2.1, batteryKwh: 9 };
   state = applyMyCarEdit(state, b.id, typed).state;
   const prefs = applyCarEdit(defaultPrefs(), "prius-2021", typed);
-  assert.equal(prefs.carOverrides["prius-2021"].mpg, 11, "the one slot per model holds whichever record was edited last");
+  assert.equal(
+    prefs.carOverrides["prius-2021"].mpg,
+    11,
+    "the one slot per model holds whichever record was edited last",
+  );
 
   // Now copy A, which is the record whose chip is checked.
   const onScreen = state.cars.find((c) => c.id === a.id);
   assert.equal(onScreen.mpg, undefined, "A was never edited");
-  const copy = addMyCar(state, { ...savedCarDraft(onScreen), carId: onScreen.carId, label: onScreen.label }, getCar).state.cars[2];
+  const copy = addMyCar(state, { ...savedCarDraft(onScreen), carId: onScreen.carId, label: onScreen.label }, getCar)
+    .state.cars[2];
 
   assert.equal(copy.mpg, undefined, "the other record's 11 did not travel");
-  assert.equal(savedCarNumbers(copy, getCar).mpg, DATASET["prius-2021"].mpg, "the copy answers 54, the number on screen");
-  assert.deepEqual(savedCarNumbers(copy, getCar), savedCarNumbers(onScreen, getCar), "the copy and its original are the same car");
-  assert.notDeepEqual(savedCarNumbers(copy, getCar), savedCarNumbers(state.cars[1], getCar), "and neither of them is B");
+  assert.equal(
+    savedCarNumbers(copy, getCar).mpg,
+    DATASET["prius-2021"].mpg,
+    "the copy answers 54, the number on screen",
+  );
+  assert.deepEqual(
+    savedCarNumbers(copy, getCar),
+    savedCarNumbers(onScreen, getCar),
+    "the copy and its original are the same car",
+  );
+  assert.notDeepEqual(
+    savedCarNumbers(copy, getCar),
+    savedCarNumbers(state.cars[1], getCar),
+    "and neither of them is B",
+  );
 
   // The other direction: copying B carries B's typed numbers, so the rule is
   // "the record on screen" and not "ignore the numbers".
-  const copyOfB = addMyCar(state, { ...savedCarDraft(state.cars[1]), carId: b.carId, label: b.label }, getCar).state.cars[2];
+  const copyOfB = addMyCar(state, { ...savedCarDraft(state.cars[1]), carId: b.carId, label: b.label }, getCar).state
+    .cars[2];
   assert.deepEqual(savedCarNumbers(copyOfB, getCar), { mpg: 11, miPerKwh: 2.1, batteryKwh: 9 });
 });
 
@@ -1525,7 +1859,11 @@ test("a new name is narrowed by cleanName, not stored as typed", () => {
   // And it is cleanName's rule, not a second spelling of it that agrees by
   // inspection today and drifts later.
   for (const n of ["x".repeat(99), "Out\u202Elander", "  a  \t b  ", "My\u0000Car", 42, null]) {
-    assert.equal(rename(n), cleanName(n, MAX_CUSTOM_NAME_LEN), `the rename applied a different rule than the read path: ${JSON.stringify(n) ?? "undefined"}`);
+    assert.equal(
+      rename(n),
+      cleanName(n, MAX_CUSTOM_NAME_LEN),
+      `the rename applied a different rule than the read path: ${JSON.stringify(n) ?? "undefined"}`,
+    );
   }
 });
 
@@ -1564,14 +1902,28 @@ test("a renamed name is a FIXED POINT, so renaming to an already-cleaned name is
   // mirror the result into prefs.customName instead of sanitizing the text a
   // second time: what is written is already narrowed the way the READ path
   // narrows, so it survives the round trip unchanged.
-  for (const raw of ["Outlander", "x".repeat(99), "  My   \t Outlander \n ", "My\u0000Car\u009F", "Out\u202Elander", "My\u200BCar", "Citro\u0065\u0308n", "", 42]) {
+  for (const raw of [
+    "Outlander",
+    "x".repeat(99),
+    "  My   \t Outlander \n ",
+    "My\u0000Car\u009F",
+    "Out\u202Elander",
+    "My\u200BCar",
+    "Citro\u0065\u0308n",
+    "",
+    42,
+  ]) {
     const why = JSON.stringify(raw) ?? "undefined";
     const once = renameMyCar(state, id, raw).state;
     const twice = renameMyCar(once, id, once.cars[0].name).state;
     assert.equal(twice.cars[0].name, once.cars[0].name, `renaming to the stored name changed it: ${why}`);
 
     const loaded = sanitizeCarsPayload(structuredClone(once));
-    assert.equal(loaded.cars[0].name, once.cars[0].name, `the read path re-narrowed a name the rename had already narrowed: ${why}`);
+    assert.equal(
+      loaded.cars[0].name,
+      once.cars[0].name,
+      `the read path re-narrowed a name the rename had already narrowed: ${why}`,
+    );
   }
 
   // ONE INPUT IS NOT A FIXED POINT, and it is the cap's edge rather than a
@@ -1581,8 +1933,16 @@ test("a renamed name is a FIXED POINT, so renaming to an already-cleaned name is
   // qualifier: if the cap is ever changed to trim after slicing, this is the
   // line that says the claim got stronger.
   const cut = renameMyCar(state, id, `${"a".repeat(MAX_CUSTOM_NAME_LEN - 1)} b`).state.cars[0].name;
-  assert.equal(cut, `${"a".repeat(MAX_CUSTOM_NAME_LEN - 1)} `, `the cap sliced somewhere other than the ${MAX_CUSTOM_NAME_LEN}th character`);
-  assert.equal(cleanName(cut, MAX_CUSTOM_NAME_LEN), "a".repeat(MAX_CUSTOM_NAME_LEN - 1), "a cut-at-the-cap trailing space no longer survives to a second narrowing");
+  assert.equal(
+    cut,
+    `${"a".repeat(MAX_CUSTOM_NAME_LEN - 1)} `,
+    `the cap sliced somewhere other than the ${MAX_CUSTOM_NAME_LEN}th character`,
+  );
+  assert.equal(
+    cleanName(cut, MAX_CUSTOM_NAME_LEN),
+    "a".repeat(MAX_CUSTOM_NAME_LEN - 1),
+    "a cut-at-the-cap trailing space no longer survives to a second narrowing",
+  );
 });
 
 test("a rename at the cap stores a name the browser can still encode", () => {
@@ -1635,7 +1995,11 @@ test("DIVERGENCE PIN: the two stores hold the same numbers after every keystroke
 
 // Another tab's edit of one number survives an edit of a different number in a tab whose form is older.
 test("an edit writes the field typed in, not the rest of an older form", () => {
-  const disk = addMyCar(emptyCarsState(), { carId: CUSTOM_CAR_ID, name: "Van", mpg: 50, miPerKwh: 3, batteryKwh: 10 }, getCar).state;
+  const disk = addMyCar(
+    emptyCarsState(),
+    { carId: CUSTOM_CAR_ID, name: "Van", mpg: 50, miPerKwh: 3, batteryKwh: 10 },
+    getCar,
+  ).state;
   const record = disk.cars[0];
   // This tab still shows the 40 MPG it had before the other tab changed it to 50.
   const form = { mpg: 40, miPerKwh: 4, batteryKwh: 10, powerKw: 7.2 };
@@ -1650,7 +2014,11 @@ test("an edit also saves the numbers the car has none of yet", () => {
   const record = disk.cars[0];
   const form = { mpg: 41, miPerKwh: 3.45, batteryKwh: 2.8 };
   const out = applyMyCarEdit(disk, record.id, carEditPatch(record, "mpg", form)).state.cars[0];
-  assert.deepEqual([out.mpg, out.miPerKwh, out.batteryKwh], [41, 3.45, 2.8], "the car did not keep the numbers it was shown with");
+  assert.deepEqual(
+    [out.mpg, out.miPerKwh, out.batteryKwh],
+    [41, 3.45, 2.8],
+    "the car did not keep the numbers it was shown with",
+  );
 });
 
 test("source guard: main.js writes both car stores from exactly one place", () => {
@@ -1668,8 +2036,16 @@ test("source guard: main.js writes both car stores from exactly one place", () =
     return src.slice(start, src.indexOf("\n}", start));
   };
 
-  assert.equal(code.filter((l) => l.includes("applyCarEdit(")).length, 1, "carOverrides is written from more than one place");
-  assert.equal(code.filter((l) => l.includes("applyMyCarEdit(")).length, 1, "the saved car is written from more than one place");
+  assert.equal(
+    code.filter((l) => l.includes("applyCarEdit(")).length,
+    1,
+    "carOverrides is written from more than one place",
+  );
+  assert.equal(
+    code.filter((l) => l.includes("applyMyCarEdit(")).length,
+    1,
+    "the saved car is written from more than one place",
+  );
 
   const writer = bodyOf("function saveCarNumbers(");
   for (const call of [/applyCarEdit\(/, /savePrefs\(/, /applyMyCarEdit\(/, /saveMyCars\(/]) {
@@ -1684,11 +2060,23 @@ test("source guard: main.js writes both car stores from exactly one place", () =
 
   // And nothing may write the store before the one-shot migration has had its
   // chance, because the key's own presence is what records that it ran.
-  assert.match(bodyOf("function selectMyCar("), /if \(!myCarsLive\) return\b/, "a selection can now create the store ahead of the migration");
-  assert.equal(code.filter((l) => /myCarsLive = true/.test(l)).length, 1, "more than one thing can declare the store live");
+  assert.match(
+    bodyOf("function selectMyCar("),
+    /if \(!myCarsLive\) return\b/,
+    "a selection can now create the store ahead of the migration",
+  );
+  assert.equal(
+    code.filter((l) => /myCarsLive = true/.test(l)).length,
+    1,
+    "more than one thing can declare the store live",
+  );
   assert.match(bodyOf("function initMyCars("), /myCarsLive = true/, "and it is not initMyCars that does");
 
-  assert.equal(code.filter((l) => l.includes('"__custom__"')).length, 0, "main.js is defining its own custom sentinel again");
+  assert.equal(
+    code.filter((l) => l.includes('"__custom__"')).length,
+    0,
+    "main.js is defining its own custom sentinel again",
+  );
 });
 
 test("source guard: the estimate caps against the SAVED car, and the migration waits for the dataset", () => {
@@ -1717,14 +2105,22 @@ test("source guard: the estimate caps against the SAVED car, and the migration w
   // currentCar's own comment names the other half of this: hoisting the cap up
   // into readInputs also leaves the suite green, and ratchets a capped value
   // into m.powerKw and on into storage, where it outlives the car that caused it.
-  assert.match(bodyOf("function render("), /chargeDrawKw\(m\.powerKw, ceilingCar\(\)\)/, "render() stopped capping against the saved car");
+  assert.match(
+    bodyOf("function render("),
+    /chargeDrawKw\(m\.powerKw, ceilingCar\(\)\)/,
+    "render() stopped capping against the saved car",
+  );
 
   // And ceilingCar must still BRANCH. Answering currentCar() unconditionally is
   // the same defect one level down, and answering the saved ceiling
   // unconditionally drops the no-car-saved path onto an Infinity carrier.
   const ceiling = bodyOf("function ceilingCar(");
   assert.match(ceiling, /activeSavedCar\(\)/, "ceilingCar stopped consulting the saved record");
-  assert.match(ceiling, /savedCarCeilingKw\(saved, getCar\)/, "a saved car's ceiling is no longer read from the saved car");
+  assert.match(
+    ceiling,
+    /savedCarCeilingKw\(saved, getCar\)/,
+    "a saved car's ceiling is no longer read from the saved car",
+  );
   assert.match(ceiling, /:\s*currentCar\(\)/, "with nothing saved it must still fall back to the dataset row");
 
   // migrateIfNeeded is one-shot and snapshots whatever the dataset answers, so
@@ -1767,7 +2163,11 @@ test("source guard: a stale tab re-reads the store, from three triggers and one 
   assert.notEqual(start, -1, "the re-read is gone from main.js");
   const refresh = src.slice(start, src.indexOf("\n}", start));
 
-  assert.match(refresh, /refreshMyCars\(myCars\.activeId\)/, "the refresh stopped re-reading the store, or stopped keeping this tab's selection");
+  assert.match(
+    refresh,
+    /refreshMyCars\(myCars\.activeId\)/,
+    "the refresh stopped re-reading the store, or stopped keeping this tab's selection",
+  );
 
   // BOTH triggers, reaching the SAME function. Two implementations of "reload
   // from disk" is the two-writers defect this project has already been bitten
@@ -1775,7 +2175,11 @@ test("source guard: a stale tab re-reads the store, from three triggers and one 
   const triggers = [...src.matchAll(/refreshMyCarsFromStore\(\)/g)]
     .map((m) => src.slice(Math.max(0, m.index - 400), m.index))
     .filter((before) => !before.endsWith("function ")); // the declaration itself
-  assert.equal(triggers.length, 3, `the re-read has ${triggers.length} call sites, not the two listeners and the confirm fallback`);
+  assert.equal(
+    triggers.length,
+    3,
+    `the re-read has ${triggers.length} call sites, not the two listeners and the confirm fallback`,
+  );
   assert.ok(
     triggers.some((t) => t.includes('addEventListener("storage"')),
     "nothing re-reads when another tab writes, so a foreground tab stays stale until it is hidden and shown",
@@ -1805,17 +2209,28 @@ test("source guard: a stale tab re-reads the store, from three triggers and one 
   const listener = src.slice(at, src.indexOf("});", at));
   assert.match(listener, /e\.key !== CARS_KEY/, "the storage listener stopped filtering on the saved-cars key");
   assert.match(listener, /e\.key !== null/, "a cleared store no longer reaches the refresh");
-  assert.equal(code.filter((l) => l.includes('"sicc.cars.v1"')).length, 0, "main.js is spelling the store key itself again");
+  assert.equal(
+    code.filter((l) => l.includes('"sicc.cars.v1"')).length,
+    0,
+    "main.js is spelling the store key itself again",
+  );
 
   // And deliberately NOT the prefs key. render() persists on every keystroke,
   // and render() is also what a prefs refresh would have to call to be worth
   // anything, so a prefs listener is a write answering a write in both
   // directions, forever.
-  assert.equal(code.filter((l) => l.includes('"sicc.prefs.v1"')).length, 0, "main.js can now listen for the store that render() writes on every keystroke");
+  assert.equal(
+    code.filter((l) => l.includes('"sicc.prefs.v1"')).length,
+    0,
+    "main.js can now listen for the store that render() writes on every keystroke",
+  );
 
   // A REFRESH IS A READ. Any write here fires a storage event back at the tab
   // that caused it, and the two tabs never settle.
-  const body = refresh.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const body = refresh
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
   for (const write of ["saveMyCars(", "savePrefs(", "clearMyCars(", "switchToMyCar(", "setActiveMyCar(", "render()"]) {
     assert.ok(!body.includes(write), `${write} is on the refresh path, so a refresh answers a write with a write`);
   }
@@ -1828,7 +2243,11 @@ test("source guard: a stale tab re-reads the store, from three triggers and one 
   const paintAt = src.indexOf("function repaintCarName(");
   assert.notEqual(paintAt, -1, "repaintCarName moved or was renamed");
   const repaint = src.slice(paintAt, src.indexOf("\n}", paintAt));
-  assert.match(repaint, /document\.activeElement !== field/, "the refresh overwrites the name field while the user is typing in it");
+  assert.match(
+    repaint,
+    /document\.activeElement !== field/,
+    "the refresh overwrites the name field while the user is typing in it",
+  );
 
   // And a question about a car another tab has already removed must not simply
   // sit there waiting to do nothing. askRemoveCar pins which car it is about;
@@ -1849,7 +2268,11 @@ test("source guard: the remove question is answered about the car it named", () 
     return src.slice(start, src.indexOf("\n}", start));
   };
 
-  assert.match(bodyOf("function askRemoveCar("), /removingCarId = saved\.id/, "the question no longer records which car it is about");
+  assert.match(
+    bodyOf("function askRemoveCar("),
+    /removingCarId = saved\.id/,
+    "the question no longer records which car it is about",
+  );
 
   // The lookup line specifically, not the function: reading the successor back
   // AFTER the removal is still activeMyCar's job and always was.
@@ -1858,5 +2281,3 @@ test("source guard: the remove question is answered about the car it named", () 
   assert.ok(found, "removeActiveCar stopped finding a record at all");
   assert.match(found, /removingCarId/, "the act is back on whatever is selected when the answer arrives");
 });
-
-

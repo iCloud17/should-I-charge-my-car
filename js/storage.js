@@ -31,8 +31,16 @@ const KEY = "sicc.prefs.v1";
 // Exported because it is also the whitelist on the way back IN: sanitizePrefs
 // reads these keys and no others, so the two directions cannot drift apart.
 export const PERSIST_KEYS = [
-  "carId", "customName", "carOverrides", "mpg", "miPerKwh", "batteryKwh",
-  "gasPrice", "units", "currency", "themeMode",
+  "carId",
+  "customName",
+  "carOverrides",
+  "mpg",
+  "miPerKwh",
+  "batteryKwh",
+  "gasPrice",
+  "units",
+  "currency",
+  "themeMode",
 ];
 
 export const DEFAULT_PREFS = {
@@ -274,7 +282,10 @@ export function sanitizePrefs(parsed) {
 
 // Currency gets interpolated into markup, so keep it a short, HTML-safe symbol.
 function safeCurrency(cur) {
-  const c = String(cur == null ? "$" : cur).replace(/[<>&"'`]/g, "").trim().slice(0, 3);
+  const c = String(cur == null ? "$" : cur)
+    .replace(/[<>&"'`]/g, "")
+    .trim()
+    .slice(0, 3);
   return c || "$";
 }
 
@@ -428,7 +439,7 @@ export function applyCarSelection(prefs, car) {
 // Held to the same PREF_RULES bound the next load applies, so a value the store
 // would drop never becomes the session's setting. Non-finite passes through: a
 // blank field is not an out-of-range number.
-const typedNumber = (k, v) => (Number.isFinite(v) ? PREF_RULES[k](v) ?? DEFAULT_PREFS[k] : v);
+const typedNumber = (k, v) => (Number.isFinite(v) ? (PREF_RULES[k](v) ?? DEFAULT_PREFS[k]) : v);
 
 // Fold one render pass's canonical model values back into prefs, giving exactly
 // the object that gets saved.
@@ -560,7 +571,8 @@ export function restoreCharger(prefs, before) {
 export function hasChargerInput(prefs, { rows, capTouched }) {
   const blank = (v) => v == null || Number.isNaN(v);
   const moved = CHARGER_KEYS.some((k) => {
-    const v = prefs[k], d = DEFAULT_PREFS[k];
+    const v = prefs[k],
+      d = DEFAULT_PREFS[k];
     return v !== d && !(blank(v) && blank(d));
   });
   return moved || rows.some(Number.isFinite) || capTouched === true;

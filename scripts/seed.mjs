@@ -39,19 +39,25 @@ function argValue(flag) {
 
 function parseLine(line) {
   const out = [];
-  let cur = "", q = false;
+  let cur = "",
+    q = false;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === '"') q = !q;
-    else if (c === "," && !q) { out.push(cur); cur = ""; }
-    else cur += c;
+    else if (c === "," && !q) {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
   }
   out.push(cur);
   return out;
 }
 
 function slug(s) {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
 }
 
 async function getCsv() {
@@ -79,9 +85,14 @@ async function main() {
   const H = parseLine(lines[0]);
   const idx = (n) => H.indexOf(n);
   const I = {
-    atvType: idx("atvType"), make: idx("make"), model: idx("model"), year: idx("year"),
-    comb08: idx("comb08"), combE: idx("combE"),
-    rangeCityA: idx("rangeCityA"), rangeHwyA: idx("rangeHwyA"),
+    atvType: idx("atvType"),
+    make: idx("make"),
+    model: idx("model"),
+    year: idx("year"),
+    comb08: idx("comb08"),
+    combE: idx("combE"),
+    rangeCityA: idx("rangeCityA"),
+    rangeHwyA: idx("rangeHwyA"),
   };
 
   // Keep every distinct make+model+year so people can pick their exact year;
@@ -108,17 +119,20 @@ async function main() {
     const id = slug(`${make}-${model}-${year}`);
     if (!byId.has(id)) {
       byId.set(id, {
-        id, make, model, year, mpg, miPerKwh,
-        batteryKwh, evRangeMi: evRangeMi || null,
+        id,
+        make,
+        model,
+        year,
+        mpg,
+        miPerKwh,
+        batteryKwh,
+        evRangeMi: evRangeMi || null,
       });
     }
   }
 
   const cars = [...byId.values()].sort(
-    (a, b) =>
-      a.make.localeCompare(b.make) ||
-      a.model.localeCompare(b.model) ||
-      b.year - a.year
+    (a, b) => a.make.localeCompare(b.make) || a.model.localeCompare(b.model) || b.year - a.year,
   );
 
   const output = {
@@ -127,7 +141,8 @@ async function main() {
     _generatedAt: new Date().toISOString().slice(0, 10),
     _note:
       "PHEVs (atvType='Plug-in Hybrid'), every model year >= " +
-      MIN_YEAR + ". mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA " +
+      MIN_YEAR +
+      ". mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA " +
       "electric range, batteryKwh=energy from the wall for a full charge (losses included). " +
       "All values user-editable.",
     cars,

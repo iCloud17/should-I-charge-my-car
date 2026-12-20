@@ -111,7 +111,7 @@ function rangeText(kwhIn, miPerKwh, units) {
   const kwhStr = `${kwhIn.toFixed(1)} kWh`;
   if (hasDistance(miPerKwh)) {
     const dist = miPerKwh * kwhIn;
-    const distDisp = (units === "metric" || units === "kmL") ? kmFromMiles(dist) : dist;
+    const distDisp = units === "metric" || units === "kmL" ? kmFromMiles(dist) : dist;
     return `${Math.round(distDisp)} ${labels(units).distance} \u00b7 ${kwhStr}`;
   }
   return kwhStr;
@@ -169,8 +169,7 @@ function nothingToChargeCard(m, hasGas, showBriefly, canSize, ask = "add your ga
 // buys none. Not the same as a charge that cannot be sized at all (no battery
 // size), where the full charge buys nothing either and the entered rate still
 // gets a verdict.
-const buysNoEnergy = (session, full) =>
-  full.kwhFromCharger > 0 && !(session.kwhFromCharger > 0);
+const buysNoEnergy = (session, full) => full.kwhFromCharger > 0 && !(session.kwhFromCharger > 0);
 
 // The empty state's ellipsis, in the muted colour because nothing was
 // compared. Both arms return it, so it is built here once.
@@ -207,7 +206,8 @@ function breakEvenSub(m, session, full, rateMode) {
   }
   if (nothingToCharge(m) && batteryFull(m)) return "Break-even price. Already full, so there's nothing to charge.";
   const longer = nothingToCharge(m) ? "Raise \u201cCharge to\u201d" : "Slide \u201cCharge for\u201d up";
-  const price = rateMode === "tod" ? "add time-of-day rates" : rateMode === "dur" ? "add duration tiers" : "enter the energy rate";
+  const price =
+    rateMode === "tod" ? "add time-of-day rates" : rateMode === "dur" ? "add duration tiers" : "enter the energy rate";
   return `Break-even price. ${longer} and ${price} for a yes/no.`;
 }
 
@@ -222,7 +222,9 @@ export function chargerLimits(minCost, maxCost, noted) {
   const min = minCost > 0 && !crossed ? minCost : null;
   const max = maxCost > 0 && !crossed ? maxCost : null;
   // Crossed boxes are the limits the user means, so nothing is left unread.
-  const unread = crossed ? [] : [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
+  const unread = crossed
+    ? []
+    : [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
   if (min === null && max === null && !unread.length && !crossed) return null;
   return { min, max, ...(unread.length ? { unread } : {}), ...(crossed ? { crossed } : {}) };
 }
@@ -256,9 +258,13 @@ function limitCard(bound, { cur, session, drawKw }) {
       ? `This charger's minimum per session. This charge comes to ${money(bound.total, cur)}, so you'd pay the minimum. Charge longer to compare it with gas.`
       : `This charger's maximum per session. This charge comes to ${money(bound.total, cur)}, so you'd pay the maximum, which the comparison with gas doesn't include.`,
     detailLine: hiddenLine(),
-    timeline: Number.isFinite(session.minutes) && session.minutes > 0
-      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
-      : hiddenLine(),
+    timeline:
+      Number.isFinite(session.minutes) && session.minutes > 0
+        ? {
+            hidden: false,
+            text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW`,
+          }
+        : hiddenLine(),
     touNote: hiddenLine(),
     timeNote: hiddenLine(),
     worthTip: hiddenTip(),
@@ -309,13 +315,21 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
   return {
     verdict: "none",
     headline: tossUp
-      ? kind === "floor" ? "\u2248 Toss-up, or gas" : "\u2248 Toss-up, or charge it"
-      : kind === "both" ? "Check the limits" : `Check the ${what}`,
+      ? kind === "floor"
+        ? "\u2248 Toss-up, or gas"
+        : "\u2248 Toss-up, or charge it"
+      : kind === "both"
+        ? "Check the limits"
+        : `Check the ${what}`,
     sub,
     detailLine: hiddenLine(),
-    timeline: Number.isFinite(session.minutes) && session.minutes > 0
-      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
-      : hiddenLine(),
+    timeline:
+      Number.isFinite(session.minutes) && session.minutes > 0
+        ? {
+            hidden: false,
+            text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW`,
+          }
+        : hiddenLine(),
     touNote: hiddenLine(),
     timeNote: hiddenLine(),
     worthTip: hiddenTip(),
@@ -369,9 +383,13 @@ export function missingCard(missing, { cur, session, drawKw, hasRate }) {
     headline: sized ? `Subtotal ${money(session.totalCost, cur)}` : "Prices not included",
     sub: `Not included: ${what}. Add ${it} or say ${does} apply, under Charger, to see whether this beats gas.`,
     detailLine: hiddenLine(),
-    timeline: sized && Number.isFinite(session.minutes) && session.minutes > 0
-      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
-      : hiddenLine(),
+    timeline:
+      sized && Number.isFinite(session.minutes) && session.minutes > 0
+        ? {
+            hidden: false,
+            text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW`,
+          }
+        : hiddenLine(),
     touNote: hiddenLine(),
     timeNote: hiddenLine(),
     worthTip: hiddenTip(),
@@ -400,9 +418,29 @@ function crossedLimitsCard() {
 
 export function cardFor(model) {
   const {
-    m, be, cur, units, hasRate, session, full, drawKw,
-    effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut, limits = null, notIncluded = [],
+    m,
+    be,
+    cur,
+    units,
+    hasRate,
+    session,
+    full,
+    drawKw,
+    effective,
+    showEffective,
+    inclNote,
+    rateMode,
+    schedule,
+    hasTimeTiers,
+    worthLimitMin,
+    fullNotWorth,
+    tip,
+    showBriefly,
+    now,
+    carChosen,
+    feesLeftOut,
+    limits = null,
+    notIncluded = [],
   } = model;
   const bound = limitBound(limits, session);
   const unbilled = bound && !bound.applied ? bound : null;
@@ -416,7 +454,13 @@ export function cardFor(model) {
     const costable = haveCar || missing !== "";
     const chargeIsSized = session.kwhFromCharger > 0;
     if (costable && hasRate && nothingToCharge(m)) {
-      return nothingToChargeCard(m, false, showBriefly, canSizeCharge(m, drawKw), missing ? `fill in ${missing}` : undefined);
+      return nothingToChargeCard(
+        m,
+        false,
+        showBriefly,
+        canSizeCharge(m, drawKw),
+        missing ? `fill in ${missing}` : undefined,
+      );
     }
     if (costable && hasRate && buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
     if (hasRate && chargeIsSized) {
@@ -437,9 +481,13 @@ export function cardFor(model) {
             ? `Effective ${money(effective, cur)}/kWh${inclNote}`
             : `You pay ${money(m.yourRate, cur)}/kWh`,
         },
-        timeline: Number.isFinite(session.minutes) && session.minutes > 0
-          ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
-          : hiddenLine(),
+        timeline:
+          Number.isFinite(session.minutes) && session.minutes > 0
+            ? {
+                hidden: false,
+                text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW`,
+              }
+            : hiddenLine(),
         touNote: hiddenLine(),
         timeNote: hiddenLine(),
         worthTip: hiddenTip(),
@@ -511,9 +559,7 @@ export function cardFor(model) {
   // Gate on the rounded pct (not mult >= 2) so floating-point values a hair
   // under 2x (e.g. 1.9999) still show "~2x" instead of "100% pricier".
   const mult = gasPerMile > 0 ? elecPerMile / gasPerMile : NaN;
-  const pricier = pct >= 100
-    ? `~${Math.round(mult * 2) / 2}x the price`
-    : `${pct}% pricier`;
+  const pricier = pct >= 100 ? `~${Math.round(mult * 2) / 2}x the price` : `${pct}% pricier`;
 
   // Time-of-day suggestion based on the current clock time. Suppressed when a
   // best-value tip is showing, so the card gives one clear action, not two.
@@ -523,9 +569,10 @@ export function cardFor(model) {
     const cheap = cheapestPeriod(schedule);
     touNote = {
       hidden: false,
-      text: cheap && nowRate > cheap.rate + 1e-9
-        ? `\u23F0 Cheaper from ${fmtClock(cheap.start)}: ${money(cheap.rate, cur)}/kWh (now ${money(nowRate, cur)})`
-        : `\u2705 You're in the cheapest window now (${money(nowRate, cur)}/kWh)`,
+      text:
+        cheap && nowRate > cheap.rate + 1e-9
+          ? `\u23F0 Cheaper from ${fmtClock(cheap.start)}: ${money(cheap.rate, cur)}/kWh (now ${money(nowRate, cur)})`
+          : `\u2705 You're in the cheapest window now (${money(nowRate, cur)}/kWh)`,
     };
   }
 
@@ -547,28 +594,37 @@ export function cardFor(model) {
     timeNote = { hidden: false, text: `\u23F1\uFE0F Even a short charge here costs more than gas.` };
   } else if (worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5) {
     const why = hasTimeTiers ? "the time fee beats gas" : "the rate climbs past gas";
-    timeNote = { hidden: false, text: `\u23F1\uFE0F Worth it up to about ${formatDuration(worthLimitMin)} of charging (~${Math.round(full.worthLimitSoc)}%). Longer, and ${why}.` };
+    timeNote = {
+      hidden: false,
+      text: `\u23F1\uFE0F Worth it up to about ${formatDuration(worthLimitMin)} of charging (~${Math.round(full.worthLimitSoc)}%). Longer, and ${why}.`,
+    };
   }
 
   return {
-    verdict: showBriefly ? "close" : (v === "unknown" ? "close" : v),
+    verdict: showBriefly ? "close" : v === "unknown" ? "close" : v,
     // "Briefly" for a genuinely short stop, "partway" once it runs long.
     headline: showBriefly
-      ? (tip.min <= BRIEF_MAX_MIN + 1e-6 ? "\u26A1 Charge briefly" : "\u26A1 Charge partway")
-      : v === "worth" ? "\u26A1 Charge it" : v === "gas" ? "\u26FD Use gas" : "\u2248 Toss-up",
+      ? tip.min <= BRIEF_MAX_MIN + 1e-6
+        ? "\u26A1 Charge briefly"
+        : "\u26A1 Charge partway"
+      : v === "worth"
+        ? "\u26A1 Charge it"
+        : v === "gas"
+          ? "\u26FD Use gas"
+          : "\u2248 Toss-up",
     // The sub always describes the CURRENT selection (updates live with the
     // slider), so it never disagrees with the price shown for it just below.
     sub: !(m.gasPrice > 0)
       ? "Gas is free here, so charging can't win."
       : v === "worth"
-      ? `Like ${money(equivDisp, cur)}${gasUnit} gas, ${pct}% cheaper`
-      : v === "gas"
-        ? (mult > 100
+        ? `Like ${money(equivDisp, cur)}${gasUnit} gas, ${pct}% cheaper`
+        : v === "gas"
+          ? mult > 100
             ? "Charging here costs far more than gas."
-            : `Like ${money(equivDisp, cur)}${gasUnit} gas, ${pricier}`)
-        : pct > 0
-          ? `About the same as gas (~${money(equivDisp, cur)}${gasUnit}), leaning ${elecPerMile < gasPerMile ? "cheaper" : "pricier"} ${pct}%`
-          : `About the same as gas (~${money(equivDisp, cur)}${gasUnit})`,
+            : `Like ${money(equivDisp, cur)}${gasUnit} gas, ${pricier}`
+          : pct > 0
+            ? `About the same as gas (~${money(equivDisp, cur)}${gasUnit}), leaning ${elecPerMile < gasPerMile ? "cheaper" : "pricier"} ${pct}%`
+            : `About the same as gas (~${money(equivDisp, cur)}${gasUnit})`,
     detailLine: {
       hidden: false,
       text: showEffective
@@ -582,8 +638,11 @@ export function cardFor(model) {
     timeline: feesLeftOut
       ? { hidden: false, text: feesLeftOutHint(m, drawKw) }
       : !showBriefly && v !== "gas" && Number.isFinite(session.minutes) && session.minutes > 0
-      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
-      : hiddenLine(),
+        ? {
+            hidden: false,
+            text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW`,
+          }
+        : hiddenLine(),
     touNote,
     timeNote,
     worthTip,
@@ -601,14 +660,13 @@ export function advancedFor(model) {
   const range = hasKwh ? rangeText(kwhIn, m.miPerKwh, units) : "-";
   const capped = Number.isFinite(drawKw) && Number.isFinite(m.powerKw) && drawKw < m.powerKw - 0.05;
   const hasTime = Number.isFinite(session.minutes) && session.minutes > 0;
-  const timeFeeRow = timeFee > 0
-    ? { hidden: false, text: money(timeFee, cur) }
-    : { hidden: true, text: null };
+  const timeFeeRow = timeFee > 0 ? { hidden: false, text: money(timeFee, cur) } : { hidden: true, text: null };
   const limitWord = session.limitApplied === "min" ? " (minimum)" : session.limitApplied === "max" ? " (maximum)" : "";
   // Crossed limit boxes leave no total anyone would pay (cardFor asks to fix them).
-  const totalRow = !crossed && Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
-    ? { hidden: false, text: `${money(session.totalCost, cur)}${limitWord}` }
-    : { hidden: true, text: null };
+  const totalRow =
+    !crossed && Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
+      ? { hidden: false, text: `${money(session.totalCost, cur)}${limitWord}` }
+      : { hidden: true, text: null };
 
   return {
     // Without a mi/kWh figure the row can only show energy, so it is not
@@ -706,11 +764,12 @@ export function chargeForSlider(fullChargeMin, curMin, hasTimeFee) {
   return {
     max,
     value,
-    note: value >= max
-      ? "Full charge to your target."
-      : hasTimeFee
-        ? "Stopping early: less energy, but less time fee."
-        : "Stopping early: less energy.",
+    note:
+      value >= max
+        ? "Full charge to your target."
+        : hasTimeFee
+          ? "Stopping early: less energy, but less time fee."
+          : "Stopping early: less energy.",
   };
 }
 

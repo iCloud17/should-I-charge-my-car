@@ -12,7 +12,9 @@ import assert from "node:assert/strict";
 const docListeners = {};
 const page = {
   activeElement: null,
-  addEventListener(type, fn) { (docListeners[type] ??= []).push(fn); },
+  addEventListener(type, fn) {
+    (docListeners[type] ??= []).push(fn);
+  },
   createElement: () => new El(),
 };
 
@@ -28,35 +30,61 @@ class El {
     this.className = "";
     this.textContent = "";
   }
-  set innerHTML(_) { this.children = []; }
-  appendChild(c) { c.parent = this; this.children.push(c); return c; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  getAttribute(k) { return this.attrs[k] ?? null; }
-  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-  contains(el) { for (let n = el; n; n = n.parent) if (n === this) return true; return false; }
-  all() { return this.children.flatMap((c) => [c, ...c.all()]); }
+  set innerHTML(_) {
+    this.children = [];
+  }
+  appendChild(c) {
+    c.parent = this;
+    this.children.push(c);
+    return c;
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+  }
+  getAttribute(k) {
+    return this.attrs[k] ?? null;
+  }
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  contains(el) {
+    for (let n = el; n; n = n.parent) if (n === this) return true;
+    return false;
+  }
+  all() {
+    return this.children.flatMap((c) => [c, ...c.all()]);
+  }
   querySelectorAll(sel) {
     if (sel === ".combo__item") return this.all().filter((c) => c.className.split(" ").includes("combo__item"));
     const m = sel.match(/^\[aria-selected="(\w+)"\]$/);
     return m ? this.all().filter((c) => c.attrs["aria-selected"] === m[1]) : [];
   }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
-  closest() { return this; }
+  querySelector(sel) {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+  closest() {
+    return this;
+  }
   // Focus moves the way a browser moves it: the element losing it hears where
   // it went, and that event bubbles to its ancestors.
-  focus() { moveFocus(this); }
+  focus() {
+    moveFocus(this);
+  }
 }
 
 function moveFocus(to) {
   const from = page.activeElement;
   page.activeElement = to;
-  for (let n = from; n; n = n.parent) for (const fn of n.listeners.focusout ?? []) fn({ target: from, relatedTarget: to });
+  for (let n = from; n; n = n.parent)
+    for (const fn of n.listeners.focusout ?? []) fn({ target: from, relatedTarget: to });
 }
 const click = (el) => {
   for (const fn of el.listeners.click ?? []) fn({ target: el });
   for (const fn of docListeners.click ?? []) fn({ target: el });
 };
-const press = (key) => { for (const fn of docListeners.keydown ?? []) fn({ key, preventDefault() {} }); };
+const press = (key) => {
+  for (const fn of docListeners.keydown ?? []) fn({ key, preventDefault() {} });
+};
 
 globalThis.document = page;
 const { createDropdown } = await import("../js/dropdown.js");
@@ -70,10 +98,17 @@ function setup() {
   const next = body.appendChild(new El("nextField"));
   let value = "USD";
   const dd = createDropdown({
-    trigger: btn, menu: ul,
-    options: () => [{ value: "USD", label: "$" }, { value: "EUR", label: "€" }, { value: "GBP", label: "£" }],
+    trigger: btn,
+    menu: ul,
+    options: () => [
+      { value: "USD", label: "$" },
+      { value: "EUR", label: "€" },
+      { value: "GBP", label: "£" },
+    ],
     getValue: () => value,
-    onChange: (v) => { value = v; },
+    onChange: (v) => {
+      value = v;
+    },
   });
   page.activeElement = body;
   return { body, btn, ul, next, dd, value: () => value };

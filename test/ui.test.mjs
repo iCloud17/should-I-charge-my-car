@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseNum, money, nextOptionIndex, enterAction, describedByWith, committedNumText, PRICE_DIGITS } from "../js/ui.js";
+import {
+  parseNum,
+  money,
+  nextOptionIndex,
+  enterAction,
+  describedByWith,
+  committedNumText,
+  PRICE_DIGITS,
+} from "../js/ui.js";
 
 test("parseNum reads a plain dot decimal", () => {
   assert.equal(parseNum("3.89"), 3.89);
@@ -30,7 +38,16 @@ test("a thousands comma typed in yen, won or rupees is fifteen hundred, not 1.5"
 
 // A price pasted with its own symbol must be read in every currency the app offers, not cleared for the ones outside $, €, £ and ¥.
 test("a price pasted with any of the app's currency symbols is read", () => {
-  for (const [text, cur, n] of [["\u20A91,000", "\u20A9", 1000], ["\u20B91,500", "\u20B9", 1500], ["C$1.65", "C$", 1.65], ["A$1.95", "A$", 1.95], ["R$5.89", "R$", 5.89], ["Fr1.80", "Fr", 1.8], ["kr20,50", "kr", 20.5], ["\u20BD60", "\u20BD", 60]]) {
+  for (const [text, cur, n] of [
+    ["\u20A91,000", "\u20A9", 1000],
+    ["\u20B91,500", "\u20B9", 1500],
+    ["C$1.65", "C$", 1.65],
+    ["A$1.95", "A$", 1.95],
+    ["R$5.89", "R$", 5.89],
+    ["Fr1.80", "Fr", 1.8],
+    ["kr20,50", "kr", 20.5],
+    ["\u20BD60", "\u20BD", 60],
+  ]) {
     assert.equal(parseNum(text, cur), n, `"${text}" was not read as ${n}`);
   }
 });
@@ -51,7 +68,7 @@ test("parseNum rejects blanks, negatives, and non-numbers", () => {
 });
 
 test("parseNum does NOT guess through stray characters or malformed numbers", () => {
-  assert.ok(Number.isNaN(parseNum("12x3")));  // not 123
+  assert.ok(Number.isNaN(parseNum("12x3"))); // not 123
   assert.ok(Number.isNaN(parseNum("3.8.9"))); // not 3.8
   assert.ok(Number.isNaN(parseNum("1a")));
   assert.ok(Number.isNaN(parseNum("6.6 kW")));
@@ -60,7 +77,7 @@ test("parseNum does NOT guess through stray characters or malformed numbers", ()
 test("parseNum tolerates a leading currency symbol and surrounding spaces", () => {
   assert.equal(parseNum(" 3,89 "), 3.89);
   assert.equal(parseNum("$3.89"), 3.89);
-  assert.equal(parseNum("3."), 3);   // trailing dot mid-typing
+  assert.equal(parseNum("3."), 3); // trailing dot mid-typing
   assert.equal(parseNum(".5"), 0.5); // leading dot
 });
 
@@ -156,7 +173,11 @@ test("enterAction treats a non-integer active index as nothing active", () => {
 test("describedByWith puts the note after the ids already there, as its own id", () => {
   assert.equal(describedByWith(null, "powerInfoNote"), "powerInfoNote", "no aria-describedby yet");
   assert.equal(describedByWith("", "powerInfoNote"), "powerInfoNote", "an empty one");
-  assert.equal(describedByWith("powerKwUnit", "powerInfoNote"), "powerKwUnit powerInfoNote", "the kW field's unit, then the note");
+  assert.equal(
+    describedByWith("powerKwUnit", "powerInfoNote"),
+    "powerKwUnit powerInfoNote",
+    "the kW field's unit, then the note",
+  );
 });
 
 // A typed price keeps the decimals that make it the price on the pump or the charger.

@@ -7,7 +7,20 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip, chargerLimits } from "../js/cardUi.js";
+import {
+  inclusionNote,
+  numText,
+  fmtClock,
+  cardFor,
+  advancedFor,
+  chargeForReadout,
+  chargeForSlider,
+  rememberedChargeFor,
+  effectivePerKwh,
+  speedSummary,
+  bestValueTip,
+  chargerLimits,
+} from "../js/cardUi.js";
 import { rateAtTime, rateAtElapsed, chargeCurve, breakevenKwhPrice } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
@@ -20,14 +33,28 @@ const unsized = { m: { yourRate: 0.3 }, hasRate: true, kwh: 0, session: { effect
 const flatRateOf = () => 0.3;
 
 test("with no battery size, Time of day is judged on its own rate now, not the hidden flat one", () => {
-  const schedule = [{ start: 0, rate: 0.25 }, { start: 960, rate: 0.45 }];
+  const schedule = [
+    { start: 0, rate: 0.25 },
+    { start: 960, rate: 0.45 },
+  ];
   const rateOf = (clock) => rateAtTime(schedule, clock);
-  assert.equal(effectivePerKwh({ ...unsized, rateOf, startClockMin: 17 * 60 }), 0.45 * 1.1, "the evening rate was not the one judged");
-  assert.equal(effectivePerKwh({ ...unsized, rateOf, startClockMin: 9 * 60 }), 0.25 * 1.1, "the morning rate was not the one judged");
+  assert.equal(
+    effectivePerKwh({ ...unsized, rateOf, startClockMin: 17 * 60 }),
+    0.45 * 1.1,
+    "the evening rate was not the one judged",
+  );
+  assert.equal(
+    effectivePerKwh({ ...unsized, rateOf, startClockMin: 9 * 60 }),
+    0.25 * 1.1,
+    "the morning rate was not the one judged",
+  );
 });
 
 test("with no battery size, By duration is judged on the tier it starts on, not the hidden flat rate", () => {
-  const tiers = [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.45 }];
+  const tiers = [
+    { start: 0, rate: 0.2 },
+    { start: 60, rate: 0.45 },
+  ];
   const rateOf = (_clock, elapsed) => rateAtElapsed(tiers, elapsed);
   assert.equal(effectivePerKwh({ ...unsized, rateOf, startClockMin: 0 }), 0.2 * 1.1);
 });
@@ -56,8 +83,16 @@ test("the effective-rate note names a tax as a tax", () => {
 // A charge with no battery size is judged without its fees, so the rate shown says they are left out instead of claiming them.
 test("a rate judged without the charger's fees says they are left out", () => {
   assert.equal(inclusionNote(false, true, true), " before fees", "the rate claims fees it never counted");
-  assert.equal(inclusionNote(true, true, true), " incl. tax, before fees", "the tax that is counted lost its name, or the fees are claimed");
-  assert.equal(inclusionNote(false, false, true), " before fees", "an hourly fee that could not be counted for an unsized charge went unmentioned");
+  assert.equal(
+    inclusionNote(true, true, true),
+    " incl. tax, before fees",
+    "the tax that is counted lost its name, or the fees are claimed",
+  );
+  assert.equal(
+    inclusionNote(false, false, true),
+    " before fees",
+    "an hourly fee that could not be counted for an unsized charge went unmentioned",
+  );
 });
 
 // --- Trimming a number for the field it is painted into ---------------------
@@ -168,7 +203,8 @@ const MODEL = () => ({
 const card = (over = {}) => {
   const base = MODEL();
   return cardFor({
-    ...base, ...over,
+    ...base,
+    ...over,
     m: { ...base.m, ...(over.m || {}) },
     session: { ...base.session, ...(over.session || {}) },
   });
@@ -218,12 +254,18 @@ test("with nothing priced at all the card prompts for what is missing", () => {
 });
 
 test("the empty card points at the current charger pricing editor", () => {
-  assert.equal(card({ be: NaN, hasRate: false, rateMode: "tod" }).sub,
-    "Start with your gas price or time-of-day rates. Add both to see which is cheaper.");
-  assert.equal(card({ be: NaN, hasRate: false, rateMode: "dur" }).sub,
-    "Start with your gas price or duration tiers. Add both to see which is cheaper.");
-  assert.equal(card({ be: NaN, hasRate: false, rateMode: "flat" }).sub,
-    "Start with your gas price or the energy rate. Add both to see which is cheaper.");
+  assert.equal(
+    card({ be: NaN, hasRate: false, rateMode: "tod" }).sub,
+    "Start with your gas price or time-of-day rates. Add both to see which is cheaper.",
+  );
+  assert.equal(
+    card({ be: NaN, hasRate: false, rateMode: "dur" }).sub,
+    "Start with your gas price or duration tiers. Add both to see which is cheaper.",
+  );
+  assert.equal(
+    card({ be: NaN, hasRate: false, rateMode: "flat" }).sub,
+    "Start with your gas price or the energy rate. Add both to see which is cheaper.",
+  );
 });
 
 test("the empty card only mentions charger pricing when the charge can be sized", () => {
@@ -254,12 +296,18 @@ test("without a charger price the break-even itself is the headline", () => {
 });
 
 test("the break-even card points at the editor the current mode uses", () => {
-  assert.equal(card({ hasRate: false, rateMode: "tod" }).sub,
-    "Break-even price. Add your time-of-day rates below for a yes/no.");
-  assert.equal(card({ hasRate: false, rateMode: "dur" }).sub,
-    "Break-even price. Add your duration tiers below for a yes/no.");
-  assert.equal(card({ hasRate: false, rateMode: "flat" }).sub,
-    "Break-even price. Enter the charger's energy rate for a yes/no.");
+  assert.equal(
+    card({ hasRate: false, rateMode: "tod" }).sub,
+    "Break-even price. Add your time-of-day rates below for a yes/no.",
+  );
+  assert.equal(
+    card({ hasRate: false, rateMode: "dur" }).sub,
+    "Break-even price. Add your duration tiers below for a yes/no.",
+  );
+  assert.equal(
+    card({ hasRate: false, rateMode: "flat" }).sub,
+    "Break-even price. Enter the charger's energy rate for a yes/no.",
+  );
 });
 
 // --- Arm 3: nothing to charge ------------------------------------------------
@@ -275,8 +323,11 @@ test("a target at or below the current charge is a neutral state, not a verdict"
 
 test("a full battery says so instead of naming the target", () => {
   assert.equal(card({ m: { startPct: 100, targetPct: 100 } }).headline, "\uD83D\uDD0B Battery's full");
-  assert.equal(card({ m: { startPct: 100, targetPct: 80 } }).headline, "\uD83D\uDD0B Battery's full",
-    "a battery past the target is still full");
+  assert.equal(
+    card({ m: { startPct: 100, targetPct: 80 } }).headline,
+    "\uD83D\uDD0B Battery's full",
+    "a battery past the target is still full",
+  );
   assert.equal(card({ m: { startPct: 60, targetPct: 60 } }).headline, "\uD83D\uDD0B Nothing to charge");
 });
 
@@ -300,21 +351,34 @@ test("with a rate and nothing to charge, the card says so before a gas price is 
   const c = card({ ...AT_TARGET(), be: NaN, m: { ...AT_TARGET().m, batteryKwh: 10 } });
   assert.equal(c.verdict, "none");
   assert.equal(c.headline, "\uD83D\uDD0B Nothing to charge");
-  assert.equal(c.sub, "Already at your 50% target. Raise \u201cCharge to\u201d to see what it costs.",
-    "without a gas price, raising the target shows a cost, not a comparison");
+  assert.equal(
+    c.sub,
+    "Already at your 50% target. Raise \u201cCharge to\u201d to see what it costs.",
+    "without a gas price, raising the target shows a cost, not a comparison",
+  );
   assert.equal(c.detailLine.hidden, true);
   assert.equal(c.timeline.hidden, true);
-  assert.equal(card({ be: NaN, m: { startPct: 50, targetPct: 55, batteryKwh: 10 } }).headline, "$3.25",
-    "where raising it leads");
+  assert.equal(
+    card({ be: NaN, m: { startPct: 50, targetPct: 55, batteryKwh: 10 } }).headline,
+    "$3.25",
+    "where raising it leads",
+  );
 });
 
 test("with no battery size, nothing to charge asks for the gas price as well", () => {
   // Raising "Charge to" cannot show a cost here: a charge with no battery size
   // cannot be sized, so it only reaches the gas prompt. With a gas price too,
   // the rate gets a verdict.
-  const raised = { m: { startPct: 50, targetPct: 55 }, session: { kwhFromCharger: 0, minutes: 0 }, full: { fullMinutes: 0, kwhFromCharger: 0 } };
-  assert.equal(card({ ...raised, be: NaN }).sub, "Enter your local gas price to see the break-even.",
-    "where raising it alone leads");
+  const raised = {
+    m: { startPct: 50, targetPct: 55 },
+    session: { kwhFromCharger: 0, minutes: 0 },
+    full: { fullMinutes: 0, kwhFromCharger: 0 },
+  };
+  assert.equal(
+    card({ ...raised, be: NaN }).sub,
+    "Enter your local gas price to see the break-even.",
+    "where raising it alone leads",
+  );
   assert.equal(card(raised).headline, "\u26A1 Charge it", "where raising it and a gas price lead");
   const c = card({ ...AT_TARGET(), be: NaN });
   assert.equal(c.headline, "\uD83D\uDD0B Nothing to charge");
@@ -325,8 +389,11 @@ test("with no charge power, nothing to charge asks for the gas price as well", (
   // A power of 0, or a blank one, sizes nothing either.
   for (const drawKw of [0, NaN]) {
     const c = card({ ...AT_TARGET(), be: NaN, m: { ...AT_TARGET().m, batteryKwh: 10 }, drawKw });
-    assert.equal(c.sub, "At your 50% target. Raise \u201cCharge to\u201d and add your gas price to compare.",
-      `a ${drawKw} kW charge was promised a cost`);
+    assert.equal(
+      c.sub,
+      "At your 50% target. Raise \u201cCharge to\u201d and add your gas price to compare.",
+      `a ${drawKw} kW charge was promised a cost`,
+    );
   }
 });
 
@@ -337,7 +404,10 @@ test("a full battery, or a gas price, asks the same whether or not the charge ca
   assert.deepEqual(card({ ...atFull, be: NaN }), card({ ...atFull, be: NaN, m: { ...atFull.m, batteryKwh: 10 } }));
   assert.equal(card({ ...atFull, be: NaN }).sub, "Already full, so there's nothing to charge.");
   for (const drawKw of [7.2, 0]) {
-    assert.equal(card({ ...AT_TARGET(), drawKw }).sub, "Already at your 50% target. Raise \u201cCharge to\u201d to compare.");
+    assert.equal(
+      card({ ...AT_TARGET(), drawKw }).sub,
+      "Already at your 50% target. Raise \u201cCharge to\u201d to compare.",
+    );
   }
 });
 
@@ -391,12 +461,18 @@ test("with a target above the start, the break-even card still asks for the rate
   // A rate alone gets a yes/no here, so the prompt was honest and stays.
   const above = { m: { startPct: 50, targetPct: 55 } };
   assert.equal(card(above).headline, "\u26A1 Charge it", "where a rate alone leads");
-  assert.equal(card({ ...above, hasRate: false }).sub,
-    "Break-even price. Enter the charger's energy rate for a yes/no.");
-  assert.equal(card({ ...above, hasRate: false, rateMode: "tod" }).sub,
-    "Break-even price. Add your time-of-day rates below for a yes/no.");
-  assert.equal(card({ ...above, hasRate: false, rateMode: "dur" }).sub,
-    "Break-even price. Add your duration tiers below for a yes/no.");
+  assert.equal(
+    card({ ...above, hasRate: false }).sub,
+    "Break-even price. Enter the charger's energy rate for a yes/no.",
+  );
+  assert.equal(
+    card({ ...above, hasRate: false, rateMode: "tod" }).sub,
+    "Break-even price. Add your time-of-day rates below for a yes/no.",
+  );
+  assert.equal(
+    card({ ...above, hasRate: false, rateMode: "dur" }).sub,
+    "Break-even price. Add your duration tiers below for a yes/no.",
+  );
 });
 
 // --- Arm 4: the verdict ------------------------------------------------------
@@ -411,11 +487,12 @@ test("a cheap charge reads as a win, priced in gallons", () => {
 });
 
 test("the detail line quotes the all-in rate only when there is more in it", () => {
-  assert.equal(card({ showEffective: false }).detailLine.text,
-    "You pay $0.12/kWh \u00b7 break-even $0.47/kWh");
-  assert.equal(card({ showEffective: true, inclNote: " incl. tax and fees" }).detailLine.text,
+  assert.equal(card({ showEffective: false }).detailLine.text, "You pay $0.12/kWh \u00b7 break-even $0.47/kWh");
+  assert.equal(
+    card({ showEffective: true, inclNote: " incl. tax and fees" }).detailLine.text,
     "Effective $0.15/kWh incl. tax and fees \u00b7 break-even $0.47/kWh",
-    "the fees the effective rate absorbed went unnamed");
+    "the fees the effective rate absorbed went unnamed",
+  );
 });
 
 test("free gas cannot be beaten, whatever the break-even says", () => {
@@ -431,8 +508,11 @@ test("an expensive charge names the gas price it is really costing you", () => {
 });
 
 test("past 100% pricier the card multiplies instead, in half steps", () => {
-  assert.equal(card({ effective: 1.4 }).sub, "Like $12.00/gal gas, ~3x the price",
-    "200% pricier is the kind of percentage nobody reads");
+  assert.equal(
+    card({ effective: 1.4 }).sub,
+    "Like $12.00/gal gas, ~3x the price",
+    "200% pricier is the kind of percentage nobody reads",
+  );
   assert.equal(card({ effective: 7 / 6 }).sub, "Like $10.00/gal gas, ~2.5x the price");
 });
 
@@ -442,12 +522,13 @@ test("an absurd rate drops the comparison rather than printing it", () => {
 });
 
 test("a toss-up says which way it leans, and only when it leans", () => {
-  assert.equal(card({ effective: 0.46 }).sub,
-    "About the same as gas (~$3.94/gal), leaning cheaper 1%");
-  assert.equal(card({ effective: 0.48 }).sub,
-    "About the same as gas (~$4.11/gal), leaning pricier 3%");
-  assert.equal(card({ effective: 0.4666666666666667 }).sub,
-    "About the same as gas (~$4.00/gal)", "a dead heat still leaned 0%");
+  assert.equal(card({ effective: 0.46 }).sub, "About the same as gas (~$3.94/gal), leaning cheaper 1%");
+  assert.equal(card({ effective: 0.48 }).sub, "About the same as gas (~$4.11/gal), leaning pricier 3%");
+  assert.equal(
+    card({ effective: 0.4666666666666667 }).sub,
+    "About the same as gas (~$4.00/gal)",
+    "a dead heat still leaned 0%",
+  );
   assert.equal(card({ effective: 0.46 }).headline, "\u2248 Toss-up");
 });
 
@@ -463,37 +544,66 @@ test("the card prices in liters when the user is not on gallons", () => {
 });
 
 test("the estimate is dropped when it would only measure a charge we advise against", () => {
-  assert.deepEqual(card({ effective: 0.7 }).timeline, { hidden: true, text: null },
-    "an hour and a half was quoted for a stop the card says to skip");
+  assert.deepEqual(
+    card({ effective: 0.7 }).timeline,
+    { hidden: true, text: null },
+    "an hour and a half was quoted for a stop the card says to skip",
+  );
   assert.deepEqual(card({ session: { minutes: 0 } }).timeline, { hidden: true, text: null });
   assert.deepEqual(card({ session: { minutes: NaN } }).timeline, { hidden: true, text: null });
 });
 
 // A verdict that had to leave the charger's fees out says what would let them in.
 test("a verdict judged without its fees says to add the battery size", () => {
-  const c = card({ feesLeftOut: true, showEffective: true, inclNote: " before fees", session: { minutes: NaN, kwhFromCharger: NaN } });
-  assert.deepEqual(c.timeline, { hidden: false, text: "Add your battery size under Adjust details to include the fees." },
-    "the card left the fees out without saying how to count them");
-  assert.deepEqual(card({ session: { minutes: NaN } }).timeline, { hidden: true, text: null },
-    "a charge with no fees to leave out was told to add a battery size");
+  const c = card({
+    feesLeftOut: true,
+    showEffective: true,
+    inclNote: " before fees",
+    session: { minutes: NaN, kwhFromCharger: NaN },
+  });
+  assert.deepEqual(
+    c.timeline,
+    { hidden: false, text: "Add your battery size under Adjust details to include the fees." },
+    "the card left the fees out without saying how to count them",
+  );
+  assert.deepEqual(
+    card({ session: { minutes: NaN } }).timeline,
+    { hidden: true, text: null },
+    "a charge with no fees to leave out was told to add a battery size",
+  );
 });
 
 // A car with a battery size but no charge power is told to add the power, not a battery it already has.
 test("a verdict judged without its fees names the charge power when that is what is missing", () => {
-  const leftOut = { feesLeftOut: true, showEffective: true, inclNote: " before fees", session: { minutes: NaN, kwhFromCharger: NaN } };
+  const leftOut = {
+    feesLeftOut: true,
+    showEffective: true,
+    inclNote: " before fees",
+    session: { minutes: NaN, kwhFromCharger: NaN },
+  };
   for (const drawKw of [NaN, 0]) {
-    assert.deepEqual(card({ ...leftOut, m: { batteryKwh: 10.21 }, drawKw }).timeline,
+    assert.deepEqual(
+      card({ ...leftOut, m: { batteryKwh: 10.21 }, drawKw }).timeline,
       { hidden: false, text: "Add a charge power under Charger speed to include the fees." },
-      `a car with a battery size and charge power ${drawKw} was not pointed at the charge power`);
+      `a car with a battery size and charge power ${drawKw} was not pointed at the charge power`,
+    );
   }
-  assert.deepEqual(card({ ...leftOut, drawKw: NaN }).timeline,
-    { hidden: false, text: "Add your battery size under Adjust details and a charge power under Charger speed to include the fees." },
-    "a charge missing both figures named only one, so adding it still left the fees out");
+  assert.deepEqual(
+    card({ ...leftOut, drawKw: NaN }).timeline,
+    {
+      hidden: false,
+      text: "Add your battery size under Adjust details and a charge power under Charger speed to include the fees.",
+    },
+    "a charge missing both figures named only one, so adding it still left the fees out",
+  );
 });
 
 // --- Arm 4: the time-of-day note --------------------------------------------
 
-const SCHEDULE = [{ start: 0, rate: 0.30 }, { start: 1380, rate: 0.10 }];
+const SCHEDULE = [
+  { start: 0, rate: 0.3 },
+  { start: 1380, rate: 0.1 },
+];
 const TIP = () => ({ min: 30, range: 45, rangeUnit: "mi", equiv: "$2.10", unit: "/gal", pct: 55 });
 
 test("outside the cheap window the card says when the cheap window starts", () => {
@@ -542,9 +652,20 @@ test("a long stop-early charge is partway, not briefly", () => {
 // A price that jumps after exactly an hour makes a one-hour stop, and the hour worked out along the charge must still read as brief.
 test("a best-value stop at the hour a rate jumps reads as a brief charge", () => {
   const prius = { mpg: 48, miPerKwh: 3.45, batteryKwh: 11.6, powerKw: 2.9 };
-  const tip = tipFor({ gasPrice: 4, car: prius, tiers: [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.6 }] });
+  const tip = tipFor({
+    gasPrice: 4,
+    car: prius,
+    tiers: [
+      { start: 0, rate: 0.2 },
+      { start: 60, rate: 0.6 },
+    ],
+  });
   assert.ok(tip, "no best-value tip, though the first hour is far cheaper than gas");
-  assert.equal(card({ tip, showBriefly: true }).headline, "\u26A1 Charge briefly", `a ${tip.min}-minute stop read as partway`);
+  assert.equal(
+    card({ tip, showBriefly: true }).headline,
+    "\u26A1 Charge briefly",
+    `a ${tip.min}-minute stop read as partway`,
+  );
 });
 
 test("when even a short charge loses, the card says so instead of a limit", () => {
@@ -558,11 +679,15 @@ test("when even a short charge loses, the card says so instead of a limit", () =
 
 test("the worth limit names the reason the rate stops paying", () => {
   const byTime = card({ worthLimitMin: 45, hasTimeTiers: true });
-  assert.equal(byTime.timeNote.text,
-    "\u23F1\uFE0F Worth it up to about 45 min of charging (~60%). Longer, and the time fee beats gas.");
+  assert.equal(
+    byTime.timeNote.text,
+    "\u23F1\uFE0F Worth it up to about 45 min of charging (~60%). Longer, and the time fee beats gas.",
+  );
   const byTier = card({ worthLimitMin: 45, hasTimeTiers: false });
-  assert.equal(byTier.timeNote.text,
-    "\u23F1\uFE0F Worth it up to about 45 min of charging (~60%). Longer, and the rate climbs past gas.");
+  assert.equal(
+    byTier.timeNote.text,
+    "\u23F1\uFE0F Worth it up to about 45 min of charging (~60%). Longer, and the rate climbs past gas.",
+  );
 });
 
 test("a worth limit at the end of the charge is no limit at all", () => {
@@ -608,8 +733,10 @@ test("without a gas price, Charge for at 0 shows the same card", () => {
 });
 
 test("with no rate or no car, Charge for at 0 keeps its prompt", () => {
-  assert.equal(card({ ...AT_ZERO(), be: NaN, hasRate: false }).sub,
-    "Enter your local gas price to see the break-even.");
+  assert.equal(
+    card({ ...AT_ZERO(), be: NaN, hasRate: false }).sub,
+    "Enter your local gas price to see the break-even.",
+  );
   assert.equal(card({ ...AT_ZERO(), be: NaN, m: { mpg: NaN, miPerKwh: NaN } }).sub, "Pick your car to start.");
 });
 
@@ -623,14 +750,23 @@ test("a chosen car missing a figure still costs the charge and names the figure"
   assert.equal(c.verdict, "none");
   assert.equal(c.headline, "$3.25");
   assert.equal(c.sub, "Cost of this charge. Fill in \u201cGas MPG\u201d under Adjust details to compare it with gas.");
-  assert.equal(card({ ...NO_MPG(), units: "metric" }).sub,
-    "Cost of this charge. Fill in \u201cGas L/100km\u201d under Adjust details to compare it with gas.");
-  assert.equal(card({ be: NaN, carChosen: true, m: { miPerKwh: NaN } }).sub,
-    "Cost of this charge. Fill in \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.");
-  assert.equal(card({ be: NaN, carChosen: true, m: { mpg: NaN, miPerKwh: NaN } }).sub,
-    "Cost of this charge. Fill in \u201cGas MPG\u201d and \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.");
-  assert.equal(card({ ...NO_MPG(), carChosen: false }).sub, "Cost of this charge. Pick your car to compare it with gas.",
-    "with no car chosen, the car is still what is missing");
+  assert.equal(
+    card({ ...NO_MPG(), units: "metric" }).sub,
+    "Cost of this charge. Fill in \u201cGas L/100km\u201d under Adjust details to compare it with gas.",
+  );
+  assert.equal(
+    card({ be: NaN, carChosen: true, m: { miPerKwh: NaN } }).sub,
+    "Cost of this charge. Fill in \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.",
+  );
+  assert.equal(
+    card({ be: NaN, carChosen: true, m: { mpg: NaN, miPerKwh: NaN } }).sub,
+    "Cost of this charge. Fill in \u201cGas MPG\u201d and \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.",
+  );
+  assert.equal(
+    card({ ...NO_MPG(), carChosen: false }).sub,
+    "Cost of this charge. Pick your car to compare it with gas.",
+    "with no car chosen, the car is still what is missing",
+  );
 });
 
 // A 0 typed into MPG or mi/kWh can't give a break-even, so the card must ask for that figure, not for the gas price already entered.
@@ -638,8 +774,16 @@ test("a zero car figure is asked for by name, not mistaken for a missing gas pri
   for (const figures of [{ mpg: 0 }, { miPerKwh: 0 }]) {
     const m = { gasPrice: 3.89, mpg: 40, miPerKwh: 3, ...figures };
     const c = card({ m, be: breakevenKwhPrice(m), carChosen: true });
-    assert.doesNotMatch(c.sub, /gas price/, `with ${JSON.stringify(figures)} the card asks for the gas price the user already entered`);
-    assert.match(c.sub, /Fill in \u201c(Gas MPG|Electric mi\/kWh)\u201d/, `with ${JSON.stringify(figures)} the card does not name the field to fix`);
+    assert.doesNotMatch(
+      c.sub,
+      /gas price/,
+      `with ${JSON.stringify(figures)} the card asks for the gas price the user already entered`,
+    );
+    assert.match(
+      c.sub,
+      /Fill in \u201c(Gas MPG|Electric mi\/kWh)\u201d/,
+      `with ${JSON.stringify(figures)} the card does not name the field to fix`,
+    );
   }
 });
 
@@ -653,25 +797,37 @@ test("a chosen car missing a figure, with no charger price, asks for the price o
   // needs, the way a car with no gas price is asked for that.
   const unsized = { ...noRate, session: { kwhFromCharger: 0 } };
   assert.equal(card(unsized).sub, "Fill in \u201cGas MPG\u201d under Adjust details to see the break-even.");
-  assert.equal(card({ ...unsized, m: { mpg: NaN, gasPrice: NaN } }).sub,
-    "Add your gas price and fill in \u201cGas MPG\u201d under Adjust details to see the break-even.");
+  assert.equal(
+    card({ ...unsized, m: { mpg: NaN, gasPrice: NaN } }).sub,
+    "Add your gas price and fill in \u201cGas MPG\u201d under Adjust details to see the break-even.",
+  );
   assert.equal(card({ ...noRate, carChosen: false }).sub, "Pick your car to start.");
 });
 
 test("a chosen car missing a figure gets the nothing-to-charge and Charge for cards", () => {
   const atTarget = { ...AT_TARGET(), be: NaN, carChosen: true, m: { startPct: 50, targetPct: 50, mpg: NaN } };
-  assert.equal(card({ ...atTarget, m: { ...atTarget.m, batteryKwh: 10 } }).sub,
-    "Already at your 50% target. Raise \u201cCharge to\u201d to see what it costs.");
-  assert.equal(card(atTarget).sub,
-    "At your 50% target. Raise \u201cCharge to\u201d and fill in \u201cGas MPG\u201d to compare.");
-  assert.equal(card({ ...AT_ZERO(), be: NaN, carChosen: true, m: { mpg: NaN } }).sub,
-    "Slide \u201cCharge for\u201d up to see what it costs.");
+  assert.equal(
+    card({ ...atTarget, m: { ...atTarget.m, batteryKwh: 10 } }).sub,
+    "Already at your 50% target. Raise \u201cCharge to\u201d to see what it costs.",
+  );
+  assert.equal(
+    card(atTarget).sub,
+    "At your 50% target. Raise \u201cCharge to\u201d and fill in \u201cGas MPG\u201d to compare.",
+  );
+  assert.equal(
+    card({ ...AT_ZERO(), be: NaN, carChosen: true, m: { mpg: NaN } }).sub,
+    "Slide \u201cCharge for\u201d up to see what it costs.",
+  );
 });
 
 test("with a gas price but no rate, Charge for at 0 asks for a longer charge too", () => {
   // It asked for the rate alone "for a yes/no", and a rate alone only leads to
   // the card above. By duration, or with a time fee in the other two modes.
-  assert.equal(card(AT_ZERO()).sub, "Slide \u201cCharge for\u201d up to see what it costs.", "where a rate alone leads");
+  assert.equal(
+    card(AT_ZERO()).sub,
+    "Slide \u201cCharge for\u201d up to see what it costs.",
+    "where a rate alone leads",
+  );
   for (const [rateMode, sub] of [
     ["flat", "Break-even price. Slide \u201cCharge for\u201d up and enter the energy rate for a yes/no."],
     ["tod", "Break-even price. Slide \u201cCharge for\u201d up and add time-of-day rates for a yes/no."],
@@ -684,12 +840,17 @@ test("with a gas price but no rate, Charge for at 0 asks for a longer charge too
 });
 
 test("a 100% target is not a full battery, and an unsized charge only needs the rate", () => {
-  assert.equal(card({ ...AT_ZERO(), hasRate: false, m: { startPct: 20, targetPct: 100 } }).sub,
+  assert.equal(
+    card({ ...AT_ZERO(), hasRate: false, m: { startPct: 20, targetPct: 100 } }).sub,
     "Break-even price. Slide \u201cCharge for\u201d up and add duration tiers for a yes/no.",
-    "Charge for at 0 with a 100% target was called full");
+    "Charge for at 0 with a 100% target was called full",
+  );
   // No battery size: no length buys anything, and the rate alone still gets a verdict.
   const unsized = { session: { kwhFromCharger: 0, minutes: 0 }, full: { fullMinutes: 0, kwhFromCharger: 0 } };
-  assert.equal(card({ ...unsized, hasRate: false }).sub, "Break-even price. Enter the charger's energy rate for a yes/no.");
+  assert.equal(
+    card({ ...unsized, hasRate: false }).sub,
+    "Break-even price. Enter the charger's energy rate for a yes/no.",
+  );
 });
 
 test("a charge that cannot be sized is not mistaken for Charge for at 0", () => {
@@ -708,7 +869,10 @@ test("the Charge for readout says 0 min at 0, not a dash", () => {
 
 // --- The Charger speed row ---------------------------------------------------
 
-const PRESETS = [{ name: "Level 1", kw: 1.4 }, { name: "Level 2", kw: 6.6 }];
+const PRESETS = [
+  { name: "Level 1", kw: 1.4 },
+  { name: "Level 2", kw: 6.6 },
+];
 
 test("the Charger speed row names a preset the field matches, and presses it alone", () => {
   assert.deepEqual(speedSummary(6.6, PRESETS), { name: "Level 2", rate: "6.6 kW", pressed: [false, true] });
@@ -720,9 +884,21 @@ test("the Charger speed row names a preset the field matches, and presses it alo
 test("the Charger speed row shows any other speed as itself, with no preset pressed", () => {
   assert.deepEqual(speedSummary(7.2, PRESETS), { name: null, rate: "7.2 kW", pressed: [false, false] });
   assert.deepEqual(speedSummary(11, PRESETS), { name: null, rate: "11 kW", pressed: [false, false] });
-  assert.deepEqual(speedSummary(3.333, PRESETS), { name: null, rate: "3.33 kW", pressed: [false, false] }, "at the field's own 2 dp");
-  assert.deepEqual(speedSummary(50, PRESETS), { name: null, rate: "50 kW", pressed: [false, false] }, "the outlet as typed, not the 22 it is priced at");
-  assert.deepEqual(speedSummary(NaN, PRESETS), { name: null, rate: "Not set", pressed: [false, false] }, "a cleared field");
+  assert.deepEqual(
+    speedSummary(3.333, PRESETS),
+    { name: null, rate: "3.33 kW", pressed: [false, false] },
+    "at the field's own 2 dp",
+  );
+  assert.deepEqual(
+    speedSummary(50, PRESETS),
+    { name: null, rate: "50 kW", pressed: [false, false] },
+    "the outlet as typed, not the 22 it is priced at",
+  );
+  assert.deepEqual(
+    speedSummary(NaN, PRESETS),
+    { name: null, rate: "Not set", pressed: [false, false] },
+    "a cleared field",
+  );
 });
 
 // --- The "Charge for" slider -------------------------------------------------
@@ -742,9 +918,16 @@ test("a full charge past the half minute rounds the same way at both ends", () =
 });
 
 test("a charge stopped short says why, in the words of the pricing mode", () => {
-  assert.equal(chargeForSlider(288.3, 287, true).note, "Stopping early: less energy, but less time fee.",
-    "a minute short of the full charge is still stopping early");
-  assert.equal(chargeForSlider(288.3, 120, false).note, "Stopping early: less energy.", "without a time fee the note should claim nothing more than less energy");
+  assert.equal(
+    chargeForSlider(288.3, 287, true).note,
+    "Stopping early: less energy, but less time fee.",
+    "a minute short of the full charge is still stopping early",
+  );
+  assert.equal(
+    chargeForSlider(288.3, 120, false).note,
+    "Stopping early: less energy.",
+    "without a time fee the note should claim nothing more than less energy",
+  );
   assert.deepEqual([chargeForSlider(288.3, 0, true).value, chargeForSlider(288.3, 120, true).value], [0, 120]);
 });
 
@@ -763,8 +946,11 @@ test("a 10-minute full charge ends the track, with the handle at the end", () =>
   assert.equal(s.note, "Full charge to your target.");
   const odd = chargeForSlider(10.3, 10.3, true);
   assert.deepEqual([odd.max, odd.value, odd.note], [10, 10, "Full charge to your target."]);
-  assert.equal(chargeForSlider(10, 5, true).note, "Stopping early: less energy, but less time fee.",
-    "a short track still prices a shorter charge");
+  assert.equal(
+    chargeForSlider(10, 5, true).note,
+    "Stopping early: less energy, but less time fee.",
+    "a short track still prices a shorter charge",
+  );
 });
 
 test("a full charge under half a minute still gets a track, ending at the full charge", () => {
@@ -782,11 +968,17 @@ test("a hidden Charge for forgets a 0 and starts over", () => {
 });
 
 test("Charge for keeps a 0 on screen and any longer drag while hidden", () => {
-  assert.deepEqual(rememberedChargeFor(true, true, 0), { capTouched: true, chargeCapMin: 0 },
-    "the card on screen asks to slide this very 0 up");
+  assert.deepEqual(
+    rememberedChargeFor(true, true, 0),
+    { capTouched: true, chargeCapMin: 0 },
+    "the card on screen asks to slide this very 0 up",
+  );
   assert.deepEqual(rememberedChargeFor(false, true, 30), { capTouched: true, chargeCapMin: 30 });
-  assert.deepEqual(rememberedChargeFor(false, true, 1), { capTouched: true, chargeCapMin: 1 },
-    "a minute buys energy, so it is a drag like any other");
+  assert.deepEqual(
+    rememberedChargeFor(false, true, 1),
+    { capTouched: true, chargeCapMin: 1 },
+    "a minute buys energy, so it is a drag like any other",
+  );
   assert.deepEqual(rememberedChargeFor(false, false, null), { capTouched: false, chargeCapMin: null });
 });
 
@@ -858,7 +1050,10 @@ test("only a verdict is counted in the funnel", () => {
     "Use gas": card({ effective: 0.9 }),
     "Toss-up": card({ effective: 0.47 }),
     "Charge briefly": card({ tip: TIP(), showBriefly: true }),
-    "a verdict on the bare rate, with no battery size": card({ session: { kwhFromCharger: 0, minutes: 0 }, full: { fullMinutes: 0, kwhFromCharger: 0 } }),
+    "a verdict on the bare rate, with no battery size": card({
+      session: { kwhFromCharger: 0, minutes: 0 },
+      full: { fullMinutes: 0, kwhFromCharger: 0 },
+    }),
   })) {
     assert.equal(c.counted, true, `${what} was not counted`);
   }
@@ -879,7 +1074,8 @@ const ADVANCED_MODEL = () => ({
 const advanced = (over = {}) => {
   const base = ADVANCED_MODEL();
   return advancedFor({
-    ...base, ...over,
+    ...base,
+    ...over,
     m: { ...base.m, ...(over.m || {}) },
     session: { ...base.session, ...(over.session || {}) },
   });
@@ -916,15 +1112,12 @@ test("a per-hour fee shows the Time fee row with its amount", () => {
 test("a slower onboard charger names its capped charging power", () => {
   const view = advanced({ m: { powerKw: 3.3 }, drawKw: 2.9 });
   assert.equal(view.timeLabel.text, "Time at 2.9 kW (est.)");
-  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.849 }).timeLabel.text,
-    "Time at 2.85 kW (est.)");
+  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.849 }).timeLabel.text, "Time at 2.85 kW (est.)");
 });
 
 test("a charger at the cap tolerance keeps the generic time label", () => {
-  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.85 }).timeLabel.text,
-    "Time to charge (est.)");
-  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.851 }).timeLabel.text,
-    "Time to charge (est.)");
+  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.85 }).timeLabel.text, "Time to charge (est.)");
+  assert.equal(advanced({ m: { powerKw: 2.9 }, drawKw: 2.851 }).timeLabel.text, "Time to charge (est.)");
 });
 
 test("metric and kmL units show distance in kilometers with the matching label", () => {
@@ -934,9 +1127,20 @@ test("metric and kmL units show distance in kilometers with the matching label",
 
 // Two hours at 3.4 kW on a RAV4 Prime adds all 6.8 kWh it drew, about 19 miles, not the 17 a second loss factor left.
 test("a capped charge shows the range of all the energy the charger delivered", () => {
-  const session = chargeCurve({ batteryKwh: 15.1, startPct: 0, targetPct: 100, powerKw: 3.4, rateOf: () => 0.18, capMinutes: 120 });
+  const session = chargeCurve({
+    batteryKwh: 15.1,
+    startPct: 0,
+    targetPct: 100,
+    powerKw: 3.4,
+    rateOf: () => 0.18,
+    capMinutes: 120,
+  });
   const view = advanced({ m: { miPerKwh: 2.78, powerKw: 3.4 }, drawKw: 3.4, session });
-  assert.equal(view.range.text, "19 mi \u00b7 6.8 kWh", "2.78 mi/kWh x 6.8 kWh is 18.9 mi, and the kWh shown should be what the charger billed");
+  assert.equal(
+    view.range.text,
+    "19 mi \u00b7 6.8 kWh",
+    "2.78 mi/kWh x 6.8 kWh is 18.9 mi, and the kWh shown should be what the charger billed",
+  );
 });
 
 test("a known battery without miPerKwh calls the row the charger's energy, not range", () => {
@@ -945,7 +1149,11 @@ test("a known battery without miPerKwh calls the row the charger's energy, not r
   // so "Energy added" read as more than the battery holds.
   const view = advanced({ m: { miPerKwh: NaN } });
   assert.equal(view.range.text, "10.0 kWh", "the row stopped showing the energy");
-  assert.deepEqual(view.rangeLabel, { hidden: false, text: "Energy from charger" }, "the energy is not named as the charger's");
+  assert.deepEqual(
+    view.rangeLabel,
+    { hidden: false, text: "Energy from charger" },
+    "the energy is not named as the charger's",
+  );
 });
 
 test("the row keeps the range heading when it shows a distance, or nothing", () => {
@@ -1003,29 +1211,53 @@ const MODE_ARMS = {
   "a gas price, a best-value tip": ["\u26A1 Charge briefly", { tip: TIP(), showBriefly: true }],
   "a gas price, a worth limit": ["\u26A1 Charge it", { worthLimitMin: 45 }],
   "a gas price, even a short charge loses": ["\u26FD Use gas", { effective: 0.9, fullNotWorth: true }],
-  "a gas price, no battery size": ["\u26A1 Charge it", { session: { kwhFromCharger: 0, kwhIntoBattery: 0, minutes: NaN, totalCost: 0 }, full: { fullMinutes: 0, kwhFromCharger: 0 } }],
+  "a gas price, no battery size": [
+    "\u26A1 Charge it",
+    {
+      session: { kwhFromCharger: 0, kwhIntoBattery: 0, minutes: NaN, totalCost: 0 },
+      full: { fullMinutes: 0, kwhFromCharger: 0 },
+    },
+  ],
   "a gas price, nothing to charge": ["\uD83D\uDD0B Nothing to charge", AT_TARGET()],
-  "a gas price, a full battery": ["\uD83D\uDD0B Battery's full", { m: { startPct: 100, targetPct: 100 }, session: { kwhFromCharger: 0, minutes: 0 } }],
+  "a gas price, a full battery": [
+    "\uD83D\uDD0B Battery's full",
+    { m: { startPct: 100, targetPct: 100 }, session: { kwhFromCharger: 0, minutes: 0 } },
+  ],
   "a gas price, Charge for at 0": ["\u2026", AT_ZERO()],
 };
 
 // As render() builds it with no fees (assets.test.mjs runs its rule): the
 // effective rate shows outside Flat, and Time of day hands over its schedule.
-const inMode = (rateMode, over, yourRate) => card({
-  ...over, rateMode, showEffective: rateMode !== "flat", schedule: rateMode === "tod" ? SCHEDULE : null,
-  m: { ...over.m, yourRate },
-});
+const inMode = (rateMode, over, yourRate) =>
+  card({
+    ...over,
+    rateMode,
+    showEffective: rateMode !== "flat",
+    schedule: rateMode === "tod" ? SCHEDULE : null,
+    m: { ...over.m, yourRate },
+  });
 
 test("the Flat price reaches the card on Flat, so the two below can see a leak", () => {
-  assert.notDeepEqual(inMode("flat", {}, 0.3), inMode("flat", {}, NaN), "m.yourRate never reached cardFor through inMode(), so the tests below prove nothing");
+  assert.notDeepEqual(
+    inMode("flat", {}, 0.3),
+    inMode("flat", {}, NaN),
+    "m.yourRate never reached cardFor through inMode(), so the tests below prove nothing",
+  );
 });
 
-for (const [rateMode, name] of [["tod", "Time of day"], ["dur", "By duration"]]) {
+for (const [rateMode, name] of [
+  ["tod", "Time of day"],
+  ["dur", "By duration"],
+]) {
   test(`on ${name}, every arm reads the same whatever Flat's Energy rate holds`, () => {
     for (const [arm, [headline, over]] of Object.entries(MODE_ARMS)) {
       const left = inMode(rateMode, over, 0.3);
       assert.equal(left.headline, headline, `${arm} is no longer the arm it is named after`);
-      assert.deepEqual(left, inMode(rateMode, over, NaN), `${arm}: the Flat price left in Energy rate changed the ${name} card`);
+      assert.deepEqual(
+        left,
+        inMode(rateMode, over, NaN),
+        `${arm}: the Flat price left in Energy rate changed the ${name} card`,
+      );
     }
   });
 }
@@ -1048,19 +1280,40 @@ test("the For this charge block reads the same whatever Flat's Energy rate holds
   }
 });
 
-
 // --- Best-value stop ----------------------------------------------------------
 
 // A 2024 RAV4 Prime (38 mpg, 2.78 mi/kWh, 15.1 kWh, 3.4 kW) from empty to full.
 const RAV4 = { mpg: 38, miPerKwh: 2.78, batteryKwh: 15.1, powerKw: 3.4 };
 
 // Prices one charger the way render() does and asks for its best-value tip.
-function tipFor({ gasPrice, tiers, taxRate = 0, timeTiers = [], car = RAV4, units = "imperial", rateMode = "dur", startPct = 0, targetPct = 100 }) {
+function tipFor({
+  gasPrice,
+  tiers,
+  taxRate = 0,
+  timeTiers = [],
+  car = RAV4,
+  units = "imperial",
+  rateMode = "dur",
+  startPct = 0,
+  targetPct = 100,
+}) {
   const m = { gasPrice, mpg: car.mpg, miPerKwh: car.miPerKwh };
   const breakeven = gasPrice * (car.miPerKwh / car.mpg);
   const rateOf = (_clock, elapsed) => rateAtElapsed(tiers, elapsed);
   const rateChangeMin = tiers.map((t) => t.start);
-  const curveArgs = { batteryKwh: car.batteryKwh, startPct, targetPct, powerKw: car.powerKw, rateOf, sessionFee: 0, timeTiers, taxRate, breakeven, startClockMin: 0, rateChangeMin };
+  const curveArgs = {
+    batteryKwh: car.batteryKwh,
+    startPct,
+    targetPct,
+    powerKw: car.powerKw,
+    rateOf,
+    sessionFee: 0,
+    timeTiers,
+    taxRate,
+    breakeven,
+    startClockMin: 0,
+    rateChangeMin,
+  };
   const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
   const worthLimitMin = full.everWorth ? full.worthLimitMin : null;
   const hasTimeTiers = timeTiers.some((t) => t.perHour > 0);
@@ -1070,7 +1323,14 @@ function tipFor({ gasPrice, tiers, taxRate = 0, timeTiers = [], car = RAV4, unit
 // Tax can push a tier past gas when its bare rate is still under break-even, and the tip must still say to stop before it.
 test("the best-value tip counts tax when it decides where a rising rate stops paying", () => {
   // Break-even is $0.256/kWh; the $0.25 tier is $0.275 once 10% tax is on it.
-  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.25 }], taxRate: 0.1 });
+  const tip = tipFor({
+    gasPrice: 3.5,
+    tiers: [
+      { start: 0, rate: 0.2 },
+      { start: 60, rate: 0.25 },
+    ],
+    taxRate: 0.1,
+  });
   assert.ok(tip, "no best-value tip, though the taxed second tier costs more than gas");
   assert.ok(Math.abs(tip.min - 60) < 1e-6, `the tip stops at ${tip.min} min, not where the taxed rate passes gas`);
   assert.ok(tip.pct > 0, "the tip's stop does not beat gas");
@@ -1080,11 +1340,18 @@ test("the best-value tip counts tax when it decides where a rising rate stops pa
 test("the best-value tip counts the hourly fee when it decides where a rising rate stops paying", () => {
   const tip = tipFor({
     gasPrice: 3.89,
-    tiers: [{ start: 0, rate: 0.05 }, { start: 60, rate: 0.2 }, { start: 180, rate: 0.45 }],
+    tiers: [
+      { start: 0, rate: 0.05 },
+      { start: 60, rate: 0.2 },
+      { start: 180, rate: 0.45 },
+    ],
     timeTiers: [{ start: 0, perHour: 0.5 }],
   });
   assert.ok(tip, "no best-value tip for a charger that is cheap for the first hour");
-  assert.ok(Math.abs(tip.min - 60) < 1e-6, `the tip stops at ${tip.min} min, past the hour where the all-in price passes gas`);
+  assert.ok(
+    Math.abs(tip.min - 60) < 1e-6,
+    `the tip stops at ${tip.min} min, past the hour where the all-in price passes gas`,
+  );
   assert.ok(tip.pct > 0, "the tip's stop does not beat gas");
 });
 
@@ -1092,9 +1359,16 @@ test("the best-value tip counts the hourly fee when it decides where a rising ra
 test("the best-value tip never recommends a stop that costs more than gas", () => {
   const car = { mpg: 40, miPerKwh: 3, batteryKwh: 16, powerKw: 6.6 };
   const tip = tipFor({
-    gasPrice: 4, car,
-    tiers: [{ start: 0, rate: 0.05 }, { start: 60, rate: 0.6 }],
-    timeTiers: [{ start: 0, perHour: 0 }, { start: 30, perHour: 6 }],
+    gasPrice: 4,
+    car,
+    tiers: [
+      { start: 0, rate: 0.05 },
+      { start: 60, rate: 0.6 },
+    ],
+    timeTiers: [
+      { start: 0, perHour: 0 },
+      { start: 30, perHour: 6 },
+    ],
   });
   assert.ok(tip, "no best-value tip, though the first half hour is far cheaper than gas");
   assert.ok(Math.abs(tip.min - 30) < 1e-6, `the tip stops at ${tip.min} min, not when the $6/hr fee starts`);
@@ -1103,19 +1377,34 @@ test("the best-value tip never recommends a stop that costs more than gas", () =
 
 // When the whole charge beats gas at every point, there is no earlier stop to steer to.
 test("the best-value tip stays away when charging to the target never stops paying", () => {
-  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.1 }, { start: 60, rate: 0.15 }] });
+  const tip = tipFor({
+    gasPrice: 3.5,
+    tiers: [
+      { start: 0, rate: 0.1 },
+      { start: 60, rate: 0.15 },
+    ],
+  });
   assert.equal(tip, null, "a tip appeared for a charge that beats gas all the way to the target");
 });
 
 // Every tier costs more than gas, so no stop saves anything and there is nothing to recommend.
 test("the best-value tip stays away when no stop beats gas", () => {
-  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0.4 }, { start: 60, rate: 0.6 }] });
+  const tip = tipFor({
+    gasPrice: 3.5,
+    tiers: [
+      { start: 0, rate: 0.4 },
+      { start: 60, rate: 0.6 },
+    ],
+  });
   assert.equal(tip, null, "a tip appeared though every minute of the charge costs more than gas");
 });
 
 // Metric drivers read the stop's range in km and its gas comparison per litre.
 test("the best-value tip speaks the driver's units", () => {
-  const tiers = [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.3 }];
+  const tiers = [
+    { start: 0, rate: 0.2 },
+    { start: 60, rate: 0.3 },
+  ];
   const mi = tipFor({ gasPrice: 3.5, tiers });
   const km = tipFor({ gasPrice: 3.5, tiers, units: "metric" });
   assert.equal(km.rangeUnit, "km", "metric range is not in km");
@@ -1131,7 +1420,16 @@ const CAR6 = (batteryKwh) => ({ mpg: 40, miPerKwh: 3, batteryKwh, powerKw: 6 });
 // A cheap rate that turns pricey for the last minute of a short top-up still earns a tip to stop before it.
 test("the best-value tip names a stop shortly before the end of a short charge", () => {
   // 80% to 90% of 10 kWh at 6 kW is 10 minutes; the last 1.2 cost $2.50/kWh.
-  const tip = tipFor({ gasPrice: 4, car: CAR6(10), startPct: 80, targetPct: 90, tiers: [{ start: 0, rate: 0.2 }, { start: 8.8, rate: 2.5 }] });
+  const tip = tipFor({
+    gasPrice: 4,
+    car: CAR6(10),
+    startPct: 80,
+    targetPct: 90,
+    tiers: [
+      { start: 0, rate: 0.2 },
+      { start: 8.8, rate: 2.5 },
+    ],
+  });
   assert.ok(tip, "no tip, though the last 1.2 minutes cost eight times gas");
   assert.ok(Math.abs(tip.min - 8.8) < 1e-6, `the tip stops at ${tip.min} min, not when the $2.50 rate starts`);
 });
@@ -1139,8 +1437,15 @@ test("the best-value tip names a stop shortly before the end of a short charge",
 // After a falling tier, the most-savings stop can be a toss-up with gas; the tip names the early clear win instead of nothing.
 test("the best-value tip names a clear win when the most-savings stop is a toss-up", () => {
   const tip = tipFor({
-    gasPrice: 4, car: CAR6(25), targetPct: 80,
-    tiers: [{ start: 0, rate: 0.2 }, { start: 20, rate: 0.36 }, { start: 40, rate: 0.29 }, { start: 170, rate: 0.6 }],
+    gasPrice: 4,
+    car: CAR6(25),
+    targetPct: 80,
+    tiers: [
+      { start: 0, rate: 0.2 },
+      { start: 20, rate: 0.36 },
+      { start: 40, rate: 0.29 },
+      { start: 170, rate: 0.6 },
+    ],
   });
   assert.ok(tip, "no tip, though 20 minutes at $0.20 is a third cheaper than gas");
   assert.ok(Math.abs(tip.min - 20) < 1e-6, `the tip stops at ${tip.min} min, not before the $0.36 tier`);
@@ -1149,7 +1454,13 @@ test("the best-value tip names a clear win when the most-savings stop is a toss-
 
 // A free first hour is the best deal there is, so it earns a tip.
 test("the best-value tip names a free first hour", () => {
-  const tip = tipFor({ gasPrice: 3.5, tiers: [{ start: 0, rate: 0 }, { start: 60, rate: 0.6 }] });
+  const tip = tipFor({
+    gasPrice: 3.5,
+    tiers: [
+      { start: 0, rate: 0 },
+      { start: 60, rate: 0.6 },
+    ],
+  });
   assert.ok(tip, "no tip, though the first hour is free");
   assert.ok(Math.abs(tip.min - 60) < 1e-6, `the tip stops at ${tip.min} min, not when charging stops being free`);
   assert.equal(tip.pct, 100, "a free stop is not 100% cheaper than gas");
@@ -1189,7 +1500,12 @@ test("the cost-only card also leads with a binding minimum", () => {
 
 // A total billed at the minimum (calc.js) is what the user pays, so it gets a verdict on that price.
 test("a charge billed at the minimum gets a verdict on the minimum", () => {
-  const c = card({ be: 0.4667, effective: 0.325, session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" }, limits: { min: 3.25, max: null } });
+  const c = card({
+    be: 0.4667,
+    effective: 0.325,
+    session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" },
+    limits: { min: 3.25, max: null },
+  });
   assert.equal(c.counted, true, "a verdict on the price the user pays should be shown and counted");
   assert.notEqual(c.verdict, "none", "the minimum is the price, so the card can compare it with gas");
   assert.equal(c.limitBound?.applied, true, "the card should say the minimum set the price, for the note under it");
@@ -1203,32 +1519,76 @@ test("the details name a total set by the minimum", () => {
 
 // The Minimum and Maximum cost boxes are the limits the result bills.
 test("the Minimum and Maximum cost boxes are the limits billed", () => {
-  assert.deepEqual(chargerLimits(3.49, 10.25, null), { min: 3.49, max: 10.25 }, "a minimum and a maximum in the boxes should both bind");
+  assert.deepEqual(
+    chargerLimits(3.49, 10.25, null),
+    { min: 3.49, max: 10.25 },
+    "a minimum and a maximum in the boxes should both bind",
+  );
   assert.deepEqual(chargerLimits(0, 10.25, null), { min: null, max: 10.25 }, "a maximum alone should bind");
   assert.equal(chargerLimits(0, 0, null), null, "both boxes at 0 with nothing unread is no limit at all");
 });
 
 // A box with an amount answers the unread limit of its own kind, and only that one.
 test("a limit box answers an unread limit of its kind only", () => {
-  assert.deepEqual(chargerLimits(3.49, 0, { unread: ["floor", "cap"] }), { min: 3.49, max: null, unread: ["cap"] }, "a typed minimum settles the minimum, not the maximum");
-  assert.deepEqual(chargerLimits(0, 10.25, { unread: ["floor", "cap"] }), { min: null, max: 10.25, unread: ["floor"] }, "a typed maximum settles the maximum, not the minimum");
-  assert.deepEqual(chargerLimits(0, 0, { unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the boxes empty the result should still ask about the minimum");
+  assert.deepEqual(
+    chargerLimits(3.49, 0, { unread: ["floor", "cap"] }),
+    { min: 3.49, max: null, unread: ["cap"] },
+    "a typed minimum settles the minimum, not the maximum",
+  );
+  assert.deepEqual(
+    chargerLimits(0, 10.25, { unread: ["floor", "cap"] }),
+    { min: null, max: 10.25, unread: ["floor"] },
+    "a typed maximum settles the maximum, not the minimum",
+  );
+  assert.deepEqual(
+    chargerLimits(0, 0, { unread: ["floor"] }),
+    { min: null, max: null, unread: ["floor"] },
+    "with the boxes empty the result should still ask about the minimum",
+  );
 });
 
 // A $10 minimum beside a $1 maximum can't both hold, so the card must ask to check them rather than bill $1 and call it the minimum.
 test("a minimum above the maximum is flagged to check, not billed as either", () => {
   const be = 0.3; // $4 gas, 40 mpg, 3 mi/kWh
   const limits = chargerLimits(10, 1, null);
-  const session = chargeCurve({ batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 6.6, rateOf: () => 0.05, breakeven: be, minTotal: limits?.min ?? 0, maxTotal: limits?.max ?? Infinity });
-  const c = card({ m: { gasPrice: 4, mpg: 40, miPerKwh: 3 }, be, limits, session, full: session, effective: session.effectivePerKwh });
+  const session = chargeCurve({
+    batteryKwh: 10,
+    startPct: 0,
+    targetPct: 100,
+    powerKw: 6.6,
+    rateOf: () => 0.05,
+    breakeven: be,
+    minTotal: limits?.min ?? 0,
+    maxTotal: limits?.max ?? Infinity,
+  });
+  const c = card({
+    m: { gasPrice: 4, mpg: 40, miPerKwh: 3 },
+    be,
+    limits,
+    session,
+    full: session,
+    effective: session.effectivePerKwh,
+  });
   assert.equal(session.limitApplied, null, "the bill used one of two limits that cannot both hold");
   assert.equal(c.headline, "Check the limits", "a verdict on a bill the limits could change either way was shown");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.doesNotMatch(c.sub, /couldn't/, "both boxes were read, so the card must not say it couldn't read them");
   const noGas = card({ m: { gasPrice: NaN, mpg: 40, miPerKwh: 3 }, be: NaN, limits, session, full: session });
-  assert.equal(noGas.headline, "Check the limits", "without a gas price the raw total was shown as the cost of the charge");
-  assert.equal(advanced({ session, crossed: Boolean(limits.crossed) }).total.hidden, true, "the details still show a total nobody would pay");
-  assert.equal(chargerLimits(10, 1, { unread: ["floor"] }).unread, undefined, "a screenshot's unread minimum is still asked about though the user typed one");
+  assert.equal(
+    noGas.headline,
+    "Check the limits",
+    "without a gas price the raw total was shown as the cost of the charge",
+  );
+  assert.equal(
+    advanced({ session, crossed: Boolean(limits.crossed) }).total.hidden,
+    true,
+    "the details still show a total nobody would pay",
+  );
+  assert.equal(
+    chargerLimits(10, 1, { unread: ["floor"] }).unread,
+    undefined,
+    "a screenshot's unread minimum is still asked about though the user typed one",
+  );
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------
@@ -1237,7 +1597,11 @@ test("a minimum above the maximum is flagged to check, not billed as either", ()
 test("an unread minimum turns a charge-it verdict into the minimum it depends on", () => {
   const c = card({ limits: { min: null, max: null, unread: ["floor"] } });
   assert.equal(c.headline, "Check the minimum", "the verdict depends on the minimum, so the card asks for it");
-  assert.match(c.sub, /^Charging costs less than gas if this charger's minimum is under \$4\.67\./, "charging wins only while the minimum stays under break-even x kWh (0.4667 x 10)");
+  assert.match(
+    c.sub,
+    /^Charging costs less than gas if this charger's minimum is under \$4\.67\./,
+    "charging wins only while the minimum stays under break-even x kWh (0.4667 x 10)",
+  );
   assert.equal(c.verdict, "none", "a verdict the unread minimum could overturn must not be painted");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.match(c.sub, /\$3\.25/, "the card should still say what the charge comes to");
@@ -1254,9 +1618,17 @@ test("an unread minimum leaves a use-gas verdict alone", () => {
 test("an unread maximum turns a use-gas verdict into the maximum it depends on", () => {
   const gas = card({ effective: 0.6, session: { totalCost: 6 }, limits: { min: null, max: null, unread: ["cap"] } });
   assert.equal(gas.headline, "Check the maximum", "the verdict depends on the maximum, so the card asks for it");
-  assert.match(gas.sub, /^Charging costs less than gas if this charger's maximum is under \$4\.67\./, "charging wins if the maximum holds the cost under break-even x kWh");
+  assert.match(
+    gas.sub,
+    /^Charging costs less than gas if this charger's maximum is under \$4\.67\./,
+    "charging wins if the maximum holds the cost under break-even x kWh",
+  );
   assert.equal(gas.counted, false, "a withheld verdict must not be counted as one shown");
-  assert.equal(card({ limits: { min: null, max: null, unread: ["cap"] } }).counted, true, "a maximum can't make a cheap charge dearer, so charge it stands");
+  assert.equal(
+    card({ limits: { min: null, max: null, unread: ["cap"] } }).counted,
+    true,
+    "a maximum can't make a cheap charge dearer, so charge it stands",
+  );
 });
 
 // With both limits unread, either one could turn the verdict, whichever it is.
@@ -1270,7 +1642,11 @@ test("an unread minimum and maximum together give no verdict either way", () => 
 
 // An unsized charge has no total to hold against the minimum, so its rate alone can't decide.
 test("an unread minimum on an unsized charge asks for the size instead of a verdict", () => {
-  const c = card({ m: { batteryKwh: NaN }, session: { kwhFromCharger: 0, totalCost: NaN }, limits: { min: null, max: null, unread: ["floor"] } });
+  const c = card({
+    m: { batteryKwh: NaN },
+    session: { kwhFromCharger: 0, totalCost: NaN },
+    limits: { min: null, max: null, unread: ["floor"] },
+  });
   assert.equal(c.headline, "Check the minimum", "a rate-only verdict could be overturned by the minimum");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.match(c.sub, /battery size/, "the card should say what would let it price the whole charge");
@@ -1279,23 +1655,62 @@ test("an unread minimum on an unsized charge asks for the size instead of a verd
 // "My own car" starts with no battery size, and a $10 minimum it can't weigh must not be skipped to say "Charge it" on a $0.10 rate.
 test("a known minimum on a charge with no battery size asks for the size instead of a verdict", () => {
   const unsizedCar = { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: NaN, yourRate: 0.1 };
-  const session = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: () => 0.1, breakeven: 0.3 });
-  const known = (minCost, maxCost, effective) => card({ m: unsizedCar, be: 0.3, session, full: session, effective, limits: chargerLimits(minCost, maxCost, null) });
+  const session = chargeCurve({
+    batteryKwh: NaN,
+    startPct: 20,
+    targetPct: 80,
+    powerKw: 6.6,
+    rateOf: () => 0.1,
+    breakeven: 0.3,
+  });
+  const known = (minCost, maxCost, effective) =>
+    card({ m: unsizedCar, be: 0.3, session, full: session, effective, limits: chargerLimits(minCost, maxCost, null) });
   const c = known(10, 0, 0.1);
   assert.notEqual(c.headline, "\u26A1 Charge it", "the $10 minimum was left out of a cheap-looking verdict");
   assert.equal(c.headline, "At least $10.00", "the card should lead with the minimum it can't weigh");
   assert.match(c.sub, /battery size/, "the card should say what would let it price the charge");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
-  assert.equal(known(10, 0, 0.6).headline, "\u26FD Use gas", "a minimum can only add to a charge that already loses, so Use gas stands");
-  const freeGas = card({ m: { ...unsizedCar, gasPrice: 0, yourRate: 0.3 }, be: 0, session, full: session, effective: 0.3, limits: chargerLimits(0, 5, null) });
-  assert.equal(freeGas.headline, "\u26FD Use gas", "against free gas no maximum can make charging win, so Use gas stands");
+  assert.equal(
+    known(10, 0, 0.6).headline,
+    "\u26FD Use gas",
+    "a minimum can only add to a charge that already loses, so Use gas stands",
+  );
+  const freeGas = card({
+    m: { ...unsizedCar, gasPrice: 0, yourRate: 0.3 },
+    be: 0,
+    session,
+    full: session,
+    effective: 0.3,
+    limits: chargerLimits(0, 5, null),
+  });
+  assert.equal(
+    freeGas.headline,
+    "\u26FD Use gas",
+    "against free gas no maximum can make charging win, so Use gas stands",
+  );
 });
 
 // With no battery size there is no charge to lose money on, so the card must not both say "Charge it" and that even a short charge costs more than gas.
 test("a charge with no battery size never says a short charge loses beside its verdict", () => {
   const tiers = [{ start: 0, rate: 0.1 }];
-  const full = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: (_c, e) => rateAtElapsed(tiers, e), breakeven: 0.3, rateChangeMin: [0] });
-  const c = card({ m: { batteryKwh: NaN, yourRate: 0.1 }, be: 0.3, rateMode: "dur", session: full, full, effective: 0.1, fullNotWorth: !full.everWorth });
+  const full = chargeCurve({
+    batteryKwh: NaN,
+    startPct: 20,
+    targetPct: 80,
+    powerKw: 6.6,
+    rateOf: (_c, e) => rateAtElapsed(tiers, e),
+    breakeven: 0.3,
+    rateChangeMin: [0],
+  });
+  const c = card({
+    m: { batteryKwh: NaN, yourRate: 0.1 },
+    be: 0.3,
+    rateMode: "dur",
+    session: full,
+    full,
+    effective: 0.1,
+    fullNotWorth: !full.everWorth,
+  });
   assert.equal(c.headline, "\u26A1 Charge it", "a $0.10 rate against a $0.30 break-even should be judged on the rate");
   assert.equal(c.timeNote.hidden, true, `the card also said "${c.timeNote.text}", which contradicts its own verdict`);
 });
@@ -1309,7 +1724,11 @@ test("against free gas an unread maximum leaves the verdict alone", () => {
 
 // A charge with its size known but no total can't be fixed by entering the size again.
 test("an unread minimum with no total doesn't ask for a size already entered", () => {
-  const c = card({ m: { batteryKwh: 60 }, session: { totalCost: NaN }, limits: { min: null, max: null, unread: ["floor"] } });
+  const c = card({
+    m: { batteryKwh: 60 },
+    session: { totalCost: NaN },
+    limits: { min: null, max: null, unread: ["floor"] },
+  });
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.doesNotMatch(c.sub, /battery size|charge power/, "the battery size and power are already entered");
 });
@@ -1323,7 +1742,11 @@ test("a price not included makes the total a subtotal with no verdict", () => {
   const c = card({ notIncluded: [PARKING] });
   assert.equal(c.headline, "Subtotal $3.25", "the total leaves out the parking, so it is a subtotal");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
-  assert.match(c.sub, /Not included: Parking \(C\$2\.00\/hr 6:00 AM–10:00 PM\)/, "the card should name what is left out");
+  assert.match(
+    c.sub,
+    /Not included: Parking \(C\$2\.00\/hr 6:00 AM–10:00 PM\)/,
+    "the card should name what is left out",
+  );
 });
 
 // The missing price leads, ahead of a minimum it may make moot (R4-8).

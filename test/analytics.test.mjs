@@ -21,9 +21,7 @@ test("track sends a categorical event with the e- prefix when loaded", () => {
   const gc = fakeCounter();
   globalThis.goatcounter = gc;
   assert.equal(track("verdict-charge-it"), true);
-  assert.deepEqual(gc.calls, [
-    { path: "e-verdict-charge-it", title: "verdict-charge-it", event: true },
-  ]);
+  assert.deepEqual(gc.calls, [{ path: "e-verdict-charge-it", title: "verdict-charge-it", event: true }]);
 });
 
 test("track fires each path at most once per session", () => {
@@ -35,7 +33,11 @@ test("track fires each path at most once per session", () => {
 });
 
 test("track never throws if GoatCounter.count blows up", () => {
-  globalThis.goatcounter = { count: () => { throw new Error("boom"); } };
+  globalThis.goatcounter = {
+    count: () => {
+      throw new Error("boom");
+    },
+  };
   assert.doesNotThrow(() => track("pwa-standalone"));
   assert.equal(track("pwa-standalone"), true); // swallowed, treated as handled
 });
@@ -54,7 +56,9 @@ test("track refuses a name that was built rather than written, and never retries
 
   // `true` is what stops trackWhenReady polling for a name it will never send.
   let scheduled = 0;
-  trackWhenReady(`car-${nickname}`, 30, () => { scheduled++; });
+  trackWhenReady(`car-${nickname}`, 30, () => {
+    scheduled++;
+  });
   assert.equal(scheduled, 0, "a refused name is retried, so a dropped event costs a timer every 300ms");
 });
 
@@ -62,7 +66,9 @@ test("trackWhenReady fires immediately when GoatCounter is already loaded", () =
   const gc = fakeCounter();
   globalThis.goatcounter = gc;
   let scheduled = 0;
-  trackWhenReady("pwa-standalone", 30, () => { scheduled++; });
+  trackWhenReady("pwa-standalone", 30, () => {
+    scheduled++;
+  });
   assert.equal(gc.calls.length, 1);
   assert.equal(scheduled, 0); // no retry needed
 });
@@ -71,7 +77,11 @@ test("trackWhenReady retries until GoatCounter loads, then fires exactly once", 
   const gc = fakeCounter();
   let ticks = 0;
   // Synchronous scheduler: GoatCounter "loads" on the 3rd retry tick.
-  const schedule = (cb) => { ticks++; if (ticks === 3) globalThis.goatcounter = gc; cb(); };
+  const schedule = (cb) => {
+    ticks++;
+    if (ticks === 3) globalThis.goatcounter = gc;
+    cb();
+  };
   trackWhenReady("pwa-standalone", 30, schedule);
   assert.equal(gc.calls.length, 1);
   assert.equal(gc.calls[0].path, "e-pwa-standalone");
@@ -79,7 +89,10 @@ test("trackWhenReady retries until GoatCounter loads, then fires exactly once", 
 
 test("trackWhenReady gives up after the retry budget without looping forever", () => {
   let calls = 0;
-  const schedule = (cb) => { calls++; cb(); }; // GoatCounter never loads
+  const schedule = (cb) => {
+    calls++;
+    cb();
+  }; // GoatCounter never loads
   trackWhenReady("pwa-installed", 5, schedule);
   assert.equal(calls, 5); // exactly `tries` retries, then stops
   assert.equal(globalThis.goatcounter, undefined);

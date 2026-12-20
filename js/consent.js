@@ -19,7 +19,15 @@ function readJson(key) {
     const raw = localStorage.getItem(key);
     if (raw === null || raw.length > 2000) return null;
     const v = JSON.parse(raw);
-    return v && typeof v === "object" && !Array.isArray(v) && v.v === 1 && v.providers && typeof v.providers === "object" && !Array.isArray(v.providers) ? v : null;
+    return v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      v.v === 1 &&
+      v.providers &&
+      typeof v.providers === "object" &&
+      !Array.isArray(v.providers)
+      ? v
+      : null;
   } catch {
     return null;
   }
@@ -40,7 +48,8 @@ function write(key, providers) {
 // that isn't exactly that left out.
 function given() {
   const out = {};
-  for (const [id, yes] of Object.entries(readJson(CONSENT_KEY)?.providers ?? {})) if (ID.test(id) && yes === true) out[id] = true;
+  for (const [id, yes] of Object.entries(readJson(CONSENT_KEY)?.providers ?? {}))
+    if (ID.test(id) && yes === true) out[id] = true;
   return out;
 }
 
@@ -77,9 +86,11 @@ export function rememberChoices(provider, choices) {
   if (!ID.test(provider)) return;
   const all = readJson(CHOICES_KEY)?.providers ?? {};
   const clean = {};
-  for (const [choice, option] of Object.entries(choices)) if (ID.test(choice) && typeof option === "string" && ID.test(option)) clean[choice] = option;
+  for (const [choice, option] of Object.entries(choices))
+    if (ID.test(choice) && typeof option === "string" && ID.test(option)) clean[choice] = option;
   const next = {};
-  for (const [id, saved] of Object.entries(all)) if (ID.test(id) && id !== provider && saved && typeof saved === "object" && !Array.isArray(saved)) next[id] = saved;
+  for (const [id, saved] of Object.entries(all))
+    if (ID.test(id) && id !== provider && saved && typeof saved === "object" && !Array.isArray(saved)) next[id] = saved;
   if (Object.keys(clean).length) next[provider] = clean;
   write(CHOICES_KEY, next);
 }
@@ -89,5 +100,7 @@ export function clearAll() {
   try {
     localStorage.removeItem(CONSENT_KEY);
     localStorage.removeItem(CHOICES_KEY);
-  } catch { /* nothing kept to clear */ }
+  } catch {
+    /* nothing kept to clear */
+  }
 }

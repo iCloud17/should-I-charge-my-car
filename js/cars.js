@@ -35,7 +35,10 @@ export function carLabel(car) {
 // Longest "year make model" label length, used to cap the search field.
 export function maxLabelLength() {
   let max = 0;
-  for (const c of cars) { const n = carLabel(c).length; if (n > max) max = n; }
+  for (const c of cars) {
+    const n = carLabel(c).length;
+    if (n > max) max = n;
+  }
   return max;
 }
 

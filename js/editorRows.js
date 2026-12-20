@@ -35,7 +35,10 @@ function afterField(numExtraCls, numValue, unit) {
   );
 }
 
-const UNIT_OPTIONS = [{ value: "min", label: "min" }, { value: "hr", label: "hr" }];
+const UNIT_OPTIONS = [
+  { value: "min", label: "min" },
+  { value: "hr", label: "hr" },
+];
 
 // Wire the min/hr picker for one row using the shared dropdown. The chosen unit
 // lives on the button's data-value; changing it dispatches an input event so the
@@ -74,10 +77,7 @@ export function addTouRow(currency, time = "00:00", rate = "") {
 export function addDurRow(currency, min = 0, rate = "", unit = "min") {
   const row = document.createElement("div");
   row.className = "tou-row dur-row";
-  row.innerHTML =
-    afterField("", min, unit) +
-    moneyField(currency, "dur-rate", rate) +
-    deleteButton("Remove tier");
+  row.innerHTML = afterField("", min, unit) + moneyField(currency, "dur-rate", rate) + deleteButton("Remove tier");
   $("durRows").appendChild(row);
   wireUnitDropdown(row);
 }

@@ -24,7 +24,9 @@ export function parseNum(value, currency) {
   // stray characters: "$3,89" and "1.000,50" are fine, "12x3" and "3.8.9" are
   // not a number and return NaN (so the field clears rather than silently
   // becoming 123 / 3.8).
-  let s = String(value).trim().replace(/^(?:[\s$€£¥₹₩₽]|[RAC]\$|Fr\.?|kr)+/, "");
+  let s = String(value)
+    .trim()
+    .replace(/^(?:[\s$€£¥₹₩₽]|[RAC]\$|Fr\.?|kr)+/, "");
   if (!/^-?[\d.,]+$/.test(s)) return NaN; // digits + separators only
   if (COMMA_GROUPS.has(currency) && /^[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}$/.test(s)) s = s.replace(/,/g, "");
   // Whichever separator appears last is the decimal point; the other is a
@@ -49,7 +51,8 @@ export function parseNum(value, currency) {
 // and 8.875% tax into 8.88%, and that is enough to flip a close verdict. A
 // fourth decimal moves a price by at most 0.0005, far inside the 5% toss-up
 // band, so 3 is as many as any box keeps.
-export const EXACT_NUMBER_FIELDS = "#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate, .tax-pct";
+export const EXACT_NUMBER_FIELDS =
+  "#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate, .tax-pct";
 export const PRICE_DIGITS = 3;
 export function committedNumText(value, digits, currency) {
   const n = parseNum(value, currency);
@@ -71,9 +74,10 @@ export function money(value, currency = "$", digits = 2) {
 
 // Escape a string for safe interpolation into innerHTML templates.
 export function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
-  ));
+  return String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 }
 
 export function formatDuration(minutes) {

@@ -20,10 +20,7 @@
 // removeMyCar, setActiveMyCar) with load/save as thin wrappers, because a rule
 // that a test cannot import is a rule nothing holds.
 
-import {
-  CAR_EDIT_FIELDS, cleanText, positiveNumber,
-  MAX_CAR_ID_LEN, MAX_CUSTOM_NAME_LEN,
-} from "./storage.js";
+import { CAR_EDIT_FIELDS, cleanText, positiveNumber, MAX_CAR_ID_LEN, MAX_CUSTOM_NAME_LEN } from "./storage.js";
 import { carCeilingKw } from "./cars.js";
 
 // Exported so the tab that did NOT write can recognise its own store in a
@@ -517,7 +514,9 @@ export function clearMyCars() {
 export function newMyCarId(taken) {
   const used = new Set(taken || []);
   const stamp = Date.now().toString(36);
-  const rand = Math.floor(Math.random() * 46656).toString(36).padStart(3, "0");
+  const rand = Math.floor(Math.random() * 46656)
+    .toString(36)
+    .padStart(3, "0");
   let id = `c${stamp}${rand}`;
   for (let n = 1; used.has(id); n++) id = `c${stamp}${rand}${n.toString(36)}`;
   return id;
@@ -570,9 +569,8 @@ export function removeMyCar(state, id) {
   const next = cars.filter((c) => c.id !== id);
   const wanted = state?.activeId ?? null;
   // Every car ahead of removedAt survives, so removedAt - 1 is always in range.
-  const activeId = wanted === id
-    ? (next.length ? next[Math.max(0, removedAt - 1)].id : null)
-    : resolveActiveId(next, wanted);
+  const activeId =
+    wanted === id ? (next.length ? next[Math.max(0, removedAt - 1)].id : null) : resolveActiveId(next, wanted);
   return { ok: true, reason: "ok", state: { v: CARS_V, cars: next, activeId } };
 }
 
@@ -762,9 +760,7 @@ export function migrateCars(prefs, labelFor, getCar) {
   // JSON.parse creates a real own "__proto__" property, so Object.keys does
   // list it. Same guard as safeOverrides, at the same boundary.
   const keys = Object.keys(overrides).filter((k) => !RESERVED_KEYS.has(k));
-  const ordered = activeCarId
-    ? [activeCarId, ...keys.filter((k) => k !== activeCarId).sort()]
-    : keys.sort();
+  const ordered = activeCarId ? [activeCarId, ...keys.filter((k) => k !== activeCarId).sort()] : keys.sort();
 
   // Over the cap, the extras are left behind rather than thrown away, and the
   // difference is real: sicc.prefs.v1 and carOverrides are untouched and still
@@ -834,4 +830,3 @@ export function migrateIfNeeded(prefs, labelFor, getCar) {
     return { migrated: false, reason: "failed", dropped: [] };
   }
 }
-

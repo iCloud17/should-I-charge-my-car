@@ -68,11 +68,13 @@ export function say(text, { undo = false } = {}) {
 }
 
 function list(id, lines) {
-  $(id).replaceChildren(...lines.map((line) => {
-    const li = document.createElement("li");
-    li.textContent = line;
-    return li;
-  }));
+  $(id).replaceChildren(
+    ...lines.map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line;
+      return li;
+    }),
+  );
 }
 
 // Open the panel, empty, and move to its heading so a screen reader starts
@@ -85,7 +87,21 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null, onCl
   dropUndo();
   closePreview({ restoreFocus: false });
   takeTicket();
-  current = { thumbUrl, source: null, planFor: null, describe: describePlan, raw: "", plan: null, shownCur: null, pending: null, choices: {}, limitAnswers: [], returnFocus, onClose, onCancel };
+  current = {
+    thumbUrl,
+    source: null,
+    planFor: null,
+    describe: describePlan,
+    raw: "",
+    plan: null,
+    shownCur: null,
+    pending: null,
+    choices: {},
+    limitAnswers: [],
+    returnFocus,
+    onClose,
+    onCancel,
+  };
   $("shotThumb").src = thumbUrl || "";
   $("shotThumb").hidden = !thumbUrl;
   $("shotHeading").textContent = heading;
@@ -125,7 +141,10 @@ function keptParts(fill, limits) {
   const typed = (sel) => [...document.querySelectorAll(sel)].some((el) => el.value.trim() !== "");
   const above0 = (id) => Number(String($(id)?.value ?? "").replace(",", ".")) > 0;
   const mode = document.querySelector('input[name="rateMode"]:checked')?.value;
-  const energyTyped = mode === "flat" ? $("yourRate").value.trim() !== "" : typed(mode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
+  const energyTyped =
+    mode === "flat"
+      ? $("yourRate").value.trim() !== ""
+      : typed(mode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
   return [
     !fill.rateMode && energyTyped && "energy rate",
     fill.sessionFee === undefined && above0("sessionFee") && "service fee",
@@ -145,15 +164,17 @@ const moneyText = (cur, n) => `${cur}${n.toFixed(2)}`;
 function showBlocker(blocker) {
   $("shotBlocker").hidden = !blocker;
   $("shotBlockerText").textContent = blocker?.text ?? "";
-  $("shotBlockerActions").replaceChildren(...(blocker?.actions ?? []).map(({ label, run }) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "pill shot__btn";
-    btn.textContent = label;
-    btn.setAttribute("aria-describedby", "shotBlockerText");
-    btn.addEventListener("click", run);
-    return btn;
-  }));
+  $("shotBlockerActions").replaceChildren(
+    ...(blocker?.actions ?? []).map(({ label, run }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill shot__btn";
+      btn.textContent = label;
+      btn.setAttribute("aria-describedby", "shotBlockerText");
+      btn.addEventListener("click", run);
+      return btn;
+    }),
+  );
   if (blocker) $("shotHeading").setAttribute("aria-describedby", "shotBlockerText");
   else $("shotHeading").removeAttribute("aria-describedby");
 }
@@ -164,7 +185,10 @@ function showBlocker(blocker) {
 function blockerFor(plan, words) {
   const b = plan.blocked;
   if (b?.kind === "currency" && opts.currencies().includes(b.symbol)) {
-    return { text: words.blocked, actions: [{ label: `Use ${b.symbol} for this charger`, run: () => answer({ pending: b.symbol }) }] };
+    return {
+      text: words.blocked,
+      actions: [{ label: `Use ${b.symbol} for this charger`, run: () => answer({ pending: b.symbol }) }],
+    };
   }
   if (b) return { text: words.blocked, actions: [] };
   // A question the price depends on ("How do you start a charge here?"): its
@@ -182,14 +206,18 @@ function blockerFor(plan, words) {
   // the maximum, or a maximum below the minimum, is a misread too, and one
   // beside another of its kind (read, or answered) would compete with it.
   const known = amountsSaid(plan, i);
-  const fits = (n) => Number.isFinite(n) && n > 0 && !known[u.kind].length
-    && (floor ? !known.cap.some((max) => n > max) : !known.floor.some((min) => n < min));
+  const fits = (n) =>
+    Number.isFinite(n) &&
+    n > 0 &&
+    !known[u.kind].length &&
+    (floor ? !known.cap.some((max) => n > max) : !known.floor.some((min) => n < min));
   const guess = fits(u.guess) ? u.guess : null;
   const said = (change) => () => answer({ limitAnswers: Object.assign([...current.limitAnswers], { [i]: change }) });
   return {
-    text: guess !== null
-      ? `The screenshot shows a ${what} we couldn't read ("${u.line}"). Is it ${moneyText(cur, guess)}? A ${floor ? "short charge costs at least" : "long charge costs at most"} the ${what}.`
-      : `The screenshot shows a ${what} we couldn't read ("${u.line}"). Apply without it, and the result will say a ${floor ? "short charge may cost more" : "long charge may cost less"}.`,
+    text:
+      guess !== null
+        ? `The screenshot shows a ${what} we couldn't read ("${u.line}"). Is it ${moneyText(cur, guess)}? A ${floor ? "short charge costs at least" : "long charge costs at most"} the ${what}.`
+        : `The screenshot shows a ${what} we couldn't read ("${u.line}"). Apply without it, and the result will say a ${floor ? "short charge may cost more" : "long charge may cost less"}.`,
     actions: [
       ...(guess !== null ? [{ label: `It's ${moneyText(cur, guess)}`, run: said({ amount: guess }) }] : []),
       { label: "Apply without it", run: said({ skipped: true }) },
@@ -243,20 +271,28 @@ function render() {
   // Once the user has said what an unread limit is, or to go without it,
   // "check the screenshot" for it is no longer news.
   const answered = (plan.unreadLimits ?? []).filter((_, n) => current.limitAnswers[n]).map((u) => u.line);
-  const words = current.describe(answered.length
-    ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && answered.includes(s.item.line))) }
-    : plan, cur);
+  const words = current.describe(
+    answered.length
+      ? { ...plan, shown: plan.shown.filter((s) => !(s.kind === "unread" && answered.includes(s.item.line))) }
+      : plan,
+    cur,
+  );
   if (plan.fill && !plan.blocked) {
     const kept = keptParts(plan.fill, limitsFor(plan));
     if (kept.length) words.checks.push(`${source.kept}: ${kept.join(", ")}.`);
   }
   if (current.pending && current.pending !== opts.currency()) {
-    words.checks.unshift(`Apply switches the calculator to ${current.pending}. Your gas price isn't converted, so check it after.`);
+    words.checks.unshift(
+      `Apply switches the calculator to ${current.pending}. Your gas price isn't converted, so check it after.`,
+    );
   }
   (plan.unreadLimits ?? []).forEach((u, n) => {
     const said = current.limitAnswers[n];
     const what = u.kind === "cap" ? "maximum" : "minimum";
-    if (said?.amount > 0) words.used.push(`${u.kind === "cap" ? "Maximum" : "Minimum"}: ${moneyText(cur, said.amount)} per session (as you said)`);
+    if (said?.amount > 0)
+      words.used.push(
+        `${u.kind === "cap" ? "Maximum" : "Minimum"}: ${moneyText(cur, said.amount)} per session (as you said)`,
+      );
     else if (said?.skipped) words.checks.push(`The ${what} we couldn't read is left out. The result will say so.`);
   });
 
@@ -268,8 +304,11 @@ function render() {
     $("shotBackBtn").textContent = source.back?.label ?? "";
   }
   const canApply = Boolean(plan.fill) && !plan.blocked && !blocker;
-  const asking = (plan.choices?.length > 0) && !plan.blocked;
-  $("shotHeading").textContent = canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" || asking ? source.heading : "Nothing we can fill";
+  const asking = plan.choices?.length > 0 && !plan.blocked;
+  $("shotHeading").textContent =
+    canApply || (blocker && plan.fill !== null) || plan.blocked?.kind === "currency" || asking
+      ? source.heading
+      : "Nothing we can fill";
   list("shotUsed", words.used);
   $("shotUsedHead").hidden = !words.used.length;
   list("shotShown", words.shown);
@@ -282,7 +321,15 @@ function render() {
   $("shotApplyBtn").disabled = !canApply;
   // A blocker with buttons is read with the button that gets focus; one with
   // none (two currencies) has only the status line to say it.
-  say(canApply ? source.check : blocker ? (blocker.actions.length || blocker.choice ? "" : blocker.text) : words.blocked || source.nothing);
+  say(
+    canApply
+      ? source.check
+      : blocker
+        ? blocker.actions.length || blocker.choice
+          ? ""
+          : blocker.text
+        : words.blocked || source.nothing,
+  );
 }
 
 // A source's questions as radio groups of buttons (the Charger tile holds no
@@ -292,41 +339,43 @@ function renderChoices(plan, blocker) {
   const box = $("shotChoices");
   if (!box) return;
   const choices = plan.choices ?? [];
-  box.replaceChildren(...choices.map((choice) => {
-    const group = document.createElement("div");
-    group.className = "shot__choice";
-    group.setAttribute("role", "radiogroup");
-    const head = document.createElement("p");
-    head.className = "shot__sub";
-    head.id = `shotChoice-${choice.id}`;
-    head.textContent = choice.label;
-    group.setAttribute("aria-labelledby", head.id);
-    const value = current.choices[choice.id] ?? null;
-    const radios = choice.options.map((option, i) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "pill shot__btn shot__radio";
-      btn.setAttribute("role", "radio");
-      btn.setAttribute("aria-checked", String(value === option.id));
-      btn.dataset.choice = choice.id;
-      btn.dataset.option = option.id;
-      btn.tabIndex = value === option.id || (value === null && i === 0) ? 0 : -1;
-      if (blocker?.choice === choice.id) btn.setAttribute("aria-describedby", "shotBlockerText");
-      btn.textContent = option.label;
-      btn.addEventListener("click", () => choose(choice.id, option.id));
-      return btn;
-    });
-    group.addEventListener("keydown", (event) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      if (!step) return;
-      event.preventDefault();
-      const at = radios.indexOf(document.activeElement);
-      const next = radios[(at + step + radios.length) % radios.length];
-      choose(next.dataset.choice, next.dataset.option);
-    });
-    group.append(head, ...radios);
-    return group;
-  }));
+  box.replaceChildren(
+    ...choices.map((choice) => {
+      const group = document.createElement("div");
+      group.className = "shot__choice";
+      group.setAttribute("role", "radiogroup");
+      const head = document.createElement("p");
+      head.className = "shot__sub";
+      head.id = `shotChoice-${choice.id}`;
+      head.textContent = choice.label;
+      group.setAttribute("aria-labelledby", head.id);
+      const value = current.choices[choice.id] ?? null;
+      const radios = choice.options.map((option, i) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pill shot__btn shot__radio";
+        btn.setAttribute("role", "radio");
+        btn.setAttribute("aria-checked", String(value === option.id));
+        btn.dataset.choice = choice.id;
+        btn.dataset.option = option.id;
+        btn.tabIndex = value === option.id || (value === null && i === 0) ? 0 : -1;
+        if (blocker?.choice === choice.id) btn.setAttribute("aria-describedby", "shotBlockerText");
+        btn.textContent = option.label;
+        btn.addEventListener("click", () => choose(choice.id, option.id));
+        return btn;
+      });
+      group.addEventListener("keydown", (event) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const at = radios.indexOf(document.activeElement);
+        const next = radios[(at + step + radios.length) % radios.length];
+        choose(next.dataset.choice, next.dataset.option);
+      });
+      group.append(head, ...radios);
+      return group;
+    }),
+  );
   // Asked once the currency fits: one question at a time (G3).
   box.hidden = !choices.length || Boolean(plan.blocked);
 }
@@ -339,8 +388,9 @@ function choose(choiceId, optionId) {
 }
 
 function focusNext() {
-  const action = $("shotBlockerActions").querySelector("button")
-    ?? $("shotChoices")?.querySelector('[aria-describedby="shotBlockerText"][tabindex="0"]');
+  const action =
+    $("shotBlockerActions").querySelector("button") ??
+    $("shotChoices")?.querySelector('[aria-describedby="shotBlockerText"][tabindex="0"]');
   (action ?? $("shotHeading")).focus();
 }
 
@@ -357,7 +407,10 @@ function apply() {
   // The currency may have changed since the plan was shown (the picker in the
   // header): plan again, and if anything moved, show it before applying.
   const fresh = current.planFor(currencyNow(), { choices: current.choices });
-  if (currencyNow() !== current.shownCur || JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])) {
+  if (
+    currencyNow() !== current.shownCur ||
+    JSON.stringify([fresh.fill, fresh.blocked]) !== JSON.stringify([plan.fill, plan.blocked])
+  ) {
     render();
     say("The prices changed with the currency. Check them, then Apply.");
     focusNext();
@@ -429,7 +482,13 @@ export function initPricePreview(options) {
     // An open dialog or list (the currency menu, the car search) takes its own
     // Escape; this one is the preview's only when the key isn't theirs.
     const inList = event.target?.closest?.('[role="listbox"], [aria-haspopup="listbox"], [role="combobox"]');
-    if (event.key === "Escape" && current && !event.defaultPrevented && !inList && !document.querySelector("dialog[open]")) {
+    if (
+      event.key === "Escape" &&
+      current &&
+      !event.defaultPrevented &&
+      !inList &&
+      !document.querySelector("dialog[open]")
+    ) {
       event.preventDefault();
       cancel();
     }

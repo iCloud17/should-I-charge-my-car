@@ -9,16 +9,21 @@ let progressSink = null;
 function getWorker() {
   if (!workerPromise) {
     workerPromise = import("../vendor/tesseract/tesseract.esm.min.js")
-      .then(({ default: Tesseract }) => Tesseract.createWorker("eng", 1, {
-        workerPath: new URL("worker.min.js", BASE).href,
-        corePath: new URL("core", BASE).href,
-        langPath: new URL("lang", BASE).href,
-        // A plain worker from this site, so the service worker can keep its
-        // files for offline use; a blob worker may not be under its control.
-        workerBlobURL: false,
-        logger: (m) => progressSink?.(m),
-      }))
-      .catch((err) => { workerPromise = null; throw err; });
+      .then(({ default: Tesseract }) =>
+        Tesseract.createWorker("eng", 1, {
+          workerPath: new URL("worker.min.js", BASE).href,
+          corePath: new URL("core", BASE).href,
+          langPath: new URL("lang", BASE).href,
+          // A plain worker from this site, so the service worker can keep its
+          // files for offline use; a blob worker may not be under its control.
+          workerBlobURL: false,
+          logger: (m) => progressSink?.(m),
+        }),
+      )
+      .catch((err) => {
+        workerPromise = null;
+        throw err;
+      });
   }
   return workerPromise;
 }
@@ -34,11 +39,20 @@ const APP_CACHE = "sicc";
 
 // The engine build the reader's worker picks for this phone, by the same test
 // its worker runs (tesseract.js 7.0.0): relaxed SIMD, then SIMD, then plain.
-const WASM_SIMD = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11];
-const WASM_RELAXED_SIMD = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];
+const WASM_SIMD = [
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11,
+];
+const WASM_RELAXED_SIMD = [
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15,
+  253, 128, 2, 11,
+];
 function coreFile() {
   const supports = (bytes) => {
-    try { return WebAssembly.validate(new Uint8Array(bytes)); } catch { return false; }
+    try {
+      return WebAssembly.validate(new Uint8Array(bytes));
+    } catch {
+      return false;
+    }
   };
   if (supports(WASM_RELAXED_SIMD)) return "core/tesseract-core-relaxedsimd-lstm.wasm.js";
   if (supports(WASM_SIMD)) return "core/tesseract-core-simd-lstm.wasm.js";
@@ -64,7 +78,11 @@ export async function keepReaderOffline() {
 
 async function decode(blob) {
   if (typeof createImageBitmap === "function") {
-    try { return await createImageBitmap(blob); } catch { /* fall back to an <img> */ }
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      /* fall back to an <img> */
+    }
   }
   const url = URL.createObjectURL(blob);
   try {
@@ -81,7 +99,8 @@ async function decode(blob) {
 // enlarged, and a dark-mode screenshot is turned into dark text on light.
 export async function prepareImage(blob) {
   const img = await decode(blob);
-  const w = img.width, h = img.height;
+  const w = img.width,
+    h = img.height;
   const scale = Math.min(Math.max(1, 1600 / w), 4000 / Math.max(w, h));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * scale);

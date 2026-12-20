@@ -9,7 +9,19 @@
 
 import { $ } from "./ui.js";
 import { readPriceText, planPriceFill } from "./priceText.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, offerText, onSwitch, switchTo } from "./pricePreview.js";
+import {
+  initPricePreview,
+  openPreview,
+  isCurrent,
+  closePreview,
+  showPreview,
+  say,
+  takeTicket,
+  ticketValid,
+  offerText,
+  onSwitch,
+  switchTo,
+} from "./pricePreview.js";
 import { track } from "./analytics.js";
 
 // How the preview speaks about a screenshot.
@@ -23,7 +35,8 @@ const SCREENSHOT = {
   track: "shot",
 };
 
-const NEEDS_DOWNLOAD = "The screenshot reader needs a one-time download, and you're offline. Type the price from the charger's screen instead.";
+const NEEDS_DOWNLOAD =
+  "The screenshot reader needs a one-time download, and you're offline. Type the price from the charger's screen instead.";
 
 // The preview this feature has open, so turning to another way of getting a
 // price can close it.
@@ -71,16 +84,20 @@ async function readImage(blob, returnFocus) {
     const { readImageText, readerCached } = await import("./screenshotOcr.js");
     const text = await readImageText(blob, (progress, stage) => {
       if (!isCurrent(handle)) return;
-      say(stage === "reading"
-        ? `Reading the screenshot\u2026 ${Math.round(progress * 100)}%`
-        : "Getting the reader ready. The first time, this downloads about 7 MB.");
+      say(
+        stage === "reading"
+          ? `Reading the screenshot\u2026 ${Math.round(progress * 100)}%`
+          : "Getting the reader ready. The first time, this downloads about 7 MB.",
+      );
     });
     if (!isCurrent(handle)) return; // cancelled while it was being read
     track("shot-read");
     const read = readPriceText(text);
     if (read.tooLong) {
       closePreview();
-      say("This screenshot has too much text to be a charger's price. Crop it to the price, or enter the price by hand.");
+      say(
+        "This screenshot has too much text to be a charger's price. Crop it to the price, or enter the price by hand.",
+      );
       return;
     }
     showPreview(handle, { source: SCREENSHOT, planFor: planFrom(read), raw: text.trim() || "(no text found)" });
@@ -114,7 +131,9 @@ async function keepReader() {
     // Keep an undo that is still on offer: this is about the reader, not the charger.
     say("The screenshot reader now works offline.", { undo: !$("shotUndoBtn").hidden });
   } catch {
-    say("Couldn't keep the reader for offline use. Try again on a better connection.", { undo: !$("shotUndoBtn").hidden });
+    say("Couldn't keep the reader for offline use. Try again on a better connection.", {
+      undo: !$("shotUndoBtn").hidden,
+    });
   } finally {
     btn.disabled = false;
   }
