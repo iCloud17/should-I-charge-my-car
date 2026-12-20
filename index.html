@@ -396,6 +396,18 @@
           </div>
           <div class="field">
             <div class="field-label-row">
+              <label for="minCost">Minimum cost</label>
+              <button type="button" id="minCostInfoBtn" class="info-btn" aria-label="What is the minimum cost?" aria-expanded="false">i</button>
+              <p class="hint info-note" id="minCostInfoNote" hidden>The least one session costs, if the charger lists it (e.g. Minimum cost 3.49 per session). A charge that comes to less costs this instead, so a short top-up can cost more per kWh than it looks. The service fee counts toward it. Leave it at 0 if the charger lists none.</p>
+            </div>
+            <div class="input-money has-suffix">
+              <span class="input-money__sym" id="curSym4">$</span>
+              <input id="minCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <span class="input-money__suffix">/session</span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
               <label>Station time rate while connected</label>
               <button type="button" id="timeFeeInfoBtn" class="info-btn" aria-label="What is the station time rate?" aria-expanded="false">i</button>
               <p class="hint info-note" id="timeFeeInfoNote" hidden>An hourly fee for staying plugged in, on top of the energy cost. Example: free for the first 4 hr, then 5 per hour. If the charger bills by the minute, enter the per-minute price times 60. If that&rsquo;s all it charges, set the energy rate to 0.</p>
