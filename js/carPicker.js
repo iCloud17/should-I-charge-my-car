@@ -1,6 +1,7 @@
-// The car search field and its results list. A combobox, not a menu: focus
-// stays in the text field, so the active row is tracked by hand and published
-// as aria-activedescendant (unlike dropdown.js, where rows take focus).
+// carPicker.js - the car search field and its results list. A combobox, not a
+// menu: focus stays in the text field, so the active row is tracked by hand and
+// published as aria-activedescendant (unlike dropdown.js, where rows take focus).
+
 import { $, nextOptionIndex, enterAction } from "./ui.js";
 import { carLabel } from "./cars.js";
 import { CUSTOM_CAR_ID } from "./myCars.js";

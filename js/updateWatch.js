@@ -1,4 +1,5 @@
-// Offers a "Refresh" toast when a newer deploy is live; never reloads on its own.
+// updateWatch.js - offers a "Refresh" toast when a newer deploy is live; never
+// reloads on its own.
 // The deploy stamps its commit into version.json and into main.js's BUILD_COMMIT.
 // The live commit is compared with the build this tab runs, not the first one it
 // read, because a tab on an old cached main.js would take the server's commit as

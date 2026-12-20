@@ -1,5 +1,7 @@
-// The calculator's currency symbol for each ISO code a price can name. A
-// screenshot and a station lookup both map their codes through this one table.
+// currency.js - currency symbols and price text shared by the screenshot reader
+// and the station lookup.
+
+// The calculator's symbol for each ISO code a price can name.
 export const SYMBOL_OF_ISO = {
   USD: "$",
   CAD: "C$",
