@@ -145,8 +145,11 @@ const toNumber = (s) => Number(String(s).replace(/[Oo]/g, "0").replace(",", ".")
 // another, so it is read as neither, and its line as unread.
 const grouped = (s) => /^[1-9]\d{0,2},\d{3}$/.test(String(s).replace(/[Oo]/g, "0"));
 const moneyNumber = (s) => (grouped(s) ? NaN : toNumber(s));
-const hasGroupedPrice = (line) => [...scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)].some((m) => grouped(m[2]))
-  || [...scan(line, PRICE_AFTER, NOT_AFTER.number)].some((m) => grouped(m[1]));
+const hasGroupedPrice = (line) => [
+  ...[...scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)].map((m) => m[2]),
+  ...[...scan(line, PRICE_AFTER, NOT_AFTER.number)].map((m) => m[1]),
+  ...[...scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)].map((m) => m[1]),
+].some(grouped);
 const minutesOf = (n, unit) => (/^h/i.test(unit) ? n * 60 : n);
 
 // Minutes after midnight for "4:00 PM", "16:00", "4pm", "midnight", "noon".
@@ -387,13 +390,16 @@ export function readPriceText(text) {
       continue;
     }
 
-    if (!prices.length) {
+    // A line with a price that can't be read for sure is unread as a whole:
+    // guessing which of its prices the label belongs to could invent a limit.
+    const ambiguous = hasGroupedPrice(line);
+    if (!prices.length || ambiguous) {
       const free = freeMinutes(line);
       if (free !== null) pendingFree = free;
       const amountUnderLabel = /^[^A-Za-z]*\d[^A-Za-z]*$/.test(line) && buffer.length > 0
         && WORDS.cost.test(buffer[buffer.length - 1]) && !/\d/.test(buffer[buffer.length - 1]);
       const limitLabel = /^\W*(?:min|max)(?:imum)?\b\.?/i.test(line);
-      if ((WORDS.cost.test(line) || amountUnderLabel || limitLabel || hasGroupedPrice(line)) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null) {
+      if (ambiguous || ((WORDS.cost.test(line) || amountUnderLabel || limitLabel) && /\d{2,}|\d[.,]\d/.test(line) && !firstMatch(line, CLOCK_RANGE, NOT_AFTER.clock) && free === null)) {
         // A cost line whose amount could not be read. Its label belongs to that
         // amount, so it does not label the next price.
         const label = [...buffer, line].reverse().find((l) => WORDS.cost.test(l) && !/\d/.test(l))

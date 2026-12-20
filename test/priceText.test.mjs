@@ -588,9 +588,11 @@ test("parking while connected is station time from the start", () => {
 
 // "After charging stops" says when a fee starts, even on a line that also says "while plugged in", so it must not be billed from the moment you plug in.
 test("a parking fee that starts after charging stops is left out, whatever else the line says", () => {
-  const plan = planFor("Energy €0.29/kWh\nParking while plugged in after charging stops €3/hr", "€");
-  assert.equal(plan.fill?.timeTiers, undefined, "an after-charging fee was billed as station time from the start");
-  assert.ok(plan.shown.some((x) => x.kind === "idle"), "the after-charging fee was not shown as one");
+  for (const fee of ["Parking while plugged in after charging stops €3/hr"]) {
+    const plan = planFor(`Energy €0.29/kWh\n${fee}`, "€");
+    assert.equal(plan.fill?.timeTiers, undefined, `"${fee}" was billed as station time from the start`);
+    assert.ok(plan.shown.some((x) => x.kind === "idle"), `"${fee}" was not shown as an after-charging fee`);
+  }
 });
 
 // A fee called only "Parking" may run while you charge, so the preview must not claim it only applies after charging.
@@ -617,6 +619,9 @@ test("a grouped amount under its label keeps the label, so the next fee is not t
   assert.notEqual(sessionLimits(plan)?.max, 100, "the ¥100 service fee was filled as the maximum");
   assert.equal(plan.fill?.sessionFee, 100, "the service fee was not filled as a service fee");
   assert.ok(plan.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+  for (const text of ["Energy ¥55/kWh\nMaximum cost\n1,500/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,OOO/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,500/session Service fee ¥100"]) {
+    assert.notEqual(sessionLimits(planFor(text, "¥"))?.max, 100, `the ¥100 service fee was filled as the maximum for:\n${text}`);
+  }
 });
 
 // Only money is in doubt: a tax or a duration written with a decimal comma means what it always did.
