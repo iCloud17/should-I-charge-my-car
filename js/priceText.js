@@ -59,7 +59,8 @@ const PERCENT = /(\d{1,2}(?:[.,]\d{1,3})?)\s?%/g;
 
 // Idle-fee words that can only mean time after charging. "Parking" alone can
 // mean either, so it is kept apart (see `parkingOnly`).
-const AFTER_CHARGING = /\bidle\b|overstay|over-stay|blocking|\bgrace\b|occupan|\bdwell|after (?:charging|the session|session)|late fee/i;
+const AFTER_END = /after (?:charging|the session|session)/i;
+const AFTER_CHARGING = new RegExp(`\\bidle\\b|overstay|over-stay|blocking|\\bgrace\\b|occupan|\\bdwell|${AFTER_END.source}|late fee`, "i");
 
 // Words that say what a price is for. Checked against the price's own line and
 // the label lines just above it, because a screen often puts the label on one
@@ -319,7 +320,7 @@ function classify(price, ctx, before = "", labelLine = "") {
   if (WORDS.reserve.test(ctx)) return "reserve";
   if (price.unit === "kWh") return memberOnly ? "member" : "energy";
   if (price.unit === "hr" || price.unit === "min") {
-    if (WORDS.idle.test(ctx) && !WORDS.whileCharging.test(ctx)) return "idle";
+    if (WORDS.idle.test(ctx) && (AFTER_END.test(ctx) || !WORDS.whileCharging.test(ctx))) return "idle";
     return memberOnly ? "member" : "time";
   }
   if (WORDS.idle.test(ctx)) return "idle";

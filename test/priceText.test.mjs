@@ -586,6 +586,13 @@ test("parking while connected is station time from the start", () => {
   assert.deepEqual(plan.fill?.timeTiers, [{ start: 0, perHour: 1 }], "a fee for the time plugged in was left out as if it came after charging");
 });
 
+// "After charging stops" says when a fee starts, even on a line that also says "while plugged in", so it must not be billed from the moment you plug in.
+test("a parking fee that starts after charging stops is left out, whatever else the line says", () => {
+  const plan = planFor("Energy €0.29/kWh\nParking while plugged in after charging stops €3/hr", "€");
+  assert.equal(plan.fill?.timeTiers, undefined, "an after-charging fee was billed as station time from the start");
+  assert.ok(plan.shown.some((x) => x.kind === "idle"), "the after-charging fee was not shown as one");
+});
+
 // A fee called only "Parking" may run while you charge, so the preview must not claim it only applies after charging.
 test("a fee called only parking is not described as after charging", () => {
   for (const text of ["Energy $0.20/kWh\nParking\nAll days $1.00/hr", "Energy $0.20/kWh\nParking $1.00/hr for the first 2 hrs\n$5.00/hr after"]) {
