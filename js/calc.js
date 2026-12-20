@@ -67,15 +67,21 @@ function billedPeriods(schedule) {
   return [...byStart.values()].sort((a, b) => a.start - b.start);
 }
 
-export function rateAtTime(schedule, minute) {
+// The rate of the last period to start by `minute`; before the first start,
+// `before` picks the period that applies.
+function rateAt(schedule, minute, before) {
   const s = billedPeriods(schedule);
   if (!s.length) return NaN;
-  let current = s[s.length - 1]; // before the first start → previous day's last period
+  let current = before(s);
   for (const p of s) {
     if (p.start <= minute) current = p;
     else break;
   }
   return current.rate;
+}
+
+export function rateAtTime(schedule, minute) {
+  return rateAt(schedule, minute, (s) => s[s.length - 1]); // the previous day's last period
 }
 
 /** The cheapest period in a schedule, with its wrap-aware window [start, end). */
@@ -94,16 +100,7 @@ export function cheapestPeriod(schedule) {
  * minutes; a tier applies from its start until the next tier's start. No wrap.
  */
 export function rateAtElapsed(tiers, minutes) {
-  const s = (tiers || [])
-    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.rate))
-    .sort((a, b) => a.start - b.start);
-  if (!s.length) return NaN;
-  let current = s[0];
-  for (const p of s) {
-    if (p.start <= minutes) current = p;
-    else break;
-  }
-  return current.rate;
+  return rateAt(tiers, minutes, (s) => s[0]);
 }
 
 // --- Time-connected fee (charged by the hour while plugged in) --------------
