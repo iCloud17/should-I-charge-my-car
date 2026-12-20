@@ -12,10 +12,38 @@
 // charger, and replacing or closing the preview a lookup is for.
 
 import { $ } from "./ui.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, takeText, onSwitch, switchTo, PREVIEW_FEATURES } from "./pricePreview.js";
-import { PROVIDERS, providerById, stationFromLink, nearbyProviders, planStationPrice, describeStationPlan } from "./stationPrice.js";
+import {
+  initPricePreview,
+  openPreview,
+  isCurrent,
+  closePreview,
+  showPreview,
+  say,
+  takeTicket,
+  ticketValid,
+  takeText,
+  onSwitch,
+  switchTo,
+  PREVIEW_FEATURES,
+} from "./pricePreview.js";
+import {
+  PROVIDERS,
+  providerById,
+  stationFromLink,
+  nearbyProviders,
+  planStationPrice,
+  describeStationPlan,
+} from "./stationPrice.js";
 import { distanceText } from "./units.js";
-import { CONSENT_KEY, hasConsent, giveConsent, revokeConsent, rememberedChoices, rememberChoices, clearAll } from "./consent.js";
+import {
+  CONSENT_KEY,
+  hasConsent,
+  giveConsent,
+  revokeConsent,
+  rememberedChoices,
+  rememberChoices,
+  clearAll,
+} from "./consent.js";
 
 // Finding chargers around the user needs the station-list request to work
 // from this site; looking up a pasted link needs only the station request.
@@ -50,11 +78,19 @@ let asking = null; // what the in-place question's yes does
 
 const nearbyNetworks = () => PROVIDERS.filter((p) => p.can.nearby);
 const anyConsent = () => nearbyNetworks().some((p) => hasConsent(p.id));
-const listing = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+const listing = (names) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 function begin(extra = {}) {
   stopRunning();
-  running = { controller: new AbortController(), ticket: takeTicket(), handle: null, authorized: false, kind: "nearby", ...extra };
+  running = {
+    controller: new AbortController(),
+    ticket: takeTicket(),
+    handle: null,
+    authorized: false,
+    kind: "nearby",
+    ...extra,
+  };
   return running;
 }
 
@@ -75,7 +111,10 @@ const stillMine = (run) => run === running && ticketValid(run.ticket);
 // Where focus goes when what it was on is hidden: the Find button, or the
 // screenshot button when Find is off.
 const home = () => ($("nearFindBtn").hidden ? $("shotPickBtn") : $("nearFindBtn"));
-const focusLost = () => !document.activeElement || document.activeElement === document.body || Boolean(document.activeElement.closest("[hidden]"));
+const focusLost = () =>
+  !document.activeElement ||
+  document.activeElement === document.body ||
+  Boolean(document.activeElement.closest("[hidden]"));
 
 function showPart(part) {
   const hadFocus = $("nearPanel").contains(document.activeElement);
@@ -89,7 +128,8 @@ function showPart(part) {
 
 function refreshPanel() {
   $("nearStopBtn").hidden = !anyConsent();
-  $("nearPanel").hidden = $("nearAsk").hidden && $("nearList").hidden && $("nearError").hidden && $("nearStopBtn").hidden;
+  $("nearPanel").hidden =
+    $("nearAsk").hidden && $("nearList").hidden && $("nearError").hidden && $("nearStopBtn").hidden;
 }
 
 function ask(text, yesLabel, onYes) {
@@ -106,17 +146,20 @@ function ask(text, yesLabel, onYes) {
 // the user has moved on to.
 function fail(text, actions = []) {
   say("");
-  const ours = focusLost() || document.activeElement === $("nearFindBtn") || $("nearPanel").contains(document.activeElement);
+  const ours =
+    focusLost() || document.activeElement === $("nearFindBtn") || $("nearPanel").contains(document.activeElement);
   $("nearErrorText").textContent = text;
-  $("nearErrorActions").replaceChildren(...actions.map(({ label, run }) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "pill shot__btn";
-    btn.textContent = label;
-    btn.setAttribute("aria-describedby", "nearErrorText");
-    btn.addEventListener("click", run);
-    return btn;
-  }));
+  $("nearErrorActions").replaceChildren(
+    ...actions.map(({ label, run }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill shot__btn";
+      btn.textContent = label;
+      btn.setAttribute("aria-describedby", "nearErrorText");
+      btn.addEventListener("click", run);
+      return btn;
+    }),
+  );
   showPart("error");
   if (ours) ($("nearErrorActions").querySelector("button") ?? home())?.focus();
 }
@@ -131,11 +174,22 @@ function failFor(error, provider) {
   const who = provider?.label ?? "The network";
   const next = [tryAgain(), ...otherChargers()];
   switch (error?.kind) {
-    case "offline": return fail(navigator.onLine === false ? OFFLINE : `${who} couldn't be reached. Check your connection and try again.`, next);
-    case "slow": return fail(`${who} took too long to answer. Try again in a moment.`, next);
-    case "busy": return fail(`${who} is busy right now. Wait a minute, then try again.`, next);
-    case "invalid": return fail(`${who} answered about a different charger, so nothing was filled.`, next);
-    default: return fail(`${who}'s answer couldn't be read. Its map may have changed; try again, or enter the price yourself.`, next);
+    case "offline":
+      return fail(
+        navigator.onLine === false ? OFFLINE : `${who} couldn't be reached. Check your connection and try again.`,
+        next,
+      );
+    case "slow":
+      return fail(`${who} took too long to answer. Try again in a moment.`, next);
+    case "busy":
+      return fail(`${who} is busy right now. Wait a minute, then try again.`, next);
+    case "invalid":
+      return fail(`${who} answered about a different charger, so nothing was filled.`, next);
+    default:
+      return fail(
+        `${who}'s answer couldn't be read. Its map may have changed; try again, or enter the price yourself.`,
+        next,
+      );
   }
 }
 
@@ -164,9 +218,11 @@ function consentText(networks) {
   const servers = listing(networks.map((p) => p.servers ?? p.recipient));
   const who = listing(networks.map((p) => p.recipient));
   const area = listing([...new Set(networks.map((p) => p.area).filter(Boolean))]);
-  return `To list chargers around you, this sends your approximate location (to about 100 m) to ${servers}. `
-    + `Picking one sends that charger's number. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. `
-    + `Only when you tap.${area ? ` ${area} only.` : ""}`;
+  return (
+    `To list chargers around you, this sends your approximate location (to about 100 m) to ${servers}. ` +
+    `Picking one sends that charger's number. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. ` +
+    `Only when you tap.${area ? ` ${area} only.` : ""}`
+  );
 }
 
 // Find nearby price, and [Try again] after a search: asks first unless every
@@ -178,7 +234,8 @@ function find() {
   // so the list and an old Apply are never shown together.
   closeOurs();
   if (navigator.onLine === false) return fail(OFFLINE, [tryAgain()]);
-  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return fail(`This browser can't share your location. ${OTHER_WAYS}`);
+  if (typeof navigator.geolocation?.getCurrentPosition !== "function")
+    return fail(`This browser can't share your location. ${OTHER_WAYS}`);
   const networks = nearbyNetworks();
   if (!networks.every((p) => hasConsent(p.id))) {
     return ask(consentText(networks), "Find chargers", () => {
@@ -208,21 +265,35 @@ function locate({ authorized = false } = {}) {
     if (settle()) fail(`Your location didn't come through. Try again, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
   }, LOCATION_DEADLINE_MS);
   run.controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
-  navigator.geolocation.getCurrentPosition((pos) => {
-    if (settle()) listNearby({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy, run);
-  }, (error) => {
-    if (!settle()) return;
-    if (error?.code === 1) fail("Location is off for this site. Turn it on in your browser's site settings, then try again.", [tryAgain()]);
-    else fail(`Your location didn't come through. Try again, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
-  }, LOCATION);
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      if (settle()) listNearby({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy, run);
+    },
+    (error) => {
+      if (!settle()) return;
+      if (error?.code === 1)
+        fail("Location is off for this site. Turn it on in your browser's site settings, then try again.", [
+          tryAgain(),
+        ]);
+      else fail(`Your location didn't come through. Try again, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
+    },
+    LOCATION,
+  );
 }
 
 async function listNearby(here, accuracy, run) {
   const covering = nearbyProviders(here);
   if (!covering.length) {
     // In a network's area with its servers switched off: not "only in".
-    if (nearbyNetworks().some((p) => p.inArea?.(here))) return fail(`Finding chargers nearby isn't available here yet. ${OTHER_WAYS}`);
-    const areas = listing([...new Set(nearbyNetworks().map((p) => p.area).filter(Boolean))]);
+    if (nearbyNetworks().some((p) => p.inArea?.(here)))
+      return fail(`Finding chargers nearby isn't available here yet. ${OTHER_WAYS}`);
+    const areas = listing([
+      ...new Set(
+        nearbyNetworks()
+          .map((p) => p.area)
+          .filter(Boolean),
+      ),
+    ]);
     return fail(`Finding chargers nearby works in the ${areas} only. ${OTHER_WAYS}`);
   }
   // Read again: "Stop" in another tab counts at once.
@@ -232,7 +303,9 @@ async function listNearby(here, accuracy, run) {
     return refreshPanel();
   }
   say("Looking for chargers near you\u2026");
-  const answers = await Promise.allSettled(networks.map((p) => p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p) })));
+  const answers = await Promise.allSettled(
+    networks.map((p) => p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p) })),
+  );
   if (!stillMine(run)) return;
   running = null;
   const found = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
@@ -240,13 +313,21 @@ async function listNearby(here, accuracy, run) {
   const stations = found.flatMap((a) => a.stations).sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
   const partial = found.length < networks.length || found.some((a) => a.partial);
   if (!stations.length) {
-    return fail(partial
-      ? "No chargers came back, and a server didn't answer, so some may be missing. Try again in a moment."
-      : `No chargers were found near you. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`, [tryAgain()]);
+    return fail(
+      partial
+        ? "No chargers came back, and a server didn't answer, so some may be missing. Try again in a moment."
+        : `No chargers were found near you. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`,
+      [tryAgain()],
+    );
   }
   const notes = ["Match the name on your charger."];
   if (partial) notes.push("Some chargers may be missing: a server didn't answer.");
-  shown = { groups: groupBySite(stations), notes, rough: accuracy > ROUGH_FIX_M ? accuracy : null, authorized: run.authorized };
+  shown = {
+    groups: groupBySite(stations),
+    notes,
+    rough: accuracy > ROUGH_FIX_M ? accuracy : null,
+    authorized: run.authorized,
+  };
   say("");
   showList(null);
 }
@@ -287,8 +368,10 @@ function rowFor(station) {
     station.powerKw ? `${Math.round(station.powerKw * 10) / 10} kW` : "",
     station.dc === true ? "DC fast" : station.dc === false ? "AC" : "",
     awayText(station.km),
-    station.network || (PROVIDERS.length > 1 ? provider?.label ?? "" : ""),
-  ].filter(Boolean).join(" \u00b7 ");
+    station.network || (PROVIDERS.length > 1 ? (provider?.label ?? "") : ""),
+  ]
+    .filter(Boolean)
+    .join(" \u00b7 ");
   btn.append(name, meta);
   // Read as "D - TWIN CREEKS, 6.6 kW · AC · 200 ft away", not the two lines run together.
   btn.setAttribute("aria-label", [name.textContent, meta.textContent].filter(Boolean).join(", "));
@@ -302,7 +385,8 @@ function showList(focusRow) {
   if (!shown) return;
   drawList();
   showPart("list");
-  const row = focusRow && $("nearSites").querySelector(`[data-provider="${focusRow.provider}"][data-id="${focusRow.id}"]`);
+  const row =
+    focusRow && $("nearSites").querySelector(`[data-provider="${focusRow.provider}"][data-id="${focusRow.id}"]`);
   (row ?? $("nearListHead")).focus();
 }
 
@@ -319,16 +403,20 @@ function drawList() {
     where.textContent = g.address;
     const rows = document.createElement("ul");
     rows.className = "near__rows";
-    rows.append(...g.stations.map((s) => {
-      const item = document.createElement("li");
-      item.append(rowFor(s));
-      return item;
-    }));
+    rows.append(
+      ...g.stations.map((s) => {
+        const item = document.createElement("li");
+        item.append(rowFor(s));
+        return item;
+      }),
+    );
     li.append(head, ...(g.address ? [where] : []), rows);
     return li;
   });
   $("nearSites").replaceChildren(...list);
-  const rough = shown.rough && `Your location is only known to about ${distanceText(shown.rough / 1000, unitSystem())}, so the nearest may not be first.`;
+  const rough =
+    shown.rough &&
+    `Your location is only known to about ${distanceText(shown.rough / 1000, unitSystem())}, so the nearest may not be first.`;
   $("nearListNote").textContent = [...shown.notes, rough].filter(Boolean).join(" ");
 }
 
@@ -345,7 +433,11 @@ function pick(station, row) {
     return find();
   }
   const fromList = { provider: station.provider, id: station.id };
-  retry = () => pick(station, $("nearSites").querySelector(`[data-provider="${fromList.provider}"][data-id="${fromList.id}"]`) ?? row);
+  retry = () =>
+    pick(
+      station,
+      $("nearSites").querySelector(`[data-provider="${fromList.provider}"][data-id="${fromList.id}"]`) ?? row,
+    );
   lookUp(provider, station, { fromList, returnFocus: row, allowed });
 }
 
@@ -365,7 +457,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   const handle = openPreview({
     heading: "Getting this charger's prices\u2026",
     returnFocus: returnFocus ?? home(),
-    onClose: () => { if (run && running === run) stopRunning(); },
+    onClose: () => {
+      if (run && running === run) stopRunning();
+    },
     onCancel: back,
   });
   run = begin({ handle, kind: fromList ? "nearby" : "link" });
@@ -385,7 +479,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   const first = provider.quote(info, {});
   // Only an answer that can be applied is remembered: never an option that
   // leaves the price unknown ("Another network's app or card").
-  const allowedChoices = Object.fromEntries(first.choices.filter((c) => c.remember).map((c) => [c.id, c.options.filter((o) => !o.exit).map((o) => o.id)]));
+  const allowedChoices = Object.fromEntries(
+    first.choices.filter((c) => c.remember).map((c) => [c.id, c.options.filter((o) => !o.exit).map((o) => o.id)]),
+  );
   const name = first.station?.name || "This charger";
   showPreview(handle, {
     source: {
@@ -396,12 +492,17 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
       filled: `Filled from ${provider.label}.`,
       kept: `Not listed by ${provider.label}, so kept as you entered`,
       raw: "",
-      applied: (choices) => rememberChoices(provider.id, Object.fromEntries(Object.entries(choices).filter(([id, option]) => allowedChoices[id]?.includes(option)))),
+      applied: (choices) =>
+        rememberChoices(
+          provider.id,
+          Object.fromEntries(Object.entries(choices).filter(([id, option]) => allowedChoices[id]?.includes(option))),
+        ),
       onCancel: back,
       back: back ? { label: "Other chargers", run: back } : null,
       home,
     },
-    planFor: (cur, { choices } = {}) => planStationPrice(provider.quote(info, { choices }), cur, { speedSettable: opts.speedSettable?.() ?? false }),
+    planFor: (cur, { choices } = {}) =>
+      planStationPrice(provider.quote(info, { choices }), cur, { speedSettable: opts.speedSettable?.() ?? false }),
     describe: describeStationPlan,
     choices: rememberedChoices(provider.id, allowedChoices),
   });
@@ -418,7 +519,9 @@ function takeLink(text) {
   switchTo("near");
   endNear();
   retry = () => lookUp(provider, ref);
-  ask(`Look up ${provider.label} charger ${ref.id}? This sends its number to ${provider.recipient}.`, "Look up", () => lookUp(provider, ref));
+  ask(`Look up ${provider.label} charger ${ref.id}? This sends its number to ${provider.recipient}.`, "Look up", () =>
+    lookUp(provider, ref),
+  );
   return true;
 }
 
@@ -436,14 +539,34 @@ function onPaste(event) {
 function stop() {
   for (const p of nearbyNetworks()) revokeConsent(p.id);
   endNear();
-  say("Stopped. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.");
+  say(
+    "Stopped. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.",
+  );
   home()?.focus();
 }
 
 // Returns { reset } for Reset everything, or null on a page without this
 // feature, or beside a preview from before it.
 export function initNearImport(options) {
-  const ids = ["nearFindBtn", "nearFindNote", "nearPanel", "nearAsk", "nearAskText", "nearAskYes", "nearAskNo", "nearList", "nearListHead", "nearListNote", "nearSites", "nearError", "nearErrorText", "nearErrorActions", "nearStopBtn", "shotChoices", "shotPanel"];
+  const ids = [
+    "nearFindBtn",
+    "nearFindNote",
+    "nearPanel",
+    "nearAsk",
+    "nearAskText",
+    "nearAskYes",
+    "nearAskNo",
+    "nearList",
+    "nearListHead",
+    "nearListNote",
+    "nearSites",
+    "nearError",
+    "nearErrorText",
+    "nearErrorActions",
+    "nearStopBtn",
+    "shotChoices",
+    "shotPanel",
+  ];
   if (!(PREVIEW_FEATURES >= 2) || ids.some((id) => !$(id))) return null;
   opts = options;
   const preview = initPricePreview(options);

@@ -13,7 +13,7 @@ function moneyField(currency, cls, value, placeholder = "0.30") {
   return (
     `<div class="input-money tou-rate-wrap">` +
     `<span class="input-money__sym">${escapeHtml(currency)}</span>` +
-    `<input type="text" min="0" step="any" inputmode="decimal" class="${cls}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" />` +
+    `<input type="text" inputmode="decimal" class="${cls}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" />` +
     `</div>`
   );
 }
@@ -24,7 +24,7 @@ function moneyField(currency, cls, value, placeholder = "0.30") {
 function afterField(numExtraCls, numValue, unit) {
   return (
     `<div class="dur-after">after ` +
-    `<input type="text" min="0" step="any" inputmode="numeric" class="dur-min ${numExtraCls}" value="${escapeHtml(numValue)}" />` +
+    `<input type="text" inputmode="numeric" class="dur-min ${numExtraCls}" value="${escapeHtml(numValue)}" />` +
     `<span class="row-unit-wrap">` +
     `<button type="button" class="row-unit" aria-haspopup="listbox" aria-expanded="false" aria-label="Tier start unit" data-value="${escapeHtml(unit)}">` +
     `<span class="row-unit__label">${escapeHtml(unit)}</span><span class="row-unit__caret" aria-hidden="true">\u25BE</span>` +
@@ -35,7 +35,10 @@ function afterField(numExtraCls, numValue, unit) {
   );
 }
 
-const UNIT_OPTIONS = [{ value: "min", label: "min" }, { value: "hr", label: "hr" }];
+const UNIT_OPTIONS = [
+  { value: "min", label: "min" },
+  { value: "hr", label: "hr" },
+];
 
 // Wire the min/hr picker for one row using the shared dropdown. The chosen unit
 // lives on the button's data-value; changing it dispatches an input event so the
@@ -74,10 +77,7 @@ export function addTouRow(currency, time = "00:00", rate = "") {
 export function addDurRow(currency, min = 0, rate = "", unit = "min") {
   const row = document.createElement("div");
   row.className = "tou-row dur-row";
-  row.innerHTML =
-    afterField("", min, unit) +
-    moneyField(currency, "dur-rate", rate) +
-    deleteButton("Remove tier");
+  row.innerHTML = afterField("", min, unit) + moneyField(currency, "dur-rate", rate) + deleteButton("Remove tier");
   $("durRows").appendChild(row);
   wireUnitDropdown(row);
 }
@@ -100,7 +100,7 @@ export function addTaxRow(label = "", pct = "") {
   row.innerHTML =
     `<input type="text" class="tax-label" placeholder="Tax name (optional)" value="${escapeHtml(label)}" />` +
     `<div class="input-money has-suffix tax-pct-wrap">` +
-    `<input type="text" min="0" step="any" inputmode="decimal" class="tax-pct" placeholder="6.25" value="${escapeHtml(pct)}" />` +
+    `<input type="text" inputmode="decimal" class="tax-pct" placeholder="6.25" value="${escapeHtml(pct)}" />` +
     `<span class="input-money__suffix">%</span>` +
     `</div>` +
     deleteButton("Remove tax");

@@ -84,7 +84,7 @@
       var h = new Date().getHours();
       var dark = mode === "dark" || (mode === "auto" && (h >= 19 || h < 7));
       document.documentElement.dataset.theme = dark ? "dark" : "light";
-    } catch (e) {}
+    } catch {}
   </script>
 </head>
 <body>
@@ -147,7 +147,7 @@
           const p = JSON.parse(localStorage.getItem("sicc.prefs.v1") || "{}");
           const positive = (n) => Number.isFinite(n) && n > 0;
           if (p.carId && positive(p.mpg) && positive(p.miPerKwh)) document.getElementById("carTile").open = false;
-        } catch (e) {}
+        } catch {}
         // What this left, so the first boot() can tell a tap made before it ran.
         document.getElementById("carTile").dataset.prepaintOpen = document.getElementById("carTile").open;
       </script>
@@ -200,11 +200,11 @@
             <div class="field-row">
               <div class="field">
                 <label for="mpg" id="mpgLabel">Gas MPG</label>
-                <input id="mpg" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+                <input id="mpg" type="text" inputmode="decimal" autocomplete="off" value="" />
               </div>
               <div class="field">
                 <label for="miPerKwh" id="effLabel">Electric mi/kWh</label>
-                <input id="miPerKwh" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+                <input id="miPerKwh" type="text" inputmode="decimal" autocomplete="off" value="" />
               </div>
             </div>
             <div class="field">
@@ -213,7 +213,7 @@
                 <button type="button" id="batteryInfoBtn" class="info-btn" aria-label="What battery size should I use?" aria-expanded="false">i</button>
                 <p class="hint info-note" id="batteryInfoNote" hidden>Your car&rsquo;s <em>usable</em> capacity, the part you actually charge, not the full pack size a maker advertises. For a car from the list, it&rsquo;s estimated from the EPA&rsquo;s electric range, so it&rsquo;s approximate and can vary by year.</p>
               </div>
-              <input id="batteryKwh" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+              <input id="batteryKwh" type="text" inputmode="decimal" autocomplete="off" value="" />
             </div>
             <p class="hint">Filled in for cars from the list. Only change these if you track your own real-world numbers. The gas and electric figures set the break-even, and battery size sets the charge time and total.</p>
           </div>
@@ -228,7 +228,7 @@
         <h2 class="card__title"><label for="gasPrice" id="gasPriceLabel">Gas price ($/gallon)</label></h2>
         <div class="input-money">
           <span class="input-money__sym" id="curSym1">$</span>
-          <input id="gasPrice" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 3.89" />
+          <input id="gasPrice" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 3.89" />
         </div>
       </div>
     </section>
@@ -339,7 +339,7 @@
           <label for="yourRate" id="yourRateLabel">Energy rate ($/kWh)</label>
           <div class="input-money">
             <span class="input-money__sym" id="curSym2">$</span>
-            <input id="yourRate" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 0.30" />
+            <input id="yourRate" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 0.30" />
           </div>
         </div>
         <div id="touEditor" hidden>
@@ -373,7 +373,7 @@
                 <button type="button" class="preset is-active" data-kw="6.6" aria-pressed="true"><span class="preset__name">Level 2</span><span class="preset__kw">6.6 kW</span></button>
               </div>
               <div class="input-money has-suffix speed__kw">
-                <input id="powerKw" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="6.6" aria-describedby="powerKwUnit" />
+                <input id="powerKw" type="text" inputmode="decimal" autocomplete="off" value="6.6" aria-describedby="powerKwUnit" />
                 <span class="input-money__suffix" id="powerKwUnit">kW</span>
               </div>
             </div>
@@ -390,7 +390,7 @@
             <label for="sessionFee">Service fee</label>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym3">$</span>
-              <input id="sessionFee" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="sessionFee" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
@@ -402,7 +402,7 @@
             </div>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym4">$</span>
-              <input id="minCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="minCost" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
@@ -414,26 +414,26 @@
             </div>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym5">$</span>
-              <input id="maxCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="maxCost" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
           <div class="field">
             <div class="field-label-row">
-              <label>Station time rate while connected</label>
+              <span class="field-label" id="timeFeeLabel">Station time rate while connected</span>
               <button type="button" id="timeFeeInfoBtn" class="info-btn" aria-label="What is the station time rate?" aria-expanded="false">i</button>
               <p class="hint info-note" id="timeFeeInfoNote" hidden>An hourly fee for staying plugged in, on top of the energy cost. Example: free for the first 4 hr, then 5 per hour. If the charger bills by the minute, enter the per-minute price times 60. If that&rsquo;s all it charges, set the energy rate to 0.</p>
             </div>
-            <div id="timeFeeRows" class="tou-rows"></div>
+            <div id="timeFeeRows" class="tou-rows" role="group" aria-labelledby="timeFeeLabel"></div>
             <button type="button" id="timeFeeAdd" class="link tou-add"><span class="tou-add__plus">+</span> Add rate</button>
           </div>
           <div class="field">
             <div class="field-label-row">
-              <label>Taxes</label>
+              <span class="field-label" id="taxLabel">Taxes</span>
               <button type="button" id="taxInfoBtn" class="info-btn" aria-label="How are taxes applied?" aria-expanded="false">i</button>
               <p class="hint info-note" id="taxInfoNote" hidden>A percentage added to the whole bill. Add one row per line on the charger&rsquo;s screen (e.g. state 6.25%, city 1%); we total them. Skip this if the price already includes tax, as it usually does where there&rsquo;s VAT.</p>
             </div>
-            <div id="taxRows" class="tou-rows"></div>
+            <div id="taxRows" class="tou-rows" role="group" aria-labelledby="taxLabel"></div>
             <button type="button" id="taxAdd" class="link tou-add"><span class="tou-add__plus">+</span> Add tax</button>
           </div>
         </div>

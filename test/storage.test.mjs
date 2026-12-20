@@ -7,10 +7,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  loadPrefs, savePrefs, mergeCarOverride, defaultPrefs, DEFAULT_PREFS,
-  applyCarEdit, applyCarSelection, persistableFrom, resetPrefs,
-  sanitizePrefs, PERSIST_KEYS, positiveNumber, MAX_STORED_NUMBER, MIN_STORED_NUMBER, MAX_CUSTOM_NAME_LEN,
-  cleanText, CHARGER_KEYS, STOP_KEYS, clearCharger, restoreCharger, hasChargerInput,
+  loadPrefs,
+  savePrefs,
+  mergeCarOverride,
+  defaultPrefs,
+  DEFAULT_PREFS,
+  applyCarEdit,
+  applyCarSelection,
+  persistableFrom,
+  resetPrefs,
+  sanitizePrefs,
+  PERSIST_KEYS,
+  positiveNumber,
+  MAX_STORED_NUMBER,
+  MIN_STORED_NUMBER,
+  MAX_CUSTOM_NAME_LEN,
+  cleanText,
+  CHARGER_KEYS,
+  STOP_KEYS,
+  clearCharger,
+  restoreCharger,
+  hasChargerInput,
 } from "../js/storage.js";
 import { chargeDrawKw, MAX_OUTLET_KW } from "../js/cars.js";
 // Imported to prove a point rather than to test theme.js: sanitizePrefs
@@ -28,8 +45,15 @@ const FAST_CAR = { id: "fast-phev", mpg: 38, miPerKwh: 2.6, batteryKwh: 18, char
 // One render pass's canonical model: what readInputs() hands to persistFrom.
 function liveModel(over = {}) {
   return {
-    gasPrice: 3.899, yourRate: 0.48, mpg: 38, miPerKwh: 2.6, batteryKwh: 18.1,
-    sessionFee: 1.5, powerKw: 6.6, startPct: 20, targetPct: 90,
+    gasPrice: 3.899,
+    yourRate: 0.48,
+    mpg: 38,
+    miPerKwh: 2.6,
+    batteryKwh: 18.1,
+    sessionFee: 1.5,
+    powerKw: 6.6,
+    startPct: 20,
+    targetPct: 90,
     ...over,
   };
 }
@@ -40,8 +64,12 @@ function fakeStorage(initial = {}) {
   return {
     map,
     getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { map.set(k, String(v)); },
-    removeItem: (k) => { map.delete(k); },
+    setItem: (k, v) => {
+      map.set(k, String(v));
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
   };
 }
 
@@ -52,7 +80,9 @@ function seed(raw) {
   return globalThis.localStorage;
 }
 
-beforeEach(() => { seed(); });
+beforeEach(() => {
+  seed();
+});
 
 // --- mergeCarOverride: the rule that a blank field must not erase a saved one ---
 
@@ -85,7 +115,8 @@ test("typing a decimal that starts with zero is not fought mid-keystroke", () =>
   // lands when it arrives. Each step below is one keystroke's readInputs.
   const carId = "volt-2018";
   let prefs = applyCarEdit(defaultPrefs(), carId, { mpg: 25, miPerKwh: 2.4, batteryKwh: 20 });
-  for (const typed of [NaN, 0, 0, 0.5]) { // cleared, "0", "0.", "0.5"
+  for (const typed of [NaN, 0, 0, 0.5]) {
+    // cleared, "0", "0.", "0.5"
     prefs = applyCarEdit(prefs, carId, { mpg: typed, miPerKwh: 2.4, batteryKwh: 20 });
     assert.ok(prefs.carOverrides[carId].mpg > 0, `a ${String(typed)} must never leave a junk value behind`);
   }
@@ -111,10 +142,7 @@ test("mergeCarOverride does not mutate its inputs", () => {
 });
 
 test("mergeCarOverride returns only the known numeric fields", () => {
-  const out = mergeCarOverride(
-    { mpg: 25, junk: "keep me out" },
-    { batteryKwh: 20, miPerKwh: "2.4", somethingElse: 1 },
-  );
+  const out = mergeCarOverride({ mpg: 25, junk: "keep me out" }, { batteryKwh: 20, miPerKwh: "2.4", somethingElse: 1 });
   assert.deepEqual(out, { mpg: 25, batteryKwh: 20 });
 });
 
@@ -163,7 +191,9 @@ test("a saved override survives a write made while one field is blank", () => {
 
   const midEdit = loadPrefs();
   midEdit.carOverrides[carId] = mergeCarOverride(midEdit.carOverrides[carId], {
-    mpg: NaN, miPerKwh: 2.4, batteryKwh: 20, // MPG box is momentarily empty
+    mpg: NaN,
+    miPerKwh: 2.4,
+    batteryKwh: 20, // MPG box is momentarily empty
   });
   savePrefs(midEdit);
 
@@ -173,14 +203,16 @@ test("a saved override survives a write made while one field is blank", () => {
 // --- safeOverrides, reached through loadPrefs ---
 
 test("loadPrefs drops override fields that aren't finite numbers", () => {
-  seed(JSON.stringify({
-    carOverrides: {
-      a: { mpg: 25, miPerKwh: null, batteryKwh: "20" }, // null is what JSON does to NaN
-      b: { mpg: "nope" }, // nothing usable left, so the entry goes too
-      c: null,
-      d: 7,
-    },
-  }));
+  seed(
+    JSON.stringify({
+      carOverrides: {
+        a: { mpg: 25, miPerKwh: null, batteryKwh: "20" }, // null is what JSON does to NaN
+        b: { mpg: "nope" }, // nothing usable left, so the entry goes too
+        c: null,
+        d: 7,
+      },
+    }),
+  );
   assert.deepEqual(loadPrefs().carOverrides, { a: { mpg: 25 } });
 });
 
@@ -195,24 +227,28 @@ test("loadPrefs drops override numbers that aren't above zero", () => {
   // inputs, where every render read them back and saved them again. parseNum
   // refuses negatives so the verdict stayed blank and nothing wrong was
   // computed, but nothing removed the junk either.
-  seed(JSON.stringify({
-    carOverrides: {
-      a: { mpg: -99, miPerKwh: -3, batteryKwh: -4 }, // nothing usable left, so the entry goes
-      b: { mpg: 0, miPerKwh: 2.4 }, // a zero economy is a division by zero, not a setting
-      c: { mpg: 42, batteryKwh: -1 }, // dropped per field: the good mpg stays
-    },
-  }));
+  seed(
+    JSON.stringify({
+      carOverrides: {
+        a: { mpg: -99, miPerKwh: -3, batteryKwh: -4 }, // nothing usable left, so the entry goes
+        b: { mpg: 0, miPerKwh: 2.4 }, // a zero economy is a division by zero, not a setting
+        c: { mpg: 42, batteryKwh: -1 }, // dropped per field: the good mpg stays
+      },
+    }),
+  );
   assert.deepEqual(loadPrefs().carOverrides, { b: { miPerKwh: 2.4 }, c: { mpg: 42 } });
 });
 
 test("the legacy per-car powerKw is held to the same rule, and a real one passes it", () => {
-  seed(JSON.stringify({
-    carOverrides: {
-      a: { mpg: 25, powerKw: 3.3 },
-      b: { mpg: 25, powerKw: -3.3 }, // being legacy is not an exemption from being a number
-      c: { mpg: 25, powerKw: 50 },
-    },
-  }));
+  seed(
+    JSON.stringify({
+      carOverrides: {
+        a: { mpg: 25, powerKw: 3.3 },
+        b: { mpg: 25, powerKw: -3.3 }, // being legacy is not an exemption from being a number
+        c: { mpg: 25, powerKw: 50 },
+      },
+    }),
+  );
   const out = loadPrefs().carOverrides;
   assert.deepEqual(out.a, { mpg: 25, powerKw: 3.3 }, "the rollback data still round trips");
   assert.deepEqual(out.b, { mpg: 25 });
@@ -237,11 +273,13 @@ test("a corrupt saved override can't reach the car's visible numbers", () => {
 test("loadPrefs ignores prototype-polluting override keys", () => {
   // Built as a raw string on purpose: a __proto__ key in an object literal sets
   // the prototype rather than becoming the own property JSON.parse would create.
-  seed('{"carOverrides":{'
-    + '"__proto__":{"mpg":99},'
-    + '"constructor":{"mpg":98},'
-    + '"prototype":{"mpg":97},'
-    + '"honda-clarity":{"mpg":42}}}');
+  seed(
+    '{"carOverrides":{' +
+      '"__proto__":{"mpg":99},' +
+      '"constructor":{"mpg":98},' +
+      '"prototype":{"mpg":97},' +
+      '"honda-clarity":{"mpg":42}}}',
+  );
   const out = loadPrefs().carOverrides;
   assert.deepEqual(out, { "honda-clarity": { mpg: 42 } });
   assert.equal(Object.getPrototypeOf(out), Object.prototype);
@@ -516,8 +554,21 @@ test("the cap cuts between characters, never inside one", () => {
 // first: a constructor that EXISTS and throws sails past it and straight out of
 // cleanText, which is the read path for every stored name, not just a new one.
 const SEGMENTER_MASKS = [
-  ["no Intl.Segmenter", () => { delete Intl.Segmenter; }],
-  ["an Intl.Segmenter that throws", () => { Intl.Segmenter = function () { throw new Error("no segmenter here"); }; }],
+  [
+    "no Intl.Segmenter",
+    () => {
+      delete Intl.Segmenter;
+    },
+  ],
+  [
+    "an Intl.Segmenter that throws",
+    () => {
+      // biome-ignore lint/complexity/useArrowFunction: the app calls it with new, and an arrow can't be constructed
+      Intl.Segmenter = function () {
+        throw new Error("no segmenter here");
+      };
+    },
+  ],
 ];
 
 for (const [what, mask] of SEGMENTER_MASKS) {
@@ -567,12 +618,23 @@ test("themeMode is passed through, because theme.js is the one place that rule l
 test("one bad field never costs a good one", () => {
   // The whole point of checking field by field. safeOverrides already worked
   // this way; everything else now does too.
-  seed(JSON.stringify({
-    carId: 42, customName: { evil: true }, mpg: -5, miPerKwh: "3.1", batteryKwh: 0,
-    gasPrice: 3.899, units: "klingon", currency: "<>&\"'", powerKw: 99999999,
-    startPct: null, targetPct: 1e9, themeMode: "dark",
-    carOverrides: { "honda-clarity": { mpg: 42 } },
-  }));
+  seed(
+    JSON.stringify({
+      carId: 42,
+      customName: { evil: true },
+      mpg: -5,
+      miPerKwh: "3.1",
+      batteryKwh: 0,
+      gasPrice: 3.899,
+      units: "klingon",
+      currency: "<>&\"'",
+      powerKw: 99999999,
+      startPct: null,
+      targetPct: 1e9,
+      themeMode: "dark",
+      carOverrides: { "honda-clarity": { mpg: 42 } },
+    }),
+  );
   const out = loadPrefs();
   assert.equal(out.carId, null);
   assert.equal(out.customName, "");
@@ -616,10 +678,15 @@ test("every persisted key survives sanitation when its value is valid", () => {
   // load, silently resetting itself. Handing each key a plainly valid value
   // and demanding it back is what makes that visible.
   const valid = {
-    carId: "honda-clarity", customName: "Nellie",
+    carId: "honda-clarity",
+    customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42 } },
-    mpg: 42, miPerKwh: 3.1, batteryKwh: 17, gasPrice: 3.899,
-    units: "uk", currency: "£",
+    mpg: 42,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
+    gasPrice: 3.899,
+    units: "uk",
+    currency: "£",
     themeMode: "dark",
   };
   const out = sanitizePrefs(valid);
@@ -643,10 +710,15 @@ test("a valid setup round trips through storage byte for byte", () => {
   // store was never tampered with.
   const store = seed();
   const saved = {
-    carId: "honda-clarity", customName: "Nellie",
+    carId: "honda-clarity",
+    customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42, miPerKwh: 3.1, batteryKwh: 17 } },
-    mpg: 42, miPerKwh: 3.1, batteryKwh: 17, gasPrice: 3.899,
-    units: "uk", currency: "£",
+    mpg: 42,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
+    gasPrice: 3.899,
+    units: "uk",
+    currency: "£",
     themeMode: "dark",
   };
   savePrefs({ ...DEFAULT_PREFS, ...saved });
@@ -662,8 +734,14 @@ test("a valid setup round trips through storage byte for byte", () => {
 test("savePrefs and loadPrefs round trip the stable fields", () => {
   savePrefs({
     ...DEFAULT_PREFS,
-    carId: "honda-clarity", customName: "Nellie", mpg: 42, miPerKwh: 3.1,
-    batteryKwh: 17, gasPrice: 3.899, units: "uk", currency: "£",
+    carId: "honda-clarity",
+    customName: "Nellie",
+    mpg: 42,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
+    gasPrice: 3.899,
+    units: "uk",
+    currency: "£",
     themeMode: "dark",
     carOverrides: { "honda-clarity": { mpg: 42 } },
   });
@@ -697,13 +775,23 @@ test("a store written by the previous release loads clean and self-cleans on the
   // than a migration - sanitizePrefs never looks the keys up, and savePrefs
   // rebuilds the stored object from the same list, so the stale pair is gone the
   // first time anything is saved. Nothing else may shift on the way through.
-  const store = seed(JSON.stringify({
-    carId: "honda-clarity", customName: "Nellie",
-    carOverrides: { "honda-clarity": { mpg: 42, powerKw: 3.3 } },
-    mpg: 42, miPerKwh: 3.1, batteryKwh: 17, gasPrice: 3.899,
-    units: "uk", currency: "£", powerKw: 3.3, startPct: 90, targetPct: 20,
-    themeMode: "dark",
-  }));
+  const store = seed(
+    JSON.stringify({
+      carId: "honda-clarity",
+      customName: "Nellie",
+      carOverrides: { "honda-clarity": { mpg: 42, powerKw: 3.3 } },
+      mpg: 42,
+      miPerKwh: 3.1,
+      batteryKwh: 17,
+      gasPrice: 3.899,
+      units: "uk",
+      currency: "£",
+      powerKw: 3.3,
+      startPct: 90,
+      targetPct: 20,
+      themeMode: "dark",
+    }),
+  );
 
   const out = loadPrefs();
   assert.equal(out.startPct, 0, "the stored state of charge is not restored");
@@ -761,7 +849,8 @@ test("defaultPrefs shares no mutable value with DEFAULT_PREFS", () => {
   // today. This pins the RULE instead, so adding a second nested value (the
   // saved-cars array is coming) without cloning it in the factory fails here
   // rather than silently reviving the shared-mutable bug.
-  const a = defaultPrefs(), b = defaultPrefs();
+  const a = defaultPrefs(),
+    b = defaultPrefs();
   for (const [k, v] of Object.entries(DEFAULT_PREFS)) {
     if (v && typeof v === "object") {
       assert.notEqual(a[k], v, `${k} is shared with DEFAULT_PREFS`);
@@ -788,7 +877,11 @@ test("loadPrefs returns defaults when localStorage is absent entirely", () => {
 });
 
 test("loadPrefs returns defaults when reading storage throws", () => {
-  globalThis.localStorage = { getItem: () => { throw new Error("SecurityError"); } };
+  globalThis.localStorage = {
+    getItem: () => {
+      throw new Error("SecurityError");
+    },
+  };
   assert.deepEqual(loadPrefs(), DEFAULT_PREFS);
 });
 
@@ -832,9 +925,16 @@ test("a car override never takes the outlet power from the live fields", () => {
   // other live values (gas price, charger rate, session fee) aren't the car's
   // either, so the same rule keeps them out.
   const carId = "rav4-prime-2023";
-  const prefs = applyCarEdit(defaultPrefs(), carId, liveModel({
-    mpg: 38, miPerKwh: 2.6, batteryKwh: 18.1, powerKw: 3.3,
-  }));
+  const prefs = applyCarEdit(
+    defaultPrefs(),
+    carId,
+    liveModel({
+      mpg: 38,
+      miPerKwh: 2.6,
+      batteryKwh: 18.1,
+      powerKw: 3.3,
+    }),
+  );
   assert.deepEqual(prefs.carOverrides[carId], { mpg: 38, miPerKwh: 2.6, batteryKwh: 18.1 });
 });
 
@@ -854,11 +954,11 @@ test("a car edit leaves an already-saved legacy powerKw untouched", () => {
 });
 
 test("editing one car's numbers leaves every other car's alone", () => {
-  const prefs = applyCarEdit(
-    { ...defaultPrefs(), carOverrides: { "volt-2018": { mpg: 42 } } },
-    "clarity-2018",
-    { mpg: 38, miPerKwh: 3.1, batteryKwh: 17 },
-  );
+  const prefs = applyCarEdit({ ...defaultPrefs(), carOverrides: { "volt-2018": { mpg: 42 } } }, "clarity-2018", {
+    mpg: 38,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
+  });
   assert.deepEqual(prefs.carOverrides["volt-2018"], { mpg: 42 });
   assert.equal(prefs.carOverrides["clarity-2018"].mpg, 38);
 });
@@ -897,10 +997,7 @@ test("picking a car uses its numbers, or the ones the user saved for it", () => 
   assert.equal(fresh.mpg, 38);
   assert.equal(fresh.batteryKwh, 18);
 
-  const edited = applyCarSelection(
-    { ...defaultPrefs(), carOverrides: { "fast-phev": { mpg: 34 } } },
-    FAST_CAR,
-  );
+  const edited = applyCarSelection({ ...defaultPrefs(), carOverrides: { "fast-phev": { mpg: 34 } } }, FAST_CAR);
   assert.equal(edited.mpg, 34, "the number the user measured wins");
   assert.equal(edited.miPerKwh, 2.6, "the fields they never edited come from the dataset");
 });
@@ -972,9 +1069,14 @@ test("persistableFrom does not mutate the prefs it was given", () => {
 // --- The write side is a gate too -------------------------------------------
 
 test("a number the store will not keep never becomes the session's setting", () => {
-  const prefs = persistableFrom(defaultPrefs(), liveModel({
-    gasPrice: 2e6, mpg: 1e-308, batteryKwh: 1e308,
-  }));
+  const prefs = persistableFrom(
+    defaultPrefs(),
+    liveModel({
+      gasPrice: 2e6,
+      mpg: 1e-308,
+      batteryKwh: 1e308,
+    }),
+  );
   assert.equal(prefs.gasPrice, DEFAULT_PREFS.gasPrice, "over the ceiling");
   assert.equal(prefs.mpg, DEFAULT_PREFS.mpg, "under the floor");
   assert.equal(prefs.batteryKwh, DEFAULT_PREFS.batteryKwh, "far over the ceiling");
@@ -1059,7 +1161,9 @@ test("resetting twice never hands back the first session's car overrides", () =>
 test("resetting still works when storage is unavailable", () => {
   delete globalThis.localStorage;
   let out;
-  assert.doesNotThrow(() => { out = resetPrefs(); });
+  assert.doesNotThrow(() => {
+    out = resetPrefs();
+  });
   assert.equal(out.carId, null);
   assert.deepEqual(out.carOverrides, {});
 });
@@ -1071,11 +1175,23 @@ test("resetting still works when storage is unavailable", () => {
 function setupAtACharger() {
   return {
     ...defaultPrefs(),
-    carId: "honda-clarity", customName: "Nellie",
+    carId: "honda-clarity",
+    customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42 } },
-    mpg: 42, miPerKwh: 3.1, batteryKwh: 17, gasPrice: 3.899,
-    units: "uk", currency: "£", powerKw: 3.3, themeMode: "dark",
-    yourRate: 0.48, sessionFee: 1.5, minCost: 3.49, maxCost: 10.25, startPct: 20, targetPct: 90,
+    mpg: 42,
+    miPerKwh: 3.1,
+    batteryKwh: 17,
+    gasPrice: 3.899,
+    units: "uk",
+    currency: "£",
+    powerKw: 3.3,
+    themeMode: "dark",
+    yourRate: 0.48,
+    sessionFee: 1.5,
+    minCost: 3.49,
+    maxCost: 10.25,
+    startPct: 20,
+    targetPct: 90,
   };
 }
 
@@ -1089,7 +1205,12 @@ test("CHARGER_KEYS, STOP_KEYS and PERSIST_KEYS partition DEFAULT_PREFS", () => {
   const lists = { CHARGER_KEYS, STOP_KEYS, PERSIST_KEYS };
   for (const [a, as] of Object.entries(lists)) {
     for (const [b, bs] of Object.entries(lists)) {
-      if (a < b) assert.deepEqual(as.filter((k) => bs.includes(k)), [], `on both ${a} and ${b}`);
+      if (a < b)
+        assert.deepEqual(
+          as.filter((k) => bs.includes(k)),
+          [],
+          `on both ${a} and ${b}`,
+        );
     }
   }
   assert.deepEqual(
@@ -1158,7 +1279,11 @@ test("a fresh charger card has nothing for New charger to clear", () => {
   assert.equal(hasChargerInput(defaultPrefs(), NOTHING_ELSE), false);
   // A cleared field reads back as NaN, not the null default: the same blank.
   assert.equal(hasChargerInput({ ...defaultPrefs(), yourRate: NaN }, NOTHING_ELSE), false);
-  assert.equal(hasChargerInput({ ...defaultPrefs(), powerKw: 6.6 }, NOTHING_ELSE), false, "Level 2, where every charger starts");
+  assert.equal(
+    hasChargerInput({ ...defaultPrefs(), powerKw: 6.6 }, NOTHING_ELSE),
+    false,
+    "Level 2, where every charger starts",
+  );
 });
 
 test("any one charger input is enough to offer New charger", () => {
@@ -1221,9 +1346,18 @@ test("the speed is the charger's: New charger puts it back at 6.6 and its undo b
 
 // A main.js cached from before the limit boxes reads no minCost or maxCost; a cleared charger must still read as empty.
 test("a render without the limits leaves a cleared charger empty", () => {
-  const { minCost, maxCost, ...oldInputs } = { ...clearCharger(setupAtACharger()), sessionFee: 0, yourRate: NaN, powerKw: 6.6 };
+  const { minCost, maxCost, ...oldInputs } = {
+    ...clearCharger(setupAtACharger()),
+    sessionFee: 0,
+    yourRate: NaN,
+    powerKw: 6.6,
+  };
   assert.deepEqual([minCost, maxCost], [0, 0], "the setup should clear both limits before the render");
   const p = persistableFrom(clearCharger(setupAtACharger()), oldInputs);
   assert.deepEqual([p.minCost, p.maxCost], [0, 0], "a missing limit is none, not a value off the default");
-  assert.equal(hasChargerInput(p, NOTHING_ELSE), false, "New charger's Undo would be dropped at once if the empty charger counted as input");
+  assert.equal(
+    hasChargerInput(p, NOTHING_ELSE),
+    false,
+    "New charger's Undo would be dropped at once if the empty charger counted as input",
+  );
 });

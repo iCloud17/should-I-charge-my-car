@@ -13,14 +13,14 @@ test("explicit modes ignore the time of day", () => {
 });
 
 test("auto follows local time (dark 19:00-06:59)", () => {
-  assert.equal(resolveTheme("auto", at(9)), "light");   // mid-morning
-  assert.equal(resolveTheme("auto", at(13)), "light");  // midday
-  assert.equal(resolveTheme("auto", at(18)), "light");  // 6pm, still light
-  assert.equal(resolveTheme("auto", at(19)), "dark");   // 7pm, night begins
-  assert.equal(resolveTheme("auto", at(23)), "dark");   // late evening
-  assert.equal(resolveTheme("auto", at(3)), "dark");    // small hours
-  assert.equal(resolveTheme("auto", at(6)), "dark");    // 6am, still night
-  assert.equal(resolveTheme("auto", at(7)), "light");   // 7am, day begins
+  assert.equal(resolveTheme("auto", at(9)), "light"); // mid-morning
+  assert.equal(resolveTheme("auto", at(13)), "light"); // midday
+  assert.equal(resolveTheme("auto", at(18)), "light"); // 6pm, still light
+  assert.equal(resolveTheme("auto", at(19)), "dark"); // 7pm, night begins
+  assert.equal(resolveTheme("auto", at(23)), "dark"); // late evening
+  assert.equal(resolveTheme("auto", at(3)), "dark"); // small hours
+  assert.equal(resolveTheme("auto", at(6)), "dark"); // 6am, still night
+  assert.equal(resolveTheme("auto", at(7)), "light"); // 7am, day begins
 });
 
 test("isNight matches the night window boundaries", () => {

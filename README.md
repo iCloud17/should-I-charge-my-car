@@ -66,19 +66,35 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-Run the unit tests from the repo root:
+The app itself has no dependencies. The checks use two development tools,
+Biome and Playwright, pinned in `package.json`. From the repo root:
 
 ```sh
-npm test        # or just: node --test
+npm ci                                            # install the dev tools
+npm test                                          # unit tests
+npm run lint                                      # Biome: lint and formatting check
+npm run format                                    # Biome: rewrite files in the house style
+npx playwright-core install --only-shell chromium # once, for the browser tests
+npm run e2e                                       # browser tests (e2e/), in headless Chromium
 ```
-
-Note that `node --test test/` does **not** work. Node reads the `test` argument
-as a module specifier and fails with `MODULE_NOT_FOUND`. Run it from the repo
-root with no path.
 
 ## Tech
 
 Vanilla HTML, CSS, and JavaScript (ES modules). No framework, no build, no backend. Installable offline PWA, hostable free on GitHub Pages.
+
+### Code layout
+
+Plain functions in ES modules, no classes:
+
+- **Rules**, tested in `test/` without a browser: the cost math (`calc.js`), units, storage, the car dataset and saved cars (`cars.js`, `myCars.js`), what the result card and saved-car controls show (`cardUi.js`, `myCarsUi.js`), and price reading (`priceText.js`).
+- **Components**: a function wires one piece of the page and returns a small handle, as `createDropdown` (`dropdown.js`) and `initCarPicker` (`carPicker.js`) do.
+- **On-demand features**: screenshot reading (`shotImport.js`) and station prices (`nearImport.js`) load on their own, so a failure there leaves the calculator working.
+- **`main.js`** reads the form, runs the rules, paints the result, and wires the events.
+
+Two rules come from the offline service worker, and `test/assets.test.mjs` checks the first:
+
+1. Every file the app loads is listed in `service-worker.js` (`ASSETS`) and in `js/updateWatch.js` (`REFRESH_FILES`).
+2. New exports go in a new file. On a weak signal the worker can serve one module fresh and another from an older cache, and a named import the older file lacks stops the app.
 
 Designed and built with [GitHub Copilot](https://github.com/features/copilot).
 

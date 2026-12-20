@@ -59,7 +59,7 @@
       var h = new Date().getHours();
       var dark = mode === "dark" || (mode === "auto" && (h >= 19 || h < 7));
       document.documentElement.dataset.theme = dark ? "dark" : "light";
-    } catch (e) {}
+    } catch {}
   </script>
 </head>
 <body>

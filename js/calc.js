@@ -67,15 +67,21 @@ function billedPeriods(schedule) {
   return [...byStart.values()].sort((a, b) => a.start - b.start);
 }
 
-export function rateAtTime(schedule, minute) {
+// The rate of the last period to start by `minute`; before the first start,
+// `before` picks the period that applies.
+function rateAt(schedule, minute, before) {
   const s = billedPeriods(schedule);
   if (!s.length) return NaN;
-  let current = s[s.length - 1]; // before the first start → previous day's last period
+  let current = before(s);
   for (const p of s) {
     if (p.start <= minute) current = p;
     else break;
   }
   return current.rate;
+}
+
+export function rateAtTime(schedule, minute) {
+  return rateAt(schedule, minute, (s) => s[s.length - 1]); // the previous day's last period
 }
 
 /** The cheapest period in a schedule, with its wrap-aware window [start, end). */
@@ -94,16 +100,7 @@ export function cheapestPeriod(schedule) {
  * minutes; a tier applies from its start until the next tier's start. No wrap.
  */
 export function rateAtElapsed(tiers, minutes) {
-  const s = (tiers || [])
-    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.rate))
-    .sort((a, b) => a.start - b.start);
-  if (!s.length) return NaN;
-  let current = s[0];
-  for (const p of s) {
-    if (p.start <= minutes) current = p;
-    else break;
-  }
-  return current.rate;
+  return rateAt(tiers, minutes, (s) => s[0]);
 }
 
 // --- Time-connected fee (charged by the hour while plugged in) --------------
@@ -209,15 +206,35 @@ export function chargeCurve({
   const bill = (raw) => Math.min(hi, Math.max(lo, raw));
   const billed = (raw) => {
     const total = bill(raw);
-    return { totalCost: total, rawTotal: raw, limitApplied: total > raw + 1e-9 ? "min" : total < raw - 1e-9 ? "max" : null };
+    return {
+      totalCost: total,
+      rawTotal: raw,
+      limitApplied: total > raw + 1e-9 ? "min" : total < raw - 1e-9 ? "max" : null,
+    };
   };
   const start = Math.max(0, Math.min(100, startPct));
   const target = Math.max(0, Math.min(100, targetPct));
   const empty = {
-    kwhIntoBattery: 0, kwhFromCharger: 0, minutes: 0, soc: start,
-    energyCost: 0, timeFee: 0, totalCost: sessionFee * taxFactor, rawTotal: sessionFee * taxFactor, limitApplied: null, effectivePerKwh: NaN,
-    fullMinutes: 0, fullSoc: start, worthLimitMin: 0, worthLimitSoc: start, everWorth: false,
-    bestMin: 0, bestSoc: start, bestEffectivePerKwh: NaN, bestWorthMin: 0, bestWorthSoc: start,
+    kwhIntoBattery: 0,
+    kwhFromCharger: 0,
+    minutes: 0,
+    soc: start,
+    energyCost: 0,
+    timeFee: 0,
+    totalCost: sessionFee * taxFactor,
+    rawTotal: sessionFee * taxFactor,
+    limitApplied: null,
+    effectivePerKwh: NaN,
+    fullMinutes: 0,
+    fullSoc: start,
+    worthLimitMin: 0,
+    worthLimitSoc: start,
+    everWorth: false,
+    bestMin: 0,
+    bestSoc: start,
+    bestEffectivePerKwh: NaN,
+    bestWorthMin: 0,
+    bestWorthSoc: start,
   };
   if (!(target > start) || !(batteryKwh > 0) || !(powerKw > 0)) return empty;
 
@@ -241,7 +258,11 @@ export function chargeCurve({
   const clockSplitEndMin = 31 * 1440;
   const nextChange = (min) => {
     let next = Infinity;
-    for (const x of elapsedChanges) if (x > min + EPS) { next = x; break; }
+    for (const x of elapsedChanges)
+      if (x > min + EPS) {
+        next = x;
+        break;
+      }
     if (min >= clockSplitEndMin) return next;
     const clock = clockOf(min);
     for (const c of clockChanges) {
@@ -253,13 +274,22 @@ export function chargeCurve({
   };
 
   // One energy total, reported as both kwhFromCharger and kwhIntoBattery.
-  let kwh = 0, minutes = 0, energyCost = 0;
+  let kwh = 0,
+    minutes = 0,
+    energyCost = 0;
   let snap = null; // partial result at the cap
-  let everWorth = false, worthLimitMin = 0, worthLimitSoc = start;
+  let everWorth = false,
+    worthLimitMin = 0,
+    worthLimitSoc = start;
   // Most-savings point. bestSav starts at 0 so it's only recorded when a stop
   // actually saves money vs gas; if nothing does, bestMin stays 0 / bestEff NaN.
-  let bestSav = 0, bestMin = 0, bestSoc = start, bestEff = NaN;
-  let bestWorthSav = 0, bestWorthMin = 0, bestWorthSoc = start;
+  let bestSav = 0,
+    bestMin = 0,
+    bestSoc = start,
+    bestEff = NaN;
+  let bestWorthSav = 0,
+    bestWorthMin = 0,
+    bestWorthSoc = start;
 
   for (let soc = start; soc < target; soc += stepPct) {
     const frac = Math.min(stepPct, target - soc) / stepPct;
@@ -269,7 +299,8 @@ export function chargeCurve({
 
     // Power is constant across the step, so a piece's energy is its share of
     // the step's time.
-    let minLeft = stepMin, kwhLeft = kwhStep;
+    let minLeft = stepMin,
+      kwhLeft = kwhStep;
     while (minLeft > 0) {
       const toChange = nextChange(minutes) - minutes;
       const whole = !(toChange < minLeft - EPS);
@@ -290,8 +321,13 @@ export function chargeCurve({
         const timeFeeCap = timeFeeCost(timeTiers, capMinutes);
         const cost = billed((sessionFee + energyCap + timeFeeCap) * taxFactor);
         snap = {
-          kwhIntoBattery: kwhCap, kwhFromCharger: kwhCap, minutes: capMinutes,
-          soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, ...cost,
+          kwhIntoBattery: kwhCap,
+          kwhFromCharger: kwhCap,
+          minutes: capMinutes,
+          soc: socOf(kwhCap),
+          energyCost: energyCap,
+          timeFee: timeFeeCap,
+          ...cost,
           effectivePerKwh: kwhCap > 0 ? cost.totalCost / kwhCap : NaN,
         };
       }
@@ -310,11 +346,22 @@ export function chargeCurve({
         const total = bill((sessionFee + energyCost + timeFeeCost(timeTiers, minutes)) * taxFactor);
         const eff = total / kwh;
         const sav = breakeven * kwh - total;
-        if (sav > bestSav) { bestSav = sav; bestMin = minutes; bestSoc = socOf(kwh); bestEff = eff; }
-        if (sav > bestWorthSav && verdict(eff, breakeven) === "worth") {
-          bestWorthSav = sav; bestWorthMin = minutes; bestWorthSoc = socOf(kwh);
+        if (sav > bestSav) {
+          bestSav = sav;
+          bestMin = minutes;
+          bestSoc = socOf(kwh);
+          bestEff = eff;
         }
-        if (eff <= breakeven) { everWorth = true; worthLimitMin = minutes; worthLimitSoc = socOf(kwh); }
+        if (sav > bestWorthSav && verdict(eff, breakeven) === "worth") {
+          bestWorthSav = sav;
+          bestWorthMin = minutes;
+          bestWorthSoc = socOf(kwh);
+        }
+        if (eff <= breakeven) {
+          everWorth = true;
+          worthLimitMin = minutes;
+          worthLimitSoc = socOf(kwh);
+        }
       }
     }
   }
@@ -323,13 +370,27 @@ export function chargeCurve({
   const fullTimeFee = timeFeeCost(timeTiers, fullMinutes);
   const fullCost = billed((sessionFee + energyCost + fullTimeFee) * taxFactor);
   const full = {
-    kwhIntoBattery: kwh, kwhFromCharger: kwh, minutes: fullMinutes, soc: target,
-    energyCost, timeFee: fullTimeFee, ...fullCost,
+    kwhIntoBattery: kwh,
+    kwhFromCharger: kwh,
+    minutes: fullMinutes,
+    soc: target,
+    energyCost,
+    timeFee: fullTimeFee,
+    ...fullCost,
     effectivePerKwh: kwh > 0 ? fullCost.totalCost / kwh : NaN,
   };
   const display = snap || full; // cap beyond the full charge → show the full charge
   return {
-    ...display, fullMinutes, fullSoc: target, worthLimitMin, worthLimitSoc, everWorth,
-    bestMin, bestSoc, bestEffectivePerKwh: bestEff, bestWorthMin, bestWorthSoc,
+    ...display,
+    fullMinutes,
+    fullSoc: target,
+    worthLimitMin,
+    worthLimitSoc,
+    everWorth,
+    bestMin,
+    bestSoc,
+    bestEffectivePerKwh: bestEff,
+    bestWorthMin,
+    bestWorthSoc,
   };
 }

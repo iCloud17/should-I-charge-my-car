@@ -3,17 +3,45 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
-  showsCarChrome, showsNameField,
-  showsAddControl, addControlLabel, showsChipRow, showsRemoveLink, showsCarListActions, pickerOpenQuery, newCarName,
-  defaultCarName, withDefaultNames,
-  chipBaseLabel, chipFullName, chipAccessibleName, buildChips,
-  chipLabelFor, checkedChipId,
-  copyBaseName, takenCarNames, nextCopyName,
-  carTileSource, carTileStartsOpen, carSummaryLabel, legacyNameSlot, nameFieldValue,
-  nextChipIndex, atCapMessage, addRefusalMessage, addWriteFailedMessage, addedMessage,
-  removedMessage, removeWriteFailedMessage, removeConfirmQuestion, removeGoneMessage,
-  resetConfirmQuestion, resetDoneMessage,
-  nameWriteFailedMessage, numbersWriteFailedMessage, selectionWriteFailedMessage,
+  showsCarChrome,
+  showsNameField,
+  showsAddControl,
+  addControlLabel,
+  showsChipRow,
+  showsRemoveLink,
+  showsCarListActions,
+  pickerOpenQuery,
+  newCarName,
+  defaultCarName,
+  withDefaultNames,
+  chipBaseLabel,
+  chipFullName,
+  chipAccessibleName,
+  buildChips,
+  chipLabelFor,
+  checkedChipId,
+  copyBaseName,
+  takenCarNames,
+  nextCopyName,
+  carTileSource,
+  carTileStartsOpen,
+  carSummaryLabel,
+  legacyNameSlot,
+  nameFieldValue,
+  nextChipIndex,
+  atCapMessage,
+  addRefusalMessage,
+  addWriteFailedMessage,
+  addedMessage,
+  removedMessage,
+  removeWriteFailedMessage,
+  removeConfirmQuestion,
+  removeGoneMessage,
+  resetConfirmQuestion,
+  resetDoneMessage,
+  nameWriteFailedMessage,
+  numbersWriteFailedMessage,
+  selectionWriteFailedMessage,
 } from "../js/myCarsUi.js";
 import { CUSTOM_CAR_ID, MAX_MY_CARS, addMyCar, emptyCarsState } from "../js/myCars.js";
 import { MAX_CUSTOM_NAME_LEN, MIN_STORED_NUMBER } from "../js/storage.js";
@@ -333,7 +361,9 @@ test("a custom car with no name says so instead of reading the dataset", () => {
 });
 
 test("a getCar that throws costs the label, never the chip", () => {
-  const boom = () => { throw new Error("dataset still loading"); };
+  const boom = () => {
+    throw new Error("dataset still loading");
+  };
   assert.equal(chipBaseLabel({ carId: "rav4", label: "2024 Toyota RAV4 Prime" }, boom), "Toyota RAV4 Prime");
   assert.equal(chipBaseLabel({ carId: "rav4" }, boom), "Car");
 });
@@ -422,16 +452,25 @@ test("A STORED NAME DOES NOT RENUMBER WHEN THE CAR BEFORE IT IS REMOVED", () => 
     { id: "c", carId: "prius23", name: "Toyota Prius Prime 3" },
   ];
   const labels = ["Toyota Prius Prime", "Toyota Prius Prime 2", "Toyota Prius Prime 3"];
-  assert.deepEqual(buildChips(cars, getCar).map((c) => c.label), labels);
   assert.deepEqual(
-    buildChips(cars.filter((c) => c.id !== "b"), getCar).map((c) => c.label),
+    buildChips(cars, getCar).map((c) => c.label),
+    labels,
+  );
+  assert.deepEqual(
+    buildChips(
+      cars.filter((c) => c.id !== "b"),
+      getCar,
+    ).map((c) => c.label),
     [labels[0], labels[2]],
     "the survivors were renumbered under the user",
   );
   // And the same list read back the other way: nothing moves when the FIRST
   // car goes either.
   assert.deepEqual(
-    buildChips(cars.filter((c) => c.id !== "a"), getCar).map((c) => c.label),
+    buildChips(
+      cars.filter((c) => c.id !== "a"),
+      getCar,
+    ).map((c) => c.label),
     [labels[1], labels[2]],
   );
 });
@@ -445,10 +484,7 @@ test("copying a copy stays in one family instead of stacking numbers", () => {
   // "Add a copy" selects the car it just made, so the next press copies the
   // COPY. Reading "Toyota Prius Prime 2" as a fresh base gives "Toyota Prius
   // Prime 2 2".
-  assert.equal(
-    copyBaseName({ id: "b", carId: "prius23", name: "Toyota Prius Prime 2" }, getCar),
-    "Toyota Prius Prime",
-  );
+  assert.equal(copyBaseName({ id: "b", carId: "prius23", name: "Toyota Prius Prime 2" }, getCar), "Toyota Prius Prime");
   assert.equal(
     copyBaseName({ id: "b", carId: "prius23", name: "Toyota Prius Prime 10" }, getCar),
     "Toyota Prius Prime",
@@ -469,19 +505,13 @@ test("the taken set is what the row is actually showing", () => {
     { id: "b", carId: "prius21", name: "Toyota Prius Prime 2" },
     { id: "c", carId: "rav4", name: "Weekend" },
   ];
-  assert.deepEqual(
-    [...takenCarNames(cars, getCar)].sort(),
-    ["Toyota Prius Prime", "Toyota Prius Prime 2", "Weekend"],
-  );
+  assert.deepEqual([...takenCarNames(cars, getCar)].sort(), ["Toyota Prius Prime", "Toyota Prius Prime 2", "Weekend"]);
   assert.deepEqual([...takenCarNames(null, getCar)], []);
 });
 
 test("the first copy takes 2 and the next takes 3", () => {
   assert.equal(nextCopyName("Prius Prime", ["Prius Prime"], MAX_CUSTOM_NAME_LEN), "Prius Prime 2");
-  assert.equal(
-    nextCopyName("Prius Prime", ["Prius Prime", "Prius Prime 2"], MAX_CUSTOM_NAME_LEN),
-    "Prius Prime 3",
-  );
+  assert.equal(nextCopyName("Prius Prime", ["Prius Prime", "Prius Prime 2"], MAX_CUSTOM_NAME_LEN), "Prius Prime 3");
 });
 
 test("a number a removal freed is taken by the next copy", () => {
@@ -632,7 +662,11 @@ test("a carId the dataset has dropped is an orphan, not an empty tile", () => {
   // a carId took the user's car away from them on screen: the numbers loaded,
   // the ceiling came off the snapshot, and the tile said "Select your car".
   assert.equal(
-    carTileSource("ghost-car-9999", null, { carId: "ghost-car-9999", label: "2031 Ghost Motors Phantom", name: "Ghost" }),
+    carTileSource("ghost-car-9999", null, {
+      carId: "ghost-car-9999",
+      label: "2031 Ghost Motors Phantom",
+      name: "Ghost",
+    }),
     "orphan",
   );
 });
@@ -743,7 +777,11 @@ const PREPAINT = [
   ["My own car with a negative mi/kWh", storedPrefs({ carId: CUSTOM_CAR_ID, mpg: 40, miPerKwh: -3.1 }), true],
   ["an MPG stored as text", storedPrefs({ carId: "prius23", mpg: "52", miPerKwh: 3.7 }), true],
   ["a mi/kWh too big for a number", '{"carId":"prius23","mpg":52,"miPerKwh":1e999}', true],
-  ["the smallest numbers the store keeps", storedPrefs({ carId: "prius23", mpg: MIN_STORED_NUMBER, miPerKwh: MIN_STORED_NUMBER }), false],
+  [
+    "the smallest numbers the store keeps",
+    storedPrefs({ carId: "prius23", mpg: MIN_STORED_NUMBER, miPerKwh: MIN_STORED_NUMBER }),
+    false,
+  ],
   ["numbers with no car", storedPrefs({ mpg: 52, miPerKwh: 3.7 }), true],
   ["a corrupt store", "{", true],
   ["a store holding null", "null", true],
@@ -757,16 +795,32 @@ test("the Car tile ships open, and its pre-paint script sits straight after its 
   const code = "<script>tile.open = false;</script>\n";
   assert.equal(carTilePrepaint(tile(" open", code)).script, "tile.open = false;");
   assert.equal(carTilePrepaint(tile(" open", "", code)).script, null, "a script after the tile's body passed");
-  assert.equal(carTilePrepaint(tile(" open", `<p>hi</p>\n${code}`)).script, null, "a script behind other content passed");
+  assert.equal(
+    carTilePrepaint(tile(" open", `<p>hi</p>\n${code}`)).script,
+    null,
+    "a script behind other content passed",
+  );
   assert.equal(shipsOpen(carTilePrepaint(tile(" open", code)).startTag), true);
   assert.equal(shipsOpen(carTilePrepaint(tile(' open=""', code)).startTag), true);
-  assert.equal(shipsOpen(carTilePrepaint(tile(" data-open", code)).startTag), false, "a data-open attribute passed for open");
+  assert.equal(
+    shipsOpen(carTilePrepaint(tile(" data-open", code)).startTag),
+    false,
+    "a data-open attribute passed for open",
+  );
   assert.equal(shipsOpen(carTilePrepaint(tile("", code)).startTag), false);
 
   // Open in the markup for a first visit and with JavaScript off; the script folds before the body is parsed.
   const { startTag, script } = carTilePrepaint(readFileSync(new URL("../index.html", import.meta.url), "utf8"));
-  assert.equal(shipsOpen(startTag), true, "the Car tile no longer ships open, so a first visit starts folded until boot() opens it");
-  assert.notEqual(script, null, "the Car tile's pre-paint script is not straight after its summary, so the tile can paint open and then fold");
+  assert.equal(
+    shipsOpen(startTag),
+    true,
+    "the Car tile no longer ships open, so a first visit starts folded until boot() opens it",
+  );
+  assert.notEqual(
+    script,
+    null,
+    "the Car tile's pre-paint script is not straight after its summary, so the tile can paint open and then fold",
+  );
 });
 
 test("the pre-paint script folds exactly the tiles carTileStartsOpen folds", () => {
@@ -777,12 +831,24 @@ test("the pre-paint script folds exactly the tiles carTileStartsOpen folds", () 
   assert.notEqual(prepaint.earlier.length, 0, "the head's theme script was not found, so a name clash with it passes");
   const sourceOf = (carId) => (!carId ? "none" : carId === CUSTOM_CAR_ID ? "custom" : "dataset");
   for (const [what, stored, open] of PREPAINT) {
-    assert.equal(runPrepaint(prepaint, stored).open, open, `pre-paint, ${what}: the tile ${open ? "folds" : "stays open"}`);
+    assert.equal(
+      runPrepaint(prepaint, stored).open,
+      open,
+      `pre-paint, ${what}: the tile ${open ? "folds" : "stays open"}`,
+    );
     // The table is the rule's own answer wherever boot() reads the same prefs.
     let p = null;
-    try { p = JSON.parse(stored); } catch { /* corrupt: boot() starts from defaults, no car */ }
+    try {
+      p = JSON.parse(stored);
+    } catch {
+      /* corrupt: boot() starts from defaults, no car */
+    }
     if (p && typeof p === "object") {
-      assert.equal(carTileStartsOpen(sourceOf(p.carId), p.mpg, p.miPerKwh), open, `the rule disagrees with the pre-paint on ${what}`);
+      assert.equal(
+        carTileStartsOpen(sourceOf(p.carId), p.mpg, p.miPerKwh),
+        open,
+        `the rule disagrees with the pre-paint on ${what}`,
+      );
     }
   }
 });
@@ -791,7 +857,11 @@ test("the pre-paint stamps the state it left, so the first boot() can tell a tap
   const prepaint = carTilePrepaint(readFileSync(new URL("../index.html", import.meta.url), "utf8"));
   for (const [what, stored] of PREPAINT) {
     const tile = runPrepaint(prepaint, stored);
-    assert.equal(tile.dataset.prepaintOpen, String(tile.open), `pre-paint, ${what}: the stamp is not the state the script left`);
+    assert.equal(
+      tile.dataset.prepaintOpen,
+      String(tile.open),
+      `pre-paint, ${what}: the stamp is not the state the script left`,
+    );
   }
 });
 
@@ -866,7 +936,10 @@ test("THE HEADING READS WHAT THE CHECKED CHIP READS, DUPLICATE NAMES INCLUDED", 
     { id: "b", carId: "prius23", name: "Toyota Prius Prime 2" },
   ];
   const chips = buildChips(cars, getCar);
-  assert.deepEqual(chips.map((c) => c.label), ["Toyota Prius Prime 2", "Toyota Prius Prime 2"]);
+  assert.deepEqual(
+    chips.map((c) => c.label),
+    ["Toyota Prius Prime 2", "Toyota Prius Prime 2"],
+  );
   for (const [i, saved] of cars.entries()) {
     assert.equal(
       carSummaryLabel(saved, ROWS.prius23, ""),
@@ -895,8 +968,10 @@ test("the name field shows the raw stored name, including the number a copy got"
   // The heading is read; this field is EDITED, and renameMyCar writes whatever
   // is in it, so it may not show a character the record is not carrying.
   const saved = { id: "b", carId: "prius23", name: "Toyota Prius Prime 2" };
-  assert.equal(chipLabelFor([{ id: "a", carId: "prius23", name: "Toyota Prius Prime" }, saved], "b", getCar),
-    "Toyota Prius Prime 2");
+  assert.equal(
+    chipLabelFor([{ id: "a", carId: "prius23", name: "Toyota Prius Prime" }, saved], "b", getCar),
+    "Toyota Prius Prime 2",
+  );
   assert.equal(nameFieldValue(saved, false, ""), "Toyota Prius Prime 2");
 });
 
@@ -1079,8 +1154,10 @@ test("the cause is total over the store's reasons, and an unknown one still says
   // go and look at.
   for (const reason of ["read-only", "unavailable", "", "something-new", null, undefined]) {
     for (const say of [
-      addWriteFailedMessage(reason), removeWriteFailedMessage(reason),
-      nameWriteFailedMessage(reason), numbersWriteFailedMessage(reason),
+      addWriteFailedMessage(reason),
+      removeWriteFailedMessage(reason),
+      nameWriteFailedMessage(reason),
+      numbersWriteFailedMessage(reason),
       selectionWriteFailedMessage(reason),
     ]) {
       assert.match(say, /\S\. \S/, `reason "${String(reason)}" lost its cause: ${say}`);
@@ -1146,7 +1223,7 @@ test("the remove question names the car the CHIP names, not a car still on scree
   const asked = removeConfirmQuestion(chipLabelFor(state.cars, second.id, getCar));
   assert.equal(asked, "Remove Toyota Prius Prime 2?");
   assert.ok(
-    !asked.includes(chipLabelFor(state.cars, first.id, getCar) + "?"),
+    !asked.includes(`${chipLabelFor(state.cars, first.id, getCar)}?`),
     `the question names the car that is staying: ${asked}`,
   );
 });
@@ -1238,8 +1315,11 @@ test("source guard: a refused selection is spoken, not discarded", () => {
   const bodyOf = (name) => {
     const start = src.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, `${name} moved or was renamed`);
-    return src.slice(start, src.indexOf("\n}", start))
-      .split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    return src
+      .slice(start, src.indexOf("\n}", start))
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("//"))
+      .join("\n");
   };
 
   // selectMyCar does not repaint, so it cannot speak: its caller's renderMyCars
@@ -1247,10 +1327,18 @@ test("source guard: a refused selection is spoken, not discarded", () => {
   const select = bodyOf("selectMyCar");
   const writeLine = select.split("\n").find((l) => l.includes("saveMyCars("));
   assert.ok(writeLine, "selectMyCar stopped writing at all");
-  assert.match(writeLine, /\bwrote\b/, "selectMyCar swallows the write's answer again, so a refused selection is silent");
+  assert.match(
+    writeLine,
+    /\bwrote\b/,
+    "selectMyCar swallows the write's answer again, so a refused selection is silent",
+  );
   // And the dead-store bail has to answer in the same shape, or the caller's
   // own wrote.ok throws on the one path where saved cars were never live.
-  assert.match(select, /!myCarsLive\) return \{[^}]*\bwrote\b/, "the dead-store bail hands the caller nothing to check");
+  assert.match(
+    select,
+    /!myCarsLive\) return \{[^}]*\bwrote\b/,
+    "the dead-store bail hands the caller nothing to check",
+  );
 
   for (const fn of ["setCar", "setCustomCar", "switchToMyCar"]) {
     const body = bodyOf(fn);
@@ -1307,20 +1395,35 @@ test("no copy in this module uses an em dash", () => {
   // House style, and a chip row is where a stray one would be hardest to spot.
   const copy = [
     atCapMessage(5),
-    addControlLabel(true), addControlLabel(false),
-    addRefusalMessage("full", 5), addRefusalMessage("invalid", 5),
-    addWriteFailedMessage("unavailable"), addWriteFailedMessage("read-only"),
-    addedMessage("Volt"), addedMessage(""),
-    removedMessage("Volt"), removedMessage(""),
-    removeWriteFailedMessage("unavailable"), removeWriteFailedMessage("read-only"),
-    nameWriteFailedMessage("unavailable"), nameWriteFailedMessage("read-only"),
-    numbersWriteFailedMessage("unavailable"), numbersWriteFailedMessage("read-only"),
-    selectionWriteFailedMessage("unavailable"), selectionWriteFailedMessage("read-only"),
-    removeConfirmQuestion("Volt"), removeConfirmQuestion(""),
-    removeGoneMessage("Volt"), removeGoneMessage(""),
-    resetConfirmQuestion(0), resetConfirmQuestion(1), resetConfirmQuestion(3), resetDoneMessage(),
+    addControlLabel(true),
+    addControlLabel(false),
+    addRefusalMessage("full", 5),
+    addRefusalMessage("invalid", 5),
+    addWriteFailedMessage("unavailable"),
+    addWriteFailedMessage("read-only"),
+    addedMessage("Volt"),
+    addedMessage(""),
+    removedMessage("Volt"),
+    removedMessage(""),
+    removeWriteFailedMessage("unavailable"),
+    removeWriteFailedMessage("read-only"),
+    nameWriteFailedMessage("unavailable"),
+    nameWriteFailedMessage("read-only"),
+    numbersWriteFailedMessage("unavailable"),
+    numbersWriteFailedMessage("read-only"),
+    selectionWriteFailedMessage("unavailable"),
+    selectionWriteFailedMessage("read-only"),
+    removeConfirmQuestion("Volt"),
+    removeConfirmQuestion(""),
+    removeGoneMessage("Volt"),
+    removeGoneMessage(""),
+    resetConfirmQuestion(0),
+    resetConfirmQuestion(1),
+    resetConfirmQuestion(3),
+    resetDoneMessage(),
     // The words this module invents when no car, row or record supplies any.
-    chipBaseLabel({ carId: CUSTOM_CAR_ID }, getCar), chipBaseLabel({ carId: "gone" }, getCar),
+    chipBaseLabel({ carId: CUSTOM_CAR_ID }, getCar),
+    chipBaseLabel({ carId: "gone" }, getCar),
     carSummaryLabel(null, null, ""),
     // And the DEFAULT NAME every record is now created with, which is the copy
     // most likely to be read and least likely to be proofread.
@@ -1329,15 +1432,26 @@ test("no copy in this module uses an em dash", () => {
     defaultCarName({ carId: "gone", label: "2016 Land Rover Range Rover" }, getCar),
     defaultCarName({ carId: "amgE53" }, getCar),
     defaultCarName(null, getCar),
-    ...withDefaultNames([{ id: "a", carId: "rav4" }, { id: "b", carId: CUSTOM_CAR_ID }], getCar).map((c) => c.name),
+    ...withDefaultNames(
+      [
+        { id: "a", carId: "rav4" },
+        { id: "b", carId: CUSTOM_CAR_ID },
+      ],
+      getCar,
+    ).map((c) => c.name),
     // And the name it writes onto a copy, which no user ever proofreads.
-    newCarName("Prius Prime 2", ""), newCarName("", "Van"),
+    newCarName("Prius Prime 2", ""),
+    newCarName("", "Van"),
     newCarName("", "", defaultCarName({ carId: "rav4" }, getCar)),
-    copyBaseName({ carId: CUSTOM_CAR_ID }, getCar), copyBaseName({ carId: "gone" }, getCar),
+    copyBaseName({ carId: CUSTOM_CAR_ID }, getCar),
+    copyBaseName({ carId: "gone" }, getCar),
     nextCopyName("Prius Prime", ["Prius Prime"], MAX_CUSTOM_NAME_LEN),
     // The chip text itself, which now reads a stored name and nothing else.
     ...buildChips(
-      [{ id: "a", carId: "prius23" }, { id: "b", carId: "prius23", name: "Toyota Prius Prime 2" }],
+      [
+        { id: "a", carId: "prius23" },
+        { id: "b", carId: "prius23", name: "Toyota Prius Prime 2" },
+      ],
       getCar,
     ).flatMap((c) => [c.label, c.accessibleName]),
   ];
@@ -1432,8 +1546,11 @@ test("source guard: the reset question is a modal too, and the reset hangs off i
   const bodyOf = (name) => {
     const start = src.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, `${name} moved or was renamed`);
-    return src.slice(start, src.indexOf("\n}", start))
-      .split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    return src
+      .slice(start, src.indexOf("\n}", start))
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("//"))
+      .join("\n");
   };
 
   const at = html.indexOf('id="resetDialog"');
@@ -1462,15 +1579,21 @@ test("source guard: the reset question is a modal too, and the reset hangs off i
 
   // Guard on the guard: the shipped shape and its braced reflow pass, and each
   // way for a close that is not "reset" to reach the reset fails.
-  assert.equal(resetsOnlyOnReset('if (e.target.returnValue === "reset") resetEverything();\nelse trackWhenReady("reset-kept");'), true);
+  assert.equal(
+    resetsOnlyOnReset('if (e.target.returnValue === "reset") resetEverything();\nelse trackWhenReady("reset-kept");'),
+    true,
+  );
   assert.equal(resetsOnlyOnReset('if (e.target.returnValue === "reset") {\n  resetEverything();\n}'), true);
   const bad = {
     "Escape and the back gesture reset": 'if (e.target.returnValue !== "keep") resetEverything();',
     "the same, loosely": 'if (e.target.returnValue != "keep") resetEverything();',
     "Keep it all resets": "if (e.target.returnValue) resetEverything();",
-    "a lost return resets on every close": 'if (e.target.returnValue !== "reset") trackWhenReady("reset-kept");\nresetEverything();',
-    "the else resets too": 'if (e.target.returnValue === "reset") resetEverything();\nelse { trackWhenReady("reset-kept"); resetEverything(); }',
-    "a widened test lets Escape in": 'if (e.target.returnValue === "reset" || !e.target.returnValue) resetEverything();',
+    "a lost return resets on every close":
+      'if (e.target.returnValue !== "reset") trackWhenReady("reset-kept");\nresetEverything();',
+    "the else resets too":
+      'if (e.target.returnValue === "reset") resetEverything();\nelse { trackWhenReady("reset-kept"); resetEverything(); }',
+    "a widened test lets Escape in":
+      'if (e.target.returnValue === "reset" || !e.target.returnValue) resetEverything();',
   };
   for (const [what, handler] of Object.entries(bad)) {
     assert.equal(resetsOnlyOnReset(handler), false, `${what}, and the guard passed it`);
@@ -1499,13 +1622,24 @@ test("source guard: the reset is announced after the repaint that clears the not
   const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
   const start = src.indexOf("function resetEverything(");
   assert.notEqual(start, -1, "resetEverything moved or was renamed");
-  const body = src.slice(start, src.indexOf("\n}", start))
-    .split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const body = src
+    .slice(start, src.indexOf("\n}", start))
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
 
   const repaint = body.indexOf("boot()");
   assert.notEqual(repaint, -1, "resetEverything stopped repainting");
-  assert.match(body.slice(repaint), /resetDoneMessage\(/, "the reset is not announced after the repaint, so a screen reader hears nothing");
-  assert.doesNotMatch(body.slice(0, repaint), /resetDoneMessage\(/, "the reset is announced before boot() clears the note");
+  assert.match(
+    body.slice(repaint),
+    /resetDoneMessage\(/,
+    "the reset is not announced after the repaint, so a screen reader hears nothing",
+  );
+  assert.doesNotMatch(
+    body.slice(0, repaint),
+    /resetDoneMessage\(/,
+    "the reset is announced before boot() clears the note",
+  );
 });
 
 test("source guard: the harmless answer is every dialog's default submit", () => {
@@ -1516,17 +1650,29 @@ test("source guard: the harmless answer is every dialog's default submit", () =>
   // halves are pinned: the swap alone moves Remove under the thumb, the reverse
   // alone is the trap again. Every row, so the reset question is held to it too.
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const rows = [...html.matchAll(/class="dialog__actions"/g)]
-    .map((m) => html.slice(m.index, html.indexOf("</div>", m.index)));
-  assert.ok(rows.length >= 2, `${rows.length} dialog actions rows found, and the remove and reset questions each have one`);
+  const rows = [...html.matchAll(/class="dialog__actions"/g)].map((m) =>
+    html.slice(m.index, html.indexOf("</div>", m.index)),
+  );
+  assert.ok(
+    rows.length >= 2,
+    `${rows.length} dialog actions rows found, and the remove and reset questions each have one`,
+  );
 
   for (const actions of rows) {
     const attrs = [...actions.matchAll(/<button\b([^>]*)>/g)].map((m) => m[1]);
     assert.equal(attrs.length, 2, `a question grew or lost an answer: ${attrs.length} buttons`);
     const firstSubmit = attrs.find((a) => /type="submit"/.test(a));
     assert.ok(firstSubmit, "the answers stopped being submit buttons, so method=dialog carries no answer");
-    assert.match(firstSubmit, /value="keep"/, `the act is the default submit again, so an added text field would make Enter mean it: ${firstSubmit.trim()}`);
-    assert.match(firstSubmit, /autofocus/, `the modal no longer opens on the answer that changes nothing: ${firstSubmit.trim()}`);
+    assert.match(
+      firstSubmit,
+      /value="keep"/,
+      `the act is the default submit again, so an added text field would make Enter mean it: ${firstSubmit.trim()}`,
+    );
+    assert.match(
+      firstSubmit,
+      /autofocus/,
+      `the modal no longer opens on the answer that changes nothing: ${firstSubmit.trim()}`,
+    );
   }
 
   const css = readFileSync(new URL("../css/styles.css", import.meta.url), "utf8");
@@ -1549,7 +1695,11 @@ test("source guard: a removal is announced only once the write has happened", ()
   assert.notEqual(start, -1, "removeActiveCar moved or was renamed");
   const body = src.slice(start, src.indexOf("\n}", start));
 
-  assert.match(body, /removeWriteFailedMessage\(/, "a refused removal says nothing, so the user reads the success note");
+  assert.match(
+    body,
+    /removeWriteFailedMessage\(/,
+    "a refused removal says nothing, so the user reads the success note",
+  );
 
   const checked = body.indexOf("saveMyCars(");
   assert.notEqual(checked, -1, "removeActiveCar stopped writing at all");
@@ -1558,8 +1708,14 @@ test("source guard: a removal is announced only once the write has happened", ()
     /\.ok\)/,
     "the removal write is unchecked again, so a refusal reports as a success",
   );
-  assert.ok(checked < body.indexOf("removedMessage("), "the removal is announced before the write is known to have happened");
-  assert.ok(checked < body.indexOf("forgetCarOverride("), "the rollback override is dropped for a car that is still on disk");
+  assert.ok(
+    checked < body.indexOf("removedMessage("),
+    "the removal is announced before the write is known to have happened",
+  );
+  assert.ok(
+    checked < body.indexOf("forgetCarOverride("),
+    "the rollback override is dropped for a car that is still on disk",
+  );
 
   // And the state must not be adopted ahead of the check. `myCars = res.state`
   // before it is the original defect with a guard bolted on after the fact.
@@ -1584,8 +1740,11 @@ test("source guard: an add is counted and announced only once the write has happ
   const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
   const start = src.indexOf("function addCurrentCar(");
   assert.notEqual(start, -1, "addCurrentCar moved or was renamed");
-  const body = src.slice(start, src.indexOf("\n}", start))
-    .split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const body = src
+    .slice(start, src.indexOf("\n}", start))
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
 
   assert.match(body, /addWriteFailedMessage\(/, "a refused add says nothing, so the user reads the success note");
 
@@ -1626,10 +1785,17 @@ test("source guard: a copy is seeded from the record on screen, not from the mod
 
   // The override survives as the fallback for a car with NO record, so it is
   // the CONDITION that is pinned rather than the absence of the expression.
-  const seed = code.find((l) => l.includes("carOverrides"));
+  const seed = code
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .split(";")
+    .find((s) => s.includes("carOverrides"));
   assert.ok(seed, "the unsaved-car fallback is gone, so an unsaved car is copied with no numbers");
   assert.match(seed, /saved \?/, "the override answers unconditionally again, which is the defect");
-  assert.ok(seed.indexOf("savedCarDraft(") < seed.indexOf("carOverrides"), "the override is consulted before the record");
+  assert.ok(
+    seed.indexOf("savedCarDraft(") < seed.indexOf("carOverrides"),
+    "the override is consulted before the record",
+  );
 });
 
 test("source guard: the question is built from the chip's label, not the full name", () => {
@@ -1881,108 +2047,6 @@ test("source guard: every car-tile summary is routed through the naming rule", (
   assert.ok(asked < boot.indexOf('"Select your car"'), "the empty state is reached before the record is consulted");
 });
 
-test("source guard: a chip switch closes the picker, and closes it in the right order", () => {
-  // Pure DOM wiring. The chip row, the picker and the blur timer all live in
-  // main.js, which no test here can import, so nothing in this suite can watch
-  // the list close. What this pins is the two calls and their ORDER, the way
-  // the migration guard in myCars.test.mjs pins its one line and where it sits.
-  //
-  // The close itself is not something the blur can be left to do. A chip that
-  // takes no focus fires no blur at all, and the list then stays open over a
-  // field the switch has already rewritten.
-  //
-  // The order is the half that is easy to get wrong and impossible to see. A
-  // close moved to BEFORE the switch banks the Escape value off a field the
-  // switch has not written yet, so Escape then puts back the car the user just
-  // left.
-  const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
-  const start = src.indexOf('$("myCarsRow").addEventListener("click"');
-  assert.notEqual(start, -1, "the chip row's click handler moved or was renamed");
-  const handler = src.slice(start, src.indexOf("\n  });", start));
-
-  const switched = handler.indexOf("switchToMyCar(");
-  const closed = handler.indexOf("hideCarResults()");
-  assert.notEqual(switched, -1, "the chip row stopped switching cars");
-  assert.notEqual(closed, -1, "a chip switch leaves the picker open again");
-  assert.ok(switched < closed, "the picker closes before the switch has settled the field, so Escape banks the old car");
-});
-
-test("source guard: both sides of the picker's open/close pair move the list actions", () => {
-  // H-3. #carResults is absolutely positioned over .my-cars__actions, so with
-  // the list open elementFromPoint at the Add button's centre answered with the
-  // "My own car" row, and a tap there picked a car instead of saving one.
-  // Nothing in this suite can open a list, so what holds the fix is that BOTH
-  // sides say so: a hide with no matching show strands the controls off screen,
-  // and one close path left out is the whole defect back for that path alone.
-  const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
-  const bodyOf = (name) => {
-    const start = src.indexOf(`function ${name}(`);
-    assert.notEqual(start, -1, `${name} moved or was renamed`);
-    return src.slice(start, src.indexOf("\n}", start));
-  };
-
-  assert.match(bodyOf("renderCarResults"), /paintCarListActions\(true\)/, "opening the picker leaves the actions under it");
-  assert.match(bodyOf("hideCarResults"), /paintCarListActions\(false\)/, "closing the picker leaves the actions off screen");
-
-  // Routing through those two is what covers the five close paths. Every one of
-  // them ends in hideCarResults, so no path can be missed by listing them, and
-  // a close bolted onto a handler instead would be the sixth one that was.
-  const closers = src.split("\n").filter((l) =>
-    l.includes("hideCarResults") && !l.trim().startsWith("//") && !l.includes("function hideCarResults"));
-  assert.ok(closers.length >= 5, `a close path stopped going through hideCarResults: ${closers.length} call sites left`);
-
-  const paint = bodyOf("paintCarListActions");
-  assert.match(paint, /showsCarListActions\(/, "the row's visibility stopped being a rule this suite can read");
-
-  // ONE WRITER PER FLAG. renderMyCars owns `hidden` on the two BUTTONS; this
-  // owns it on the ROW around them. Reaching for a button's own flag from here
-  // is two writers of one flag, which is exactly how the remove control's focus
-  // fallback came to read a value nothing ever set.
-  assert.ok(!paint.includes("addCarBtn"), "the picker writes the add control's own hidden flag");
-  assert.ok(!paint.includes("removeCarBtn"), "the picker writes the remove control's own hidden flag");
-  const painter = bodyOf("renderMyCars");
-  assert.match(painter, /add\.hidden = /, "renderMyCars stopped owning the add control's flag");
-  assert.match(painter, /\$\("removeCarBtn"\)\.hidden = /, "renderMyCars stopped owning the remove control's flag");
-  assert.ok(!painter.includes("myCarsActions"), "renderMyCars is a second writer of the row the picker owns");
-
-  // And hiding the row must not leave a keyboard user standing on it. [hidden]
-  // is display:none here, and focus on a display:none element goes to <body>.
-  assert.match(paint, /activeElement/, "focus can be stranded on the row the next line takes away");
-  assert.match(paint, /\$\("carSearch"\)\.focus\(\)/, "focus leaves the row for somewhere other than the field that opened the list");
-});
-
-test("source guard: focus alone does not open the picker", () => {
-  // The other half of H-3's fix, and the regression it caused. Hiding the row
-  // took Add and Remove out of the tab order, so a bare `focus` open meant that
-  // merely TABBING THROUGH the field removed both controls before Tab could
-  // reach them: the forward walk went carSearch straight to "Adjust details".
-  //
-  // A click is the gesture that used to arrive wrapped inside focus, and it
-  // fires on tap as well, so the mouse and touch paths are unchanged.
-  const src = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
-  const start = src.indexOf('$("carSearch").addEventListener("focus"');
-  assert.notEqual(start, -1, "the search field's focus handler moved or was renamed");
-  const handler = src.slice(start, src.indexOf("\n  });", start));
-  assert.ok(
-    !handler.includes("renderCarResults"),
-    "focus opens the picker again, so a Tab passing through hides Add and Remove out of the tab order",
-  );
-
-  // Focus still has to bank the Escape value, and still before any open.
-  assert.match(handler, /carRestoreValue = /, "focus stopped banking the value Escape puts back");
-
-  // And all three gestures that DO open it stay wired, or the field goes dead.
-  assert.match(src, /\$\("carSearch"\)\.addEventListener\("click"/, "a click no longer opens the list");
-  assert.match(src, /\$\("carSearch"\)\.addEventListener\("input"/, "typing no longer opens or filters the list");
-  const keydown = src.indexOf('$("carSearch").addEventListener("keydown"');
-  assert.notEqual(keydown, -1, "the search field's keydown handler moved or was renamed");
-  assert.match(
-    src.slice(keydown, src.indexOf("\n  });", keydown)),
-    /if \(closed\) renderCarResults\(/,
-    "an arrow key on a closed list no longer opens it",
-  );
-});
-
 test("source guard: the empty my-cars note stays in the accessibility tree", () => {
   // The note used to collapse under `:empty { display: none }`, which takes an
   // element out of the accessibility tree: the region and its first message
@@ -1992,8 +2056,7 @@ test("source guard: the empty my-cars note stays in the accessibility tree", () 
   // The ban names the properties that take an element out of the tree rather
   // than the clip-path recipe that keeps it in, so swapping one visually-hidden
   // shape for an equivalent one stays allowed.
-  const css = readFileSync(new URL("../css/styles.css", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, ""); // the rationale comment quotes the banned line
+  const css = readFileSync(new URL("../css/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""); // the rationale comment quotes the banned line
   const rules = [...css.matchAll(/\.my-cars__note[^{]*\{[^}]*\}/g)].map((m) => m[0]);
   assert.ok(rules.length, "the note lost its styles entirely, so nothing keeps it out of the layout");
   for (const rule of rules) {
@@ -2022,9 +2085,14 @@ test("source guard: a custom car is saved with the numbers on screen", () => {
   const start = src.indexOf("function addCurrentCar(");
   assert.notEqual(start, -1, "addCurrentCar moved or was renamed");
   const body = src.slice(start, src.indexOf("\n}", start));
-  const seed = body.split("\n").find((l) => l.trim().startsWith("const seed"));
+  const at = body.indexOf("const seed");
+  const seed = at === -1 ? null : body.slice(at).split(";")[0].replace(/\s+/g, " ");
   assert.ok(seed, "the seed moved or was renamed");
   const [copy, fresh] = seed.split(" : ");
-  assert.match(copy, /customNumbersOnScreen\(\).*savedCarDraft\(saved\)/, "a copy is missing the numbers on screen, or they win over the record");
+  assert.match(
+    copy,
+    /customNumbersOnScreen\(\).*savedCarDraft\(saved\)/,
+    "a copy is missing the numbers on screen, or they win over the record",
+  );
   assert.match(fresh, /customNumbersOnScreen\(\)/, "a new custom car is saved without the numbers on screen");
 });

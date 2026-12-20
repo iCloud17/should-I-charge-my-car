@@ -21,18 +21,19 @@ function pageFiles(dir = "") {
   for (const name of readdirSync(new URL(dir || "./", REPO))) {
     const rel = dir + name;
     if (name.startsWith(".") || SKIP_DIRS.has(name)) continue;
-    if (statSync(new URL(rel, REPO)).isDirectory()) out.push(...pageFiles(rel + "/"));
+    if (statSync(new URL(rel, REPO)).isDirectory()) out.push(...pageFiles(`${rel}/`));
     else if (name.endsWith(".html") && !isVerificationFile(name)) out.push(rel);
   }
   return out.sort();
 }
 
 // The path a page is served at: guides/x/index.html is /guides/x/.
-const urlPathOf = (file) => "/" + file.replace(/(^|\/)index\.html$/, "$1");
+const urlPathOf = (file) => `/${file.replace(/(^|\/)index\.html$/, "$1")}`;
 
 const withoutComments = (html) => html.replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`, "i"))?.[1];
-const tags = (html, name) => [...withoutComments(html).matchAll(new RegExp(`<${name}\\b[^>]*>`, "gi"))].map((m) => m[0]);
+const tags = (html, name) =>
+  [...withoutComments(html).matchAll(new RegExp(`<${name}\\b[^>]*>`, "gi"))].map((m) => m[0]);
 const metaContent = (html, key, value) => {
   const tag = tags(html, "meta").find((t) => attr(t, key) === value);
   return tag ? attr(tag, "content") : undefined;
@@ -60,7 +61,7 @@ function internalRefs(html) {
 // would cost a redirect hop because it has no trailing slash.
 function fileFor(pathname) {
   const path = decodeURIComponent(pathname);
-  if (path.endsWith("/")) return path.slice(1) + "index.html";
+  if (path.endsWith("/")) return `${path.slice(1)}index.html`;
   const last = path.split("/").pop();
   return last.includes(".") ? path.slice(1) : null;
 }
@@ -80,12 +81,23 @@ test("every page has one title, one description, one H1, and headings that never
   for (const file of pages) {
     const html = read(file);
     assert.match(html, /<title>[^<\s][^<]*<\/title>/, `${file} has no <title>, so search results show the bare URL`);
-    assert.ok((metaContent(html, "name", "description") ?? "").trim().length > 0, `${file} has no meta description, so Google writes its own snippet`);
+    assert.ok(
+      (metaContent(html, "name", "description") ?? "").trim().length > 0,
+      `${file} has no meta description, so Google writes its own snippet`,
+    );
     const levels = headingLevels(html);
-    assert.equal(levels.filter((l) => l === 1).length, 1, `${file} should have exactly one <h1>, found ${levels.filter((l) => l === 1).length}`);
+    assert.equal(
+      levels.filter((l) => l === 1).length,
+      1,
+      `${file} should have exactly one <h1>, found ${levels.filter((l) => l === 1).length}`,
+    );
     assert.equal(levels[0], 1, `${file} opens with an <h${levels[0]}> before its <h1>`);
     levels.forEach((level, i) => {
-      if (i > 0) assert.ok(level <= levels[i - 1] + 1, `${file} jumps from <h${levels[i - 1]}> to <h${level}>, skipping a level`);
+      if (i > 0)
+        assert.ok(
+          level <= levels[i - 1] + 1,
+          `${file} jumps from <h${levels[i - 1]}> to <h${level}>, skipping a level`,
+        );
     });
   }
 });
@@ -95,7 +107,10 @@ test("no two indexable pages share a title or a description", () => {
   const seen = { title: new Map(), description: new Map() };
   for (const file of indexable) {
     const html = read(file);
-    const values = { title: html.match(/<title>([^<]*)<\/title>/)?.[1], description: metaContent(html, "name", "description") };
+    const values = {
+      title: html.match(/<title>([^<]*)<\/title>/)?.[1],
+      description: metaContent(html, "name", "description"),
+    };
     for (const [kind, value] of Object.entries(values)) {
       assert.ok(!seen[kind].has(value), `${file} repeats the ${kind} of ${seen[kind].get(value)}`);
       seen[kind].set(value, file);
@@ -138,7 +153,10 @@ test("the 404 page stays out of results and its links work from any depth", () =
   const html = read("404.html");
   assert.ok(isNoindex(html), "the 404 page should be noindex so it never shows up in results");
   for (const ref of internalRefs(html)) {
-    assert.ok(/^(https?:)?\/\//.test(ref) || ref.startsWith("/"), `404.html uses the relative link ${ref}, which breaks under /guides/missing/`);
+    assert.ok(
+      /^(https?:)?\/\//.test(ref) || ref.startsWith("/"),
+      `404.html uses the relative link ${ref}, which breaks under /guides/missing/`,
+    );
   }
 });
 
@@ -147,7 +165,10 @@ test("every image has alt text and a declared size", () => {
   for (const file of pages) {
     for (const img of tags(read(file), "img")) {
       assert.ok((attr(img, "alt") ?? "").trim().length > 0, `${file} has an image with no alt text: ${img}`);
-      assert.ok(attr(img, "width") && attr(img, "height"), `${file} has an image with no width and height, which shifts the layout: ${img}`);
+      assert.ok(
+        attr(img, "width") && attr(img, "height"),
+        `${file} has an image with no width and height, which shifts the layout: ${img}`,
+      );
     }
   }
 });

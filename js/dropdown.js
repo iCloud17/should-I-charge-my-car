@@ -13,7 +13,9 @@ export function createDropdown({
   options,
   getValue,
   onChange,
-  renderItem = (li, opt) => { li.textContent = opt.label; },
+  renderItem = (li, opt) => {
+    li.textContent = opt.label;
+  },
   optionValue = (opt) => opt.value,
 }) {
   const btn = typeof trigger === "string" ? document.getElementById(trigger) : trigger;
@@ -107,8 +109,17 @@ document.addEventListener("keydown", (e) => {
   const items = [...d.menu.querySelectorAll(".combo__item")];
   if (!items.length) return;
   const idx = items.indexOf(document.activeElement);
-  if (e.key === "Escape") { d.close(); d.trigger.focus(); }
-  else if (e.key === "ArrowDown") { e.preventDefault(); (items[idx + 1] || items[0]).focus(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); (items[idx - 1] || items[items.length - 1]).focus(); }
-  else if ((e.key === "Enter" || e.key === " ") && idx >= 0) { e.preventDefault(); d.choose(items[idx]); }
+  if (e.key === "Escape") {
+    d.close();
+    d.trigger.focus();
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    (items[idx + 1] || items[0]).focus();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    (items[idx - 1] || items[items.length - 1]).focus();
+  } else if ((e.key === "Enter" || e.key === " ") && idx >= 0) {
+    e.preventDefault();
+    d.choose(items[idx]);
+  }
 });
