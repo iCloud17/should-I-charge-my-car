@@ -109,11 +109,11 @@ export function addTaxRow(label = "", pct = "") {
 
 // --- Row readers (parse the editor rows back into data) ---
 // Build the TOU schedule from the editor rows: [{ start(min), rate }].
-export function readSchedule() {
+export function readSchedule(currency) {
   const sched = [];
   for (const r of document.querySelectorAll("#touRows .tou-row")) {
     const t = r.querySelector(".tou-time").value;
-    const rate = parseNum(r.querySelector(".tou-rate").value);
+    const rate = parseNum(r.querySelector(".tou-rate").value, currency);
     if (!t || !Number.isFinite(rate)) continue;
     const [h, mm] = t.split(":").map(Number);
     sched.push({ start: h * 60 + mm, rate });
@@ -124,12 +124,12 @@ export function readSchedule() {
 // Build duration tiers from the editor rows: [{ start(elapsed min), rate }].
 // A tier start can be entered in minutes or hours; both normalize to minutes
 // here so the pricing math stays in one unit.
-export function readDurationTiers() {
+export function readDurationTiers(currency) {
   const tiers = [];
   for (const r of document.querySelectorAll("#durRows .dur-row")) {
     const num = parseNum(r.querySelector(".dur-min").value);
     const unit = r.querySelector(".row-unit").dataset.value;
-    const rate = parseNum(r.querySelector(".dur-rate").value);
+    const rate = parseNum(r.querySelector(".dur-rate").value, currency);
     if (!Number.isFinite(rate)) continue;
     const start = Number.isFinite(num) ? (unit === "hr" ? num * 60 : num) : 0;
     tiers.push({ start, rate });
@@ -144,12 +144,12 @@ export function readDurationTiers() {
 // Build by-the-hour time-fee tiers from the editor rows: [{ start(min), perHour }].
 // Each row's start can be entered in hours (default) or minutes; we normalize to
 // minutes here so the math and the rest of the app stay in one unit.
-export function readTimeFee() {
+export function readTimeFee(currency) {
   const tiers = [];
   for (const r of document.querySelectorAll("#timeFeeRows .tf-row")) {
     const num = parseNum(r.querySelector(".tf-start").value);
     const unit = r.querySelector(".row-unit").dataset.value; // "hr" | "min"
-    const perHour = parseNum(r.querySelector(".tf-rate").value);
+    const perHour = parseNum(r.querySelector(".tf-rate").value, currency);
     // A blank rate is no tier, but $0/hr is one: it ends the paid tier before
     // it ("free after 4 hr"), and dropping it kept billing the paid rate.
     if (!Number.isFinite(perHour)) continue;

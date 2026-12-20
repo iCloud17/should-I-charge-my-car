@@ -86,14 +86,14 @@ const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCo
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
 const committedFieldText = UI.committedNumText
-  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2)
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, prefs.currency)
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
   const system = prefs.units;
   const read = (id, toCanonical) =>
-    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text)));
+    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text, prefs.currency)));
   const asTyped = (v) => v;
 
   return {
@@ -175,16 +175,16 @@ function render() {
   // Resolve the ONE active energy-pricing model into a rate function of the
   // session. tod prices by the clock (starting now); dur by elapsed charging
   // time; flat is a single rate. The by-the-hour time fee is layered on top.
-  const timeTiers = readTimeFee();
+  const timeTiers = readTimeFee(prefs.currency);
   const hasTimeTiers = timeTiers.some((t) => t.perHour > 0); // a $0/hr row alone is no fee
   const taxRate = readTaxRate();
   const hasTax = taxRate > 0;
   let rateOf = null, schedule = null, hasRate = false, startClockMin = 0, durTiers = null;
   if (rateMode === "tod") {
-    schedule = readSchedule();
+    schedule = readSchedule(prefs.currency);
     if (schedule.length) { rateOf = (clock) => rateAtTime(schedule, clock); hasRate = true; startClockMin = nowMin; }
   } else if (rateMode === "dur") {
-    durTiers = readDurationTiers();
+    durTiers = readDurationTiers(prefs.currency);
     if (durTiers.length) { rateOf = (_clock, elapsed) => rateAtElapsed(durTiers, elapsed); hasRate = true; }
   }
   if (!rateOf) {
