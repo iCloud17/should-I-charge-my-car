@@ -319,9 +319,7 @@ async function listNearby(here, accuracy, run, km) {
   }
   say("Looking for chargers near you\u2026");
   const answers = await Promise.allSettled(
-    networks.map((p) =>
-      p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p), ...(km && { km }) }),
-    ),
+    networks.map((p) => p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p), km })),
   );
   if (!stillMine(run)) return;
   running = null;
