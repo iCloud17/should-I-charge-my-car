@@ -16,6 +16,7 @@
 import { $ } from "./ui.js";
 import { describePlan, limitAmounts, limitsFromAmounts } from "./priceText.js";
 import { track } from "./analytics.js";
+import { moneyText } from "./currency.js";
 
 // What this preview can do. Each source imports it, so a copy cached from
 // before a feature existed fails to load beside the new source, which then
@@ -156,7 +157,6 @@ function keptParts(fill, limits) {
 }
 
 const currencyNow = () => current?.pending ?? opts.currency();
-const moneyText = (cur, n) => `${cur}${n.toFixed(2)}`;
 
 // The one thing in the way of Apply, and what fixes it, as a sentence and
 // buttons. Each button is described by the sentence, so a screen reader that

@@ -21,6 +21,7 @@
 
 import * as chargepoint from "./providers/chargepoint.js";
 import { planPriceFill, describePlan } from "./priceText.js";
+import { moneyText } from "./currency.js";
 
 export const PROVIDERS = [chargepoint];
 
@@ -94,7 +95,7 @@ const STATUSES = new Set(["ready", "partial", "needsChoice", "unsupported", "inv
 function itemsText(items, cur) {
   const unit = { kWh: "/kWh", hr: "/hr", min: "/min", session: " per session" };
   return items
-    .map((i) => `${cur}${i.amount.toFixed(2)}${unit[i.unit] ?? ""}${i.days && i.days !== "all" ? ` (${i.days})` : ""}`)
+    .map((i) => `${moneyText(cur, i.amount)}${unit[i.unit] ?? ""}${i.days && i.days !== "all" ? ` (${i.days})` : ""}`)
     .join(", ");
 }
 

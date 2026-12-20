@@ -2406,6 +2406,7 @@ const UPDATE_FINGERPRINT_ASSETS = [
   "./js/dropdown.js",
   "./js/shotImport.js",
   "./js/pricePreview.js",
+  "./js/currency.js",
   "./js/priceText.js",
   "./js/screenshotOcr.js",
   "./js/nearImport.js",

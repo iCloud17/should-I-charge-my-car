@@ -77,6 +77,22 @@ test("a part with a price not included keeps the user's entry", () => {
   );
 });
 
+// A listed price with a third decimal is shown as listed, the same as from a screenshot.
+test("a price the network lists to a tenth of a cent is shown unrounded", () => {
+  const p = plan({
+    currencyCode: "USD",
+    energyFee: KWH(0.3),
+    parkingFee: {
+      touFeeList: [
+        { day: "alldays", startTime: 28800, endTime: 0, fee: { amount: 0.275, unit: "HOUR" } },
+        { day: "alldays", startTime: 0, endTime: 28800, fee: { amount: 0, unit: "HOUR" } },
+      ],
+    },
+  });
+  const parking = describeStationPlan(p, "$").shown.find((l) => /^Not included: Parking/.test(l));
+  assert.match(parking, /\$0\.275\/hr/, "the preview should show the price the network lists, not $0.28");
+});
+
 // Energy is $0 only when the network's list is certain and has no energy price (R4-5).
 test("an energy rate of 0 comes only from a certain list with no energy price", () => {
   const parkingOnly = plan({ currencyCode: "USD", parkingFee: { fixedFee: { amount: 2, unit: "HOUR" } } });

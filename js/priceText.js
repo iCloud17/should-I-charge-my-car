@@ -13,6 +13,8 @@
 // screenshot, so a number only counts as a price when it carries a currency or
 // a price unit (/kWh, /session, /hr, /min).
 
+import { moneyText, SYMBOL_OF_ISO } from "./currency.js";
+
 // Currency marks as they appear on screens, and the calculator's symbol for
 // each. Longest first, so "US$" wins over "$" and "Fr." over "Fr".
 const CURRENCIES = [
@@ -693,23 +695,6 @@ export function readPriceText(text) {
   };
 }
 
-// The calculator's symbol for each code.
-const SYMBOL_OF_ISO = {
-  USD: "$",
-  CAD: "C$",
-  AUD: "A$",
-  BRL: "R$",
-  EUR: "€",
-  GBP: "£",
-  CHF: "Fr",
-  JPY: "¥",
-  INR: "₹",
-  KRW: "₩",
-  SEK: "kr",
-  NOK: "kr",
-  DKK: "kr",
-  RUB: "₽",
-};
 const DOLLAR_CODES = new Set(["USD", "CAD", "AUD"]);
 
 // The currency of the prices read. A named currency ("CAD", "C$", "€") is
@@ -1084,8 +1069,6 @@ export function sessionLimits(plan) {
 // --- Plain words for the preview ---------------------------------------------
 
 const amountText = (n, digits) => String(Math.round(n * 10 ** digits) / 10 ** digits);
-const moneyText = (cur, n) =>
-  `${cur}${Math.abs(Math.round(n * 100) - n * 100) < 1e-6 ? n.toFixed(2) : amountText(n, 3)}`;
 const unitText = { kWh: "/kWh", session: " per session", hr: "/hr", min: "/min" };
 // "per 5 hours", "daily": the period a limit is for, where its words say, so
 // "Maximum: $25.00 (per 5 hours)" doesn't read as a session's.

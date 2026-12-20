@@ -15,6 +15,8 @@
 // stations a public project saved. A part not described here, or one that
 // doesn't have the shape described, is reported and never guessed at.
 
+import { moneyText, SYMBOL_OF_ISO } from "../currency.js";
+
 export const id = "chargepoint";
 export const label = "ChargePoint";
 export const recipient = "ChargePoint";
@@ -304,24 +306,6 @@ export async function stationInfo(
 
 // --- One charger's prices -----------------------------------------------------
 
-// ISO codes into the calculator's currency symbols (main.js CURRENCIES).
-const SYMBOLS = {
-  USD: "$",
-  CAD: "C$",
-  AUD: "A$",
-  EUR: "€",
-  GBP: "£",
-  CHF: "Fr",
-  JPY: "¥",
-  INR: "₹",
-  KRW: "₩",
-  SEK: "kr",
-  NOK: "kr",
-  DKK: "kr",
-  BRL: "R$",
-  RUB: "₽",
-};
-
 // ChargePoint's own service fee, from its FAQ "What is the service fee?":
 // drivers who start with the ChargePoint app, card or car pay $0.25 (AC) or
 // $0.49 (DC); guests pay $0.49 or $0.99. The public map shows the guest
@@ -365,7 +349,6 @@ const amountOf = (fee) =>
   isObject(fee) && typeof fee.amount === "number" && Number.isFinite(fee.amount) && fee.amount >= 0 ? fee.amount : null;
 const same = (a, b) => Math.abs(a - b) < 1e-9;
 const spanText = (min) => (min % 60 === 0 ? `${min / 60} hr` : `${Math.round(min)} min`);
-const moneyText = (cur, n) => `${cur}${n.toFixed(2)}`;
 
 function clockText(min) {
   const h24 = Math.floor(min / 60) % 24;
@@ -616,8 +599,8 @@ export function quote(info, { choices = {} } = {}) {
       items,
       unread: [],
       taxIncluded: false,
-      currency: currency ? (SYMBOLS[currency] ?? null) : null,
-      currencies: currency && SYMBOLS[currency] ? [SYMBOLS[currency]] : [],
+      currency: currency ? (SYMBOL_OF_ISO[currency] ?? null) : null,
+      currencies: currency && SYMBOL_OF_ISO[currency] ? [SYMBOL_OF_ISO[currency]] : [],
       noMark: false,
       freeAssumed: false,
       exactCurrency: true,
@@ -641,7 +624,7 @@ export function quote(info, { choices = {} } = {}) {
 
   const free = sp.free === true;
   const code = typeof sp.currencyCode === "string" && /^[A-Z]{3}$/.test(sp.currencyCode) ? sp.currencyCode : null;
-  const cur = (code && SYMBOLS[code]) || "";
+  const cur = (code && SYMBOL_OF_ISO[code]) || "";
   for (const key of Object.keys(sp)) if (!KNOWN_PARTS.has(key)) unknown.other.push(key);
 
   // A zero the owner lists outright ($0/hr while charging, no session fee) is
@@ -1000,7 +983,7 @@ export function quote(info, { choices = {} } = {}) {
     notes.push(
       `ChargePoint lists a price part this calculator can't read (${[...new Set(flagged)].join(", ")}), so nothing is filled. Enter the price from the charger's screen or the ChargePoint app.`,
     );
-    return result("invalid", code && SYMBOLS[code] ? code : null);
+    return result("invalid", code && SYMBOL_OF_ISO[code] ? code : null);
   }
   if (!basis) {
     notes.push(
@@ -1012,7 +995,7 @@ export function quote(info, { choices = {} } = {}) {
     notes.push("ChargePoint didn't say which currency these prices are in.");
     return result("invalid");
   }
-  if (code && !SYMBOLS[code]) {
+  if (code && !SYMBOL_OF_ISO[code]) {
     notes.push(`ChargePoint gives these prices in ${code}, which this calculator doesn't use.`);
     return result("invalid");
   }
