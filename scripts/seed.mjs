@@ -23,11 +23,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CSV_URL, csvRows, readEpaCsv } from "./epaCsv.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const CSV_URL = "https://www.fueleconomy.gov/feg/epadata/vehicles.csv";
-const CSV_CACHE = path.join(__dirname, ".vehicles.cache.csv");
 const OUT = path.join(ROOT, "data", "phevs.json");
 
 const MIN_YEAR = Number(argValue("--year") ?? 2012);
@@ -37,41 +36,11 @@ function argValue(flag) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-function parseLine(line) {
-  const out = [];
-  let cur = "",
-    q = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"') q = !q;
-    else if (c === "," && !q) {
-      out.push(cur);
-      cur = "";
-    } else cur += c;
-  }
-  out.push(cur);
-  return out;
-}
-
 function slug(s) {
   return s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
-}
-
-async function getCsv() {
-  if (fs.existsSync(CSV_CACHE)) {
-    console.log(`Using cached CSV: ${CSV_CACHE}`);
-    return fs.readFileSync(CSV_CACHE, "utf8");
-  }
-  console.log(`Downloading ${CSV_URL} ...`);
-  const res = await fetch(CSV_URL);
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-  const text = await res.text();
-  fs.writeFileSync(CSV_CACHE, text);
-  console.log(`Cached to ${CSV_CACHE} (${(text.length / 1e6).toFixed(1)} MB)`);
-  return text;
 }
 
 function round(n, d) {
@@ -80,38 +49,32 @@ function round(n, d) {
 }
 
 async function main() {
-  const text = await getCsv();
-  const lines = text.split(/\r?\n/);
-  const H = parseLine(lines[0]);
-  const idx = (n) => H.indexOf(n);
-  const I = {
-    atvType: idx("atvType"),
-    make: idx("make"),
-    model: idx("model"),
-    year: idx("year"),
-    comb08: idx("comb08"),
-    combE: idx("combE"),
-    rangeCityA: idx("rangeCityA"),
-    rangeHwyA: idx("rangeHwyA"),
-  };
+  const rows = csvRows(await readEpaCsv(), [
+    "atvType",
+    "make",
+    "model",
+    "year",
+    "comb08",
+    "combE",
+    "rangeCityA",
+    "rangeHwyA",
+  ]);
 
   // Keep every distinct make+model+year so people can pick their exact year;
   // dedupe only true duplicate rows that share the same id.
   const byId = new Map();
-  for (let k = 1; k < lines.length; k++) {
-    if (!lines[k]) continue;
-    const f = parseLine(lines[k]);
-    if (f[I.atvType] !== "Plug-in Hybrid") continue;
+  for (const f of rows) {
+    if (f.atvType !== "Plug-in Hybrid") continue;
 
-    const year = Number(f[I.year]);
-    const mpg = Number(f[I.comb08]);
-    const combE = Number(f[I.combE]);
+    const year = Number(f.year);
+    const mpg = Number(f.comb08);
+    const combE = Number(f.combE);
     if (year < MIN_YEAR || !(mpg > 0) || !(combE > 0)) continue;
 
-    const make = f[I.make].trim();
-    const model = f[I.model].trim();
-    const rangeCityA = Number(f[I.rangeCityA]) || 0;
-    const rangeHwyA = Number(f[I.rangeHwyA]) || 0;
+    const make = f.make.trim();
+    const model = f.model.trim();
+    const rangeCityA = Number(f.rangeCityA) || 0;
+    const rangeHwyA = Number(f.rangeHwyA) || 0;
     const evRangeMi = round(0.55 * rangeCityA + 0.45 * rangeHwyA, 0);
     const miPerKwh = round(100 / combE, 2);
     const batteryKwh = evRangeMi > 0 ? round((evRangeMi * combE) / 100, 1) : null;

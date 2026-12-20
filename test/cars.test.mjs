@@ -211,7 +211,7 @@ test("rebuilding the car list keeps the oldest shipped year and every charge spe
   try {
     mkdirSync(path.join(dir, "scripts"));
     mkdirSync(path.join(dir, "data"));
-    for (const f of ["seed.mjs", "patch-chargekw.mjs"])
+    for (const f of ["seed.mjs", "patch-chargekw.mjs", "epaCsv.mjs"])
       copyFileSync(new URL(`../scripts/${f}`, import.meta.url), path.join(dir, "scripts", f));
     writeFileSync(
       path.join(dir, "scripts", ".vehicles.cache.csv"),
