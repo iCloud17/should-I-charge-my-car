@@ -232,11 +232,12 @@ function render() {
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
   // A price the user entered or added counts only while the rows it was
-  // confirmed against are unchanged. Changed, it is not included again, and is
-  // asked for as an entry, since the rows may or may not still hold it.
+  // confirmed against are unchanged. Changed, it is not included again: the
+  // user says they've entered it, or (if they could before) that it doesn't
+  // apply. It is never offered for adding again, as the rows may still hold it.
   const changed = (x) => x.confirmed !== undefined && entrySig(x.component) !== x.confirmed;
   if ((priceNotes.missing ?? []).some(changed)) {
-    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, needsEntry: true, sig: undefined, confirmed: undefined } : x)) };
+    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, reopened: true, addable: false, sig: undefined, confirmed: undefined } : x)) };
   }
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
@@ -1686,7 +1687,7 @@ function renderMissing() {
     p.id = `priceMissingText${i}`;
     const listed = Card.missingText ? Card.missingText({ ...x, label: x.who ? x.label.toLowerCase() : x.label }) : x.label;
     p.textContent = `Not included: ${x.who ? `${x.who} lists ${listed}` : listed}. ${x.reason}`
-      + (x.needsEntry ? ` Enter it under ${ENTRY_FIELD[x.component] ?? "Charger"}, then tap I've entered it.` : "");
+      + (x.needsEntry || x.reopened ? ` Enter it under ${ENTRY_FIELD[x.component] ?? "Charger"}, then tap I've entered it.` : "");
     const bar = document.createElement("div");
     bar.className = "shot__bar";
     const button = (label, run) => {
@@ -1698,13 +1699,14 @@ function renderMissing() {
       btn.addEventListener("click", run);
       return btn;
     };
-    if (x.needsEntry) {
+    if (x.needsEntry || x.reopened) {
       // A price that applies, as the network lists it, but not in a form
       // the calculator can hold: only the user's own entry resolves it.
       const btn = button("I've entered it", () => resolveMissing(i, "entered"));
       btn.disabled = entrySig(x.component) === x.sig || !entryValid(x.component);
       bar.append(btn);
-    } else {
+    }
+    if (!x.needsEntry) {
       if (x.addable && x.perHour > 0) {
         const per = x.perMinute > 0 ? `${money(x.perMinute, cur)}/min (${money(x.perHour, cur)}/hr)` : `${money(x.perHour, cur)}/hr`;
         bar.append(button(`Add ${per} to station time`, () => resolveMissing(i, "added")));
