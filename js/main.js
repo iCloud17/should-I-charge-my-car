@@ -84,7 +84,7 @@ const bestValueTip = Card.bestValueTip || (() => null);
 const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCost > 0 || maxCost > 0 || noted
   ? { ...noted, min: minCost > 0 ? minCost : null, max: maxCost > 0 ? maxCost : null } : null));
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
-const shownCarNumbers = MyCars.shownCarNumbers || savedCarNumbers;
+const shownCarNumbers = MyCars.shownCarNumbers || ((saved, get) => ({ ...Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN])), ...savedCarNumbers(saved, get) }));
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
 // The currency a box's number is read in: only boxes that hold money (the
 // exact-number boxes other than tax) have one.
