@@ -1590,7 +1590,7 @@ function entryValid(component) {
   const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value, prefs.currency)));
   if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value, prefs.currency)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
   if (component === "time") return priced("#timeFeeRows .tf-rate");
-  return Number.isFinite(parseNum($("sessionFee").value));
+  return Number.isFinite(parseNum($("sessionFee").value, prefs.currency));
 }
 
 // A tier start as its row shows it: whole hours in hr, anything else in min,
