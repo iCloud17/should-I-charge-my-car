@@ -244,6 +244,13 @@ export function savedCarNumbers(saved, getCar) {
   return out;
 }
 
+// The numbers a saved car shows once it is picked, by its chip or through
+// search: savedCarNumbers, and blank (NaN) for a figure neither the record nor
+// a dataset row holds, never the figure the previous car left on screen.
+export function shownCarNumbers(saved, getCar) {
+  return { ...Object.fromEntries(CAR_NUMBER_KEYS.map((k) => [k, NaN])), ...savedCarNumbers(saved, getCar) };
+}
+
 // What a COPY of a saved car starts from: the numbers this RECORD holds, and
 // its onboard maximum.
 //

@@ -84,6 +84,7 @@ const bestValueTip = Card.bestValueTip || (() => null);
 const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCost > 0 || maxCost > 0 || noted
   ? { ...noted, min: minCost > 0 ? minCost : null, max: maxCost > 0 ? maxCost : null } : null));
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
+const shownCarNumbers = MyCars.shownCarNumbers || savedCarNumbers;
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
 const committedFieldText = UI.committedNumText
   ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, prefs.currency)
@@ -965,11 +966,7 @@ function switchToMyCar(id) {
     if (prefs.carId === CUSTOM_CAR_ID) prefs.customName = saved.name || "";
     $("carSearch").value = saved.carId === CUSTOM_CAR_ID ? "My own car" : (saved.label || "");
   }
-  // Every number comes from this car. One the record does not hold and no
-  // dataset row fills (a custom car saved with a field blank) shows blank, not
-  // the figure the previous car left in the field.
-  const blank = Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN]));
-  prefs = { ...prefs, ...blank, ...savedCarNumbers(saved, getCar) };
+  prefs = { ...prefs, ...shownCarNumbers(saved, getCar) };
   savePrefs(prefs);
 
   $("carName").textContent = carSummaryText(saved, car);
@@ -1889,16 +1886,12 @@ function setCar(car) {
 // the nickname, and reveal the numbers so the user can enter their own.
 function setCustomCar() {
   prefs.carId = CUSTOM_CAR_ID;
-  // Restore this custom car's saved numbers if we have them; otherwise keep
-  // whatever's showing so the user can adjust from there.
-  //
-  // The saved record answers first, and it answers nothing when the user has
-  // never edited a custom car, because it has no dataset row to inherit from.
-  // That is the same silence carOverrides gives in the same situation, which is
-  // what makes swapping the source here invisible. The override stays the
-  // fallback for a selection the store could not represent.
+  // A saved custom car shows its own numbers, as switching to its chip does.
+  // A new one keeps whatever's showing (or the legacy override, for a selection
+  // the store could not represent) so the user can adjust from there.
   const { saved, wrote } = selectMyCar(CUSTOM_CAR_ID);
-  const ov = saved ? savedCarNumbers(saved, getCar) : (prefs.carOverrides ? prefs.carOverrides[CUSTOM_CAR_ID] : null);
+  const ov = saved ? null : (prefs.carOverrides ? prefs.carOverrides[CUSTOM_CAR_ID] : null);
+  if (saved) prefs = { ...prefs, ...shownCarNumbers(saved, getCar) };
   if (ov) {
     if (Number.isFinite(ov.mpg)) prefs.mpg = ov.mpg;
     if (Number.isFinite(ov.miPerKwh)) prefs.miPerKwh = ov.miPerKwh;
