@@ -6,16 +6,28 @@
 // can't hold.
 //
 // Every network is a provider module with one contract, so another network
-// is one more file in PROVIDERS:
+// is one more file in PROVIDERS and in the two offline file lists.
+// test/stationPrice.test.mjs checks each one keeps it.
 //
-//   { id, label, recipient,          // recipient: who is told, in the consent text
-//     sends: { nearby, link },       // what each lookup sends, in plain words
+//   { id, label,                     // label: the network's name on screen
+//     recipient,                     // who is told, in the consent text
+//     servers?, area?,               // where a nearby search goes and works, as the
+//                                    // consent says it ("US and Canada")
 //     can: { nearby, link },
-//     covers(here),                  // nearby only: whether it serves this point
-//     linkStation(text) -> ref|null, // a station link, read on the phone
-//     nearby(here, { signal }) -> { stations, partial }
-//     stationInfo(ref, { signal }) -> info     // throws LookupError
+//     covers(here),                  // nearby: whether it is asked about this point
+//     inArea?(here),                 // in its area with its servers off: "not here yet"
+//     linkStation(text) -> ref|null, // link: a pasted station link, read on the phone
+//     nearby(here, { signal, allowed }) -> { stations, partial }
+//                                    // asks allowed() before every send
+//     stationInfo(ref, { signal }) -> info
 //     quote(info, { choices }) -> quote }      // see chargepoint.js quote()
+//
+// A ref is { provider: id, id }, plus anything the provider needs to find it
+// again. A listed station is a ref with site, label, address, km, powerKw, dc
+// and network. A failed request throws an error whose kind is "offline",
+// "slow", "busy" or "invalid" to be told so (see chargepoint.js LookupError);
+// any other reads as an answer that couldn't be read. The consent text says a
+// nearby search sends the approximate location and a pick the charger's number.
 //
 // A provider checks its own network's answers; nothing here reads a raw one.
 

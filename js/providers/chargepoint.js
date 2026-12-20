@@ -20,7 +20,6 @@ import { moneyText, SYMBOL_OF_ISO } from "../currency.js";
 export const id = "chargepoint";
 export const label = "ChargePoint";
 export const recipient = "ChargePoint";
-export const sends = { nearby: "your approximate location", link: "the charger's number" };
 // Where the asking goes and where it works, in the words the consent uses.
 export const servers = "ChargePoint's US and Canadian servers";
 export const area = "US and Canada";

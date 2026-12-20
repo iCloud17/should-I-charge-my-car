@@ -4,7 +4,13 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as cp from "../js/providers/chargepoint.js";
-import { planStationPrice, describeStationPlan, stationFromLink, nearbyProviders } from "../js/stationPrice.js";
+import {
+  PROVIDERS,
+  planStationPrice,
+  describeStationPlan,
+  stationFromLink,
+  nearbyProviders,
+} from "../js/stationPrice.js";
 import {
   CONSENT_KEY,
   CHOICES_KEY,
@@ -192,6 +198,35 @@ test("the registry finds the provider for a link and for a place", () => {
     "California is covered",
   );
   assert.deepEqual(nearbyProviders({ lat: 51.5, lon: -0.12 }), [], "London isn't, so nothing is asked");
+});
+
+// The lookup asks every network the same questions, and a network missing an
+// answer would only fail when someone taps. stationPrice.js lists the contract.
+test("every network answers each question the lookup asks it", () => {
+  const ids = PROVIDERS.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, "two networks share an id, so consent or a link goes to the wrong one");
+  const nowhere = { lat: 0, lon: 0 };
+  for (const p of PROVIDERS) {
+    const who = p.id || "a network";
+    assert.ok(typeof p.id === "string" && p.id, `${who} has no id to keep its consent under`);
+    for (const name of ["label", "recipient"]) {
+      assert.ok(typeof p[name] === "string" && p[name], `${who} has no ${name}, so the screen names no one`);
+    }
+    for (const name of ["servers", "area"]) {
+      if (name in p) assert.ok(typeof p[name] === "string" && p[name], `${who}'s ${name} reads blank in the consent`);
+    }
+    assert.ok(p.can?.nearby || p.can?.link, `${who} can be reached by neither a search nor a link`);
+    if (p.can.nearby) {
+      assert.equal(typeof p.covers(nowhere), "boolean", `${who} can't say whether to search a place`);
+      assert.equal(typeof p.nearby, "function", `${who} offers a nearby search it can't run`);
+      if ("inArea" in p) assert.equal(typeof p.inArea(nowhere), "boolean", `${who} can't say where it works`);
+    }
+    if (p.can.link) assert.equal(p.linkStation("no link here"), null, `${who} found a station in text with no link`);
+    assert.equal(typeof p.stationInfo, "function", `${who} can't fetch the charger a user picks`);
+    const empty = p.quote({}, {});
+    assert.equal(empty.status, "invalid", `${who} read a price out of an empty answer`);
+    assert.ok(Array.isArray(empty.choices), `${who}'s quote has no choices list, which the lookup reads`);
+  }
 });
 
 // --- Consent and remembered answers ---------------------------------------------------------
