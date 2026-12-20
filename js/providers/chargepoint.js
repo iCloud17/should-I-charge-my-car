@@ -458,7 +458,7 @@ function sumTimeParts(parts) {
 // - read: the price items, as readPriceText returns them for a screenshot.
 // - complete: per part (energy, session, time, limits), whether a part this
 //   answer doesn't list costs nothing, so the calculator's old entry is
-//   replaced. For limits: no minimum listed means there is none.
+//   replaced. For limits: no minimum or session maximum listed means none.
 // - missing: paid parts that can't be entered and may apply from the start,
 //   shown with what ChargePoint lists, never filled as anything.
 export function quote(info, { choices = {} } = {}) {

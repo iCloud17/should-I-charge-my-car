@@ -274,11 +274,21 @@ test("a station with only the network's fee lists its minimum once", () => {
 
 // --- The Minimum cost box --------------------------------------------------------
 
-// ChargePoint lists every limit, so a charger with no minimum clears the last charger's minimum.
-test("a charger that lists no minimum clears the Minimum cost box", () => {
+// ChargePoint lists every limit, so a charger with none clears the last charger's limits.
+test("a charger that lists no limits clears both limit boxes", () => {
   const p = plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" } });
-  assert.equal(p.fill?.minCost, 0, "a minimum left from the last charger must not price this one");
-  assert.ok(describeStationPlan(p, "$").used.includes("Minimum cost: none"), "the preview should say Apply clears the minimum");
+  assert.deepEqual([p.fill?.minCost, p.fill?.maxCost], [0, 0], "limits left from the last charger must not price this one");
+  const used = describeStationPlan(p, "$").used;
+  assert.ok(used.includes("Minimum cost: none") && used.includes("Maximum cost: none"), "the preview should say Apply clears both limits");
+});
+
+// A session maximum is filled from the preview's limits; a maximum per some hours isn't one, so the box is cleared.
+test("only a per-session maximum keeps the Maximum cost box from clearing", () => {
+  const session = plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" }, maxFee: { amount: 10.25, unit: "SESSION" } });
+  assert.equal(session.fill?.maxCost, undefined, "the charger's own maximum fills the box, not a zero");
+  assert.ok(describeStationPlan(session, "$").used.some((l) => /10\.25/.test(l)), "the maximum should be listed with what Apply fills");
+  const period = plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" }, maxFee: { amount: 25, unit: "HOUR", duration: 300 } });
+  assert.equal(period.fill?.maxCost, 0, "a maximum per 5 hours can't go in a per-session box, so the last charger's must go");
 });
 
 // A listed minimum is filled from the preview's limits, so the plan must not zero it.
