@@ -128,3 +128,15 @@ test("a 404 stands even when an old copy is cached", async () => {
   sw.networkAnswers("guides/old-guide/", { ok: false, status: 404, name: "not found" });
   assert.equal((await answer).name, "not found", "a removed guide came back from the cache");
 });
+
+// --- Screenshots stay on the phone ---------------------------------------------
+//
+// Android's share sheet would POST a shared screenshot to the site, and Chrome
+// sends it to the network when the worker is slow to take it, so the app does
+// not offer one. A screenshot is picked or pasted, and read on the phone.
+
+// The app is not a share target, so a share sheet has nowhere to send a screenshot.
+test("the app offers no share target", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.share_target, undefined, "a share target would let Android post a screenshot to the site");
+});

@@ -126,13 +126,16 @@ const canSizeCharge = (m, drawKw) => m.batteryKwh > 0 && drawKw > 0;
 
 // What to add so the fees count, named for what is actually missing. A list
 // car always has a battery size, so there it is the charge power.
-function feesLeftOutHint(m, drawKw) {
+function sizingWanted(m, drawKw) {
   const battery = "your battery size under Adjust details";
   const power = "a charge power under Charger speed";
   const noBattery = !(m.batteryKwh > 0);
   const noPower = !(drawKw > 0);
-  const add = noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
-  return `Add ${add} to include the fees.`;
+  return noBattery && noPower ? `${battery} and ${power}` : noPower ? power : battery;
+}
+
+function feesLeftOutHint(m, drawKw) {
+  return `Add ${sizingWanted(m, drawKw)} to include the fees.`;
 }
 
 // Battery is already at (or above) the charge target - there's nothing to
@@ -208,12 +211,104 @@ function breakEvenSub(m, session, full, rateMode) {
   return `Break-even price. ${longer} and ${price} for a yes/no.`;
 }
 
+// The charger's minimum or maximum per session binds this charge: a total
+// under the minimum costs the minimum, one over the maximum costs the
+// maximum. The calculator applies neither, so a verdict would compare the
+// wrong price with gas. Null when neither binds or the charge isn't sized.
+export function limitBound(limits, session) {
+  if (!limits || !(session.kwhFromCharger > 0) || !Number.isFinite(session.totalCost)) return null;
+  const total = session.totalCost;
+  if (limits.min > 0 && total < limits.min - 0.005) return { kind: "min", amount: limits.min, total };
+  if (limits.max > 0 && total > limits.max + 0.005) return { kind: "max", amount: limits.max, total };
+  return null;
+}
+
+// The card while a limit binds: the bound leads, and no verdict is given.
+function limitCard(bound, { cur, session, drawKw }) {
+  const atLeast = bound.kind === "min";
+  return {
+    verdict: "none",
+    headline: `${atLeast ? "At least" : "At most"} ${money(bound.amount, cur)}`,
+    sub: atLeast
+      ? `This charger's minimum per session. This charge comes to ${money(bound.total, cur)}, so you'd pay the minimum. Charge longer to compare it with gas.`
+      : `This charger's maximum per session. This charge comes to ${money(bound.total, cur)}, so you'd pay the maximum, which the comparison with gas doesn't include.`,
+    detailLine: hiddenLine(),
+    timeline: Number.isFinite(session.minutes) && session.minutes > 0
+      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
+      : hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: bound,
+  };
+}
+
+// A minimum or maximum the user chose to apply without (the screenshot showed
+// one we couldn't read, or two that contradict each other) can turn the
+// verdict one way only: a minimum can only add to the cost, so "Use gas"
+// stands, while "Charge it" or a toss-up may not; a maximum can only take
+// away, the other way round. Where the verdict could turn, the card says what
+// the limit would have to be for charging to cost less than gas, from the
+// break-even price, instead of a verdict. With both unknown, either way could
+// turn; with the charge unsized there is no total to compare. Against free
+// gas charging can't win whatever the limits, so the verdict stands. Null
+// when nothing turns.
+function unreadLimitAt(limits, v, be, sized) {
+  const kinds = [].concat(limits?.unread ?? []);
+  if (!kinds.length || !(be > 0)) return null;
+  const floor = kinds.includes("floor");
+  const cap = kinds.includes("cap");
+  if (!sized) return floor && cap ? "both" : floor ? "floor" : "cap";
+  if (floor && cap) return "both";
+  if (floor && v !== "gas") return "floor";
+  if (cap && v !== "worth") return "cap";
+  return null;
+}
+
+function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
+  const sized = session.kwhFromCharger > 0 && Number.isFinite(session.totalCost);
+  const total = session.totalCost;
+  const under = be * session.kwhFromCharger;
+  const what = kind === "floor" ? "minimum" : kind === "cap" ? "maximum" : "minimum and maximum";
+  const tossUp = sized && kind !== "both" && (v === "close" || (kind === "floor" ? total >= under : total <= under));
+  const canSize = m.batteryKwh > 0 && drawKw > 0;
+  const sub = !sized
+    ? canSize
+      ? `We couldn't read this charger's ${what}, and this charge couldn't be priced in full. Check the charger's prices.`
+      : `We couldn't read this charger's ${what}, so its price per kWh alone can't say whether this beats gas. Add ${sizingWanted(m, drawKw)} to price the whole charge.`
+    : kind === "both"
+      ? `This charge comes to ${money(total, cur)}, not counting this charger's minimum and maximum, which we couldn't be sure of. It costs less than gas if the session comes to under ${money(under, cur)}; check them on the charger's screen or app.`
+      : tossUp
+        ? `This charge comes to ${money(total, cur)}, about the same as gas. This charger's ${what}, which we couldn't read, can only ${kind === "floor" ? "add to" : "lower"} it.`
+        : `Charging costs less than gas if this charger's ${what} is under ${money(under, cur)}. This charge comes to ${money(total, cur)}${kind === "floor" ? "" : " before the maximum"}; we couldn't read the ${what}, so check it on the charger's screen or app.`;
+  return {
+    verdict: "none",
+    headline: tossUp
+      ? kind === "floor" ? "\u2248 Toss-up, or gas" : "\u2248 Toss-up, or charge it"
+      : kind === "both" ? "Check the limits" : `Check the ${what}`,
+    sub,
+    detailLine: hiddenLine(),
+    timeline: Number.isFinite(session.minutes) && session.minutes > 0
+      ? { hidden: false, text: `Est. ${formatDuration(session.minutes)} to ${Math.round(session.soc)}% at ${numText(drawKw, 2)} kW` }
+      : hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind: "unread", limit: kind === "both" ? ["floor", "cap"] : [kind] },
+  };
+}
+
 export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
     effective, showEffective, inclNote, rateMode, schedule, hasTimeTiers,
-    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut,
+    worthLimitMin, fullNotWorth, tip, showBriefly, now, carChosen, feesLeftOut, limits = null,
   } = model;
+  const bound = limitBound(limits, session);
 
   if (!Number.isFinite(be)) {
     const haveCar = Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh);
@@ -227,6 +322,7 @@ export function cardFor(model) {
     }
     if (costable && hasRate && buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
     if (hasRate && chargeIsSized) {
+      if (bound) return limitCard(bound, model);
       // No gas price means no verdict, but the cost of the stop never needed one.
       return {
         verdict: "none",
@@ -292,8 +388,11 @@ export function cardFor(model) {
 
   if (nothingToCharge(m)) return nothingToChargeCard(m, true, showBriefly);
   if (buysNoEnergy(session, full)) return noChargeSelectedCard(showBriefly);
+  if (bound) return limitCard(bound, model);
 
   const v = verdict(effective, be);
+  const unread = unreadLimitAt(limits, v, be, session.kwhFromCharger > 0 && Number.isFinite(session.totalCost));
+  if (unread) return unreadLimitCard(unread, v, model);
 
   // Layman framing: the gas price that would cost the same per mile, plus how
   // much cheaper/pricier charging is per mile. Everyone intuits gas prices.

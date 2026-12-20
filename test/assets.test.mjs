@@ -137,6 +137,73 @@ function bodyOf(src, name) {
   return s.slice(start, s.indexOf("\n}", start));
 }
 
+// The screenshot feature loads on its own. The service worker may serve one
+// module from the network and another from an older release's cache, and an
+// import the older file lacks fails the whole graph it is in, so a static
+// import would let a stale copy stop the calculator, not just the feature.
+test("main.js loads the screenshot feature on its own", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr)\.js["']/,
+    "main.js imports the screenshot feature statically, so a stale copy of it can stop the whole app loading");
+  assert.match(src, /import\(\s*["']\.\/shotImport\.js["']\s*\)[\s\S]{0,600}?\.catch\(/,
+    "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
+});
+
+// A charger's minimum or maximum makes every "stop here" tip unsafe: a short
+// stop under the minimum costs the minimum. render() must skip them.
+test("the best-value and worth-limit tips are off while a limit is known", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "render");
+  assert.match(body, /const tip = limits \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a minimum or maximum");
+  assert.match(body, /worthLimitMin = !limits && /, "render() offers a worth-it limit even when the charger has a minimum or maximum");
+});
+
+// An older cached cardUi.js ignores a charger's limits and would show a verdict
+// the minimum overturns, so the feature only loads beside one that has them.
+test("the screenshot feature loads only beside a result card that knows limits", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.match(src, /typeof Card\.limitBound === "function"\) import\("\.\/shotImport\.js"\)/, "main.js loads the feature without checking cardUi.js can show its limits");
+});
+
+// The feature's block starts hidden, so a copy that fails to load leaves no dead button.
+test("the screenshot block starts hidden until its module loads", () => {
+  assert.match(read("../index.html"), /<div class="shot" id="shotImport" hidden>/, "#shotImport must start hidden in index.html");
+});
+
+// Reset everything ends a filled price's undo and any open preview, as it does New charger's.
+test("Reset everything drops the price undo and closes the preview", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "resetEverything");
+  assert.match(body, /priceUndo = null;/, "after Reset, Undo would bring back the charger Reset cleared");
+  assert.match(body, /pricePreviewApi\?\.reset\(\);/, "after Reset, a preview still open could fill the cleared charger");
+  assert.ok(body.search(/pricePreviewApi\?\.reset\(\);/) < body.search(/^\s*boot\(\);$/m), "the preview must end before boot() paints the fresh calculator");
+});
+
+// main.js renders with an index.html cached from before #priceNote existed.
+test("the result's price note is optional in the page", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.doesNotMatch(src, /\$\("priceNote"\)\./, "using #priceNote without checking it exists throws on an older cached page");
+});
+
+const lookbehinds = (src) => stripComments(src).match(/\(\?<[=!]/g) ?? [];
+
+// A regex lookbehind is Safari 16.4. Unlike a missing method it fails when the
+// module is PARSED (a literal) or first run (new RegExp), and every module here
+// is part of start-up, so one would stop the whole calculator loading on an
+// older iPhone, not just the feature that used it.
+test("no module uses a regex lookbehind", () => {
+  // Guard on the guard: both kinds are caught, a named group is not.
+  assert.equal(lookbehinds("const r = /(?<![A-Z])x/;").length, 1);
+  assert.equal(lookbehinds("const r = new RegExp(`(?<=\\$)\\d`);").length, 1);
+  assert.equal(lookbehinds("const r = /(?<year>\\d{4})/;").length, 0);
+
+  for (const rel of moduleGraph()) {
+    assert.deepEqual(
+      lookbehinds(readFileSync(new URL(rel, REPO), "utf8")),
+      [],
+      `${rel} uses a regex lookbehind, which stops the app loading on Safari < 16.4: check the character before the match instead`,
+    );
+  }
+});
+
 // <dialog> is Firefox 98 and Safari 15.4. showModal() is only reached from a
 // click, so a missing method costs one control rather than the page, but it
 // cost it SILENTLY: no question asked, no car removed, no reason given. The
