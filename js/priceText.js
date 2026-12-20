@@ -135,7 +135,12 @@ function firstMatch(text, re, notAfter) {
   return null;
 }
 
-const toNumber = (s) => Number(String(s).replace(/[Oo]/g, "0").replace(",", "."));
+// "1,500" is a thousand and a half in one country and one and a half in
+// another, so a lone comma before three digits is not read as either.
+const toNumber = (s) => {
+  const t = String(s).replace(/[Oo]/g, "0");
+  return /^[1-9]\d{0,2},\d{3}$/.test(t) ? NaN : Number(t.replace(",", "."));
+};
 const minutesOf = (n, unit) => (/^h/i.test(unit) ? n * 60 : n);
 
 // Minutes after midnight for "4:00 PM", "16:00", "4pm", "midnight", "noon".

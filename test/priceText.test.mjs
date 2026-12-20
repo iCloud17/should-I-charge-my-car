@@ -580,6 +580,15 @@ test("the tier after an idle fee is still the idle fee", () => {
   assert.equal(plan.fill?.timeTiers, undefined, "$5.00/hr after a parking fee must not become station time from the start");
 });
 
+// "¥1,500" is fifteen hundred yen, not one and a half, so a grouped amount must never be filled as a decimal.
+test("a thousands-grouped amount is not filled as a decimal", () => {
+  const capped = planFor("Energy ¥55/kWh\nMaximum cost ¥1,500/session", "¥");
+  assert.notEqual(sessionLimits(capped)?.max, 1.5, "a ¥1,500 maximum was filled as ¥1.50");
+  assert.ok(capped.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+  assert.notEqual(planFor("Energy ₩300/kWh\nSession fee ₩1,000", "₩").fill?.sessionFee, 1, "a ₩1,000 session fee was filled as ₩1");
+  assert.equal(planFor("Energy 0,590 €/kWh", "€").fill?.yourRate, 0.59, "a decimal comma after a zero is still a decimal");
+});
+
 // "All days" is every session; a week's, a month's, a night's or an idle fee's limit is not.
 test("a limit for all days is a session's, and one for a longer period or an idle fee is not", () => {
   assert.deepEqual(sessionLimits(planFor("Energy $0.30/kWh\nAll days minimum $3.25/session")), { min: 3.25, max: null }, "all days means every session");
