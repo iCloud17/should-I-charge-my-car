@@ -2828,11 +2828,6 @@ function setupUpdateWatch() {
 }
 
 async function init() {
-  // A field can be typed into while the car list loads, and boot() paints the
-  // stored values over every field, so what was typed is put back after it.
-  const typedEarly = new Map();
-  const noteTyping = (e) => { if (e.target.id) typedEarly.set(e.target.id, e.target.value); };
-  document.addEventListener("input", noteTyping, true);
   await loadCars();
   // Read again: another tab may have run the battery fix while the car list
   // loaded, and this tab's first render would save the old numbers back.
@@ -2840,11 +2835,12 @@ async function init() {
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
   setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   attachEvents();
+  // The boxes can be typed into from the first paint, before this file or the
+  // car list has loaded, and boot() paints the stored values over them, so a
+  // box that no longer holds its HTML default gets what was typed back.
+  const typedEarly = [...document.querySelectorAll("input[inputmode]")].filter((el) => el.value !== el.defaultValue).map((el) => [el, el.value]);
   boot();
-  document.removeEventListener("input", noteTyping, true);
-  for (const [id, value] of typedEarly) {
-    const el = $(id);
-    if (!el) continue;
+  for (const [el, value] of typedEarly) {
     el.value = value;
     el.dispatchEvent(new Event("input", { bubbles: true }));
   }
