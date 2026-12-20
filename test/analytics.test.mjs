@@ -50,8 +50,7 @@ test("track refuses a name that was built rather than written, and never retries
   globalThis.goatcounter = gc;
   const nickname = "Priya's Volt";
   assert.equal(track(`car-${nickname}`), true, "a refused name must read as handled, not as not-yet-loaded");
-  assert.equal(track(`car-${nickname}`), true);
-  assert.equal(track(["car", nickname].join("-")), true);
+  assert.equal(track(["car", nickname].join("-")), true, "a joined name must be refused like a template one");
   assert.deepEqual(gc.calls, [], "a user's car name reached GoatCounter");
 
   // `true` is what stops trackWhenReady polling for a name it will never send.
