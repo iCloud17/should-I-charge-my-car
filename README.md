@@ -82,6 +82,20 @@ npm run e2e                                       # browser tests (e2e/), in hea
 
 Vanilla HTML, CSS, and JavaScript (ES modules). No framework, no build, no backend. Installable offline PWA, hostable free on GitHub Pages.
 
+### Code layout
+
+Plain functions in ES modules, no classes:
+
+- **Rules**, tested in `test/` without a browser: the cost math (`calc.js`), units, storage, the car dataset and saved cars (`cars.js`, `myCars.js`), what the result card and saved-car controls show (`cardUi.js`, `myCarsUi.js`), and price reading (`priceText.js`).
+- **Components**: a function wires one piece of the page and returns a small handle, as `createDropdown` (`dropdown.js`) and `initCarPicker` (`carPicker.js`) do.
+- **On-demand features**: screenshot reading (`shotImport.js`) and station prices (`nearImport.js`) load on their own, so a failure there leaves the calculator working.
+- **`main.js`** reads the form, runs the rules, paints the result, and wires the events.
+
+Two rules come from the offline service worker, and `test/assets.test.mjs` checks the first:
+
+1. Every file the app loads is listed in `service-worker.js` (`ASSETS`) and in `js/updateWatch.js` (`REFRESH_FILES`).
+2. New exports go in a new file. On a weak signal the worker can serve one module fresh and another from an older cache, and a named import the older file lacks stops the app.
+
 Designed and built with [GitHub Copilot](https://github.com/features/copilot).
 
 ## Car data
