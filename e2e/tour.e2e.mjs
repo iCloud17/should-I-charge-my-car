@@ -107,6 +107,26 @@ test("saved cars can be added, named, switched and removed", async () => {
   assert.equal(await chips.count(), 1, "the saved row survives a reload");
 });
 
+// A saved car tapped while the search list is open closes the list, and a later
+// Escape goes back to that car, not the one the user left.
+test("switching cars with the search list open closes it", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await page.click("#addCarBtn");
+  await pickCar(page, OWN_CAR);
+  await page.click("#addCarBtn");
+  await page.click("#carSearch");
+  await page.keyboard.type("rav");
+  assert.equal(await isShown(page, "myCarsActions"), false, "Add and Remove stayed reachable under the open list");
+  // el.click() leaves focus in the field, as a tap on a button does in Safari.
+  await page.locator("#myCarsRow .my-cars__chip", { hasText: "Prius" }).evaluate((el) => el.click());
+  assert.equal(await isShown(page, "carResults"), false, "switching cars left the search list open");
+  assert.equal(await isShown(page, "myCarsActions"), true, "the switch left Add and Remove out of reach");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Escape");
+  assert.match(await val(page, "carSearch"), /Prius/, "Escape went back to the car the user had just left");
+});
+
 // Reset everything returns the page to a first visit, saved cars included.
 test("reset everything starts over", async () => {
   const { page } = await app.open();

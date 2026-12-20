@@ -37,6 +37,7 @@ const ASSETS = [
   "./js/editorRows.js",
   "./js/dropdown.js",
   "./js/updateWatch.js",
+  "./js/carPicker.js",
   "./js/carSearch.js",
   "./js/shotImport.js",
   "./js/pricePreview.js",

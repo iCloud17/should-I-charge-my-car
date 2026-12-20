@@ -43,7 +43,6 @@ import {
   addControlLabel,
   showsChipRow,
   showsRemoveLink,
-  showsCarListActions,
   showsNameField,
   buildChips,
   chipBaseLabel,
@@ -52,7 +51,6 @@ import {
   copyBaseName,
   takenCarNames,
   nextCopyName,
-  pickerOpenQuery,
   nextChipIndex,
   addRefusalMessage,
   addWriteFailedMessage,
@@ -75,7 +73,7 @@ import {
   resetConfirmQuestion,
   resetDoneMessage,
 } from "./myCarsUi.js";
-import { $, parseNum, money, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
+import { $, parseNum, money, describedByWith } from "./ui.js";
 import * as UI from "./ui.js";
 import {
   cardFor,
@@ -104,7 +102,7 @@ import {
 } from "./editorRows.js";
 import { createDropdown } from "./dropdown.js";
 import { setupUpdateWatch } from "./updateWatch.js";
-import { filterCars } from "./carSearch.js";
+import { initCarPicker } from "./carPicker.js";
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -1723,105 +1721,6 @@ function setCustomCar() {
   $("mpg").focus();
 }
 
-// --- Searchable car picker (typeahead over the bundled dataset) ---
-// A combobox, not a menu: focus stays in the text field, so the active row is
-// tracked by hand and published as aria-activedescendant (unlike dropdown.js).
-const carOptionId = (i) => `carOption-${i}`;
-// -1 when no row is active. Mouse hover deliberately does not move it.
-let carActiveIndex = -1;
-// The text Escape puts back, sampled only on focus and close. Not on open:
-// typing opens the list after the keystroke is already in the value.
-let carRestoreValue = "";
-// The pending deferred close from a blur, held so a refocus can cancel it.
-let carBlurTimer = null;
-
-function carOptionEls() {
-  return [...$("carResults").querySelectorAll(".combo__item")];
-}
-
-// The attribute a screen reader follows and the styling, set together so they cannot drift.
-function setCarActive(index) {
-  const items = carOptionEls();
-  carActiveIndex = index >= 0 && index < items.length ? index : -1;
-  items.forEach((li, i) => {
-    const on = i === carActiveIndex;
-    li.classList.toggle("combo__item--active", on);
-    li.setAttribute("aria-selected", on ? "true" : "false");
-  });
-  const active = carActiveIndex >= 0 ? items[carActiveIndex] : null;
-  if (!active) {
-    $("carSearch").removeAttribute("aria-activedescendant");
-    return;
-  }
-  $("carSearch").setAttribute("aria-activedescendant", active.id);
-  // "nearest" scrolls the 46vh results panel and leaves the page alone.
-  active.scrollIntoView({ block: "nearest" });
-}
-
-// Hidden, not disabled, so the row leaves the tab order (see showsCarListActions).
-// Only the row is written here; renderMyCars owns the controls' own flags.
-function paintCarListActions(listOpen) {
-  const row = $("myCarsActions");
-  // Focus cannot stay on a row about to be display:none; the open list belongs to the search field.
-  if (listOpen && row.contains(document.activeElement)) $("carSearch").focus();
-  row.hidden = !showsCarListActions(listOpen);
-}
-
-function renderCarResults(query) {
-  const ul = $("carResults");
-  ul.innerHTML = "";
-
-  const custom = document.createElement("li");
-  custom.className = "combo__item combo__item--custom";
-  custom.id = carOptionId(0);
-  custom.dataset.id = CUSTOM_CAR_ID;
-  custom.setAttribute("role", "option");
-  custom.setAttribute("aria-selected", "false");
-  custom.textContent = "\u270F\uFE0F My own car (enter numbers)";
-  ul.appendChild(custom);
-
-  const results = filterCars(getCars(), query);
-  results.forEach((car, i) => {
-    const li = document.createElement("li");
-    li.className = "combo__item";
-    li.id = carOptionId(i + 1); // the custom row is always option 0
-    li.dataset.id = car.id;
-    li.setAttribute("role", "option");
-    li.setAttribute("aria-selected", "false");
-    li.textContent = carLabel(car);
-    ul.appendChild(li);
-  });
-  if (!results.length && query.trim()) {
-    const none = document.createElement("li");
-    none.className = "combo__none";
-    // A listbox may only hold options, so this message is a disabled one,
-    // without .combo__item so the arrow keys skip it.
-    none.setAttribute("role", "option");
-    none.setAttribute("aria-disabled", "true");
-    none.setAttribute("aria-selected", "false");
-    // Points at the custom row above, in the same words as the (i) note.
-    none.textContent = "No match. Pick \u201cMy own car\u201d at the top to enter your own.";
-    ul.appendChild(none);
-  }
-
-  ul.hidden = false;
-  $("carSearch").setAttribute("aria-expanded", "true");
-  paintCarListActions(true);
-  // The rows underneath just changed, so any previously active one is gone.
-  setCarActive(-1);
-}
-
-function hideCarResults() {
-  $("carResults").hidden = true;
-  $("carSearch").setAttribute("aria-expanded", "false");
-  paintCarListActions(false);
-  // An active option in a hidden listbox points a screen reader at a row it cannot reach.
-  $("carSearch").removeAttribute("aria-activedescendant");
-  carActiveIndex = -1;
-  // Whatever the field reads now is the baseline the next search starts from.
-  carRestoreValue = $("carSearch").value;
-}
-
 // --- Events ---
 let copyToastTimer = null;
 
@@ -2143,69 +2042,16 @@ function attachEvents() {
   wireInfo("maxCostInfoBtn", "maxCostInfoNote");
   wireInfo("taxInfoBtn", "taxInfoNote");
 
-  // Bookkeeping only: opening here hid the actions row for a Tab passing through.
-  $("carSearch").addEventListener("focus", (e) => {
-    track("car-search-focused"); // diagnostic: did they engage the first step at all?
-    // A pending blur close would shut the list mid-typing and bank a half query.
-    clearTimeout(carBlurTimer);
-    // boot() fills this field without a close, so first focus banks that label.
-    carRestoreValue = e.target.value;
-    e.target.select();
-  });
-
-  // Click, type or arrow to open. Click also fires on tap.
-  $("carSearch").addEventListener("click", (e) => {
-    if ($("carResults").hidden) renderCarResults(pickerOpenQuery(e.target.value));
-  });
-  $("carSearch").addEventListener("input", (e) => renderCarResults(e.target.value));
-  // Deferred so a mousedown on a row lands before the list goes away.
-  $("carSearch").addEventListener("blur", () => {
-    carBlurTimer = setTimeout(hideCarResults, 120);
-  });
-
-  // One commit path for mouse and keyboard. Enter keeps focus in the field so
-  // a keyboard user is not dropped on <body>.
-  const chooseCarOption = (li, { keepFocus = false } = {}) => {
-    const id = li?.dataset.id;
-    if (!id) return;
-    if (id === CUSTOM_CAR_ID)
-      setCustomCar(); // this one moves focus to mpg on purpose
-    else {
-      const car = getCar(id);
-      if (car) setCar(car);
-    }
-    hideCarResults();
-    if (!keepFocus) $("carSearch").blur();
-  };
-
-  $("carResults").addEventListener("mousedown", (e) => {
-    const li = e.target.closest(".combo__item");
-    if (!li) return;
-    e.preventDefault(); // select before the input's blur hides the list
-    chooseCarOption(li);
-  });
-
-  // renderCarResults and hideCarResults stay the only writers of aria-expanded.
-  $("carSearch").addEventListener("keydown", (e) => {
-    const closed = $("carResults").hidden;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault(); // otherwise the caret jumps to one end of the text
-      if (closed) renderCarResults(pickerOpenQuery(e.target.value));
-      setCarActive(nextOptionIndex(carActiveIndex, carOptionEls().length, e.key));
-    } else if (e.key === "Enter") {
-      const action = enterAction(!closed, carActiveIndex);
-      if (action === "ignore") return;
-      e.preventDefault();
-      // Nothing active means a soft keyboard (no arrow keys), so just close the list.
-      if (action === "close") hideCarResults();
-      else chooseCarOption(carOptionEls()[carActiveIndex], { keepFocus: true });
-    } else if (e.key === "Escape") {
-      if (closed) return;
-      e.preventDefault();
-      e.target.value = carRestoreValue;
-      hideCarResults();
-    }
-    // Home and End stay with the text caret.
+  const carPicker = initCarPicker({
+    cars: getCars,
+    onPick: (id) => {
+      if (id === CUSTOM_CAR_ID)
+        setCustomCar(); // this one moves focus to mpg on purpose
+      else {
+        const car = getCar(id);
+        if (car) setCar(car);
+      }
+    },
   });
 
   // Never assigns the field's value while the user types; writeDisplayValues
@@ -2246,11 +2092,10 @@ function attachEvents() {
     if (!chip) return;
     // Close the picker here: a chip may take no focus, so no blur close comes.
     // Close after the switch so the Escape value banks the new label.
-    clearTimeout(carBlurTimer); // the blur this click caused; its close is now redundant
     // Counted where a user switches, not in switchToMyCar, which removal also calls.
     trackWhenReady("cars-switched");
     switchToMyCar(chip.dataset.myCarId);
-    hideCarResults();
+    carPicker.close();
   });
 
   // Arrows move and select (radiogroup default): at most five cars, and the
