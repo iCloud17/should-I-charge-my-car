@@ -684,7 +684,8 @@ export function speedSummary(fieldKw, presets) {
 export function chargeForSlider(fullChargeMin, curMin, hasTimeFee, durTiers = []) {
   const max = Math.max(1, Math.round(fullChargeMin));
   const value = curMin >= fullChargeMin ? max : Math.max(0, Math.min(max, Math.round(curMin)));
-  const pricierLater = (durTiers ?? []).some((t) => t.start > curMin && t.rate > rateAtElapsed(durTiers, curMin));
+  const now = rateAtElapsed(durTiers, curMin);
+  const pricierLater = (durTiers ?? []).some((t) => t.start > curMin && t.start < fullChargeMin && rateAtElapsed(durTiers, t.start) > now);
   return {
     max,
     value,
