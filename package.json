@@ -6,7 +6,12 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
-    "lint": "npx --yes @biomejs/biome@2.6.11 check .",
-    "format": "npx --yes @biomejs/biome@2.6.11 format --write ."
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "e2e": "node --test --test-concurrency=1 \"e2e/*.e2e.mjs\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "playwright-core": "1.66.1"
   }
 }

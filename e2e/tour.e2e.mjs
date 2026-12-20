@@ -1,0 +1,278 @@
+// A tour of each feature on the page, checked by what the user sees and what a
+// reload keeps. These guard the wiring in js/main.js while it is reorganised.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  answerDialog,
+  fillRow,
+  isShown,
+  OWN_CAR,
+  openDetails,
+  PRIUS,
+  pasteStation,
+  pickCar,
+  pickFromMenu,
+  station,
+  text,
+  type,
+  useApp,
+  VERDICT,
+  val,
+} from "./app.mjs";
+
+const app = useApp();
+
+// A listed car, a gas price and a flat rate give the hand-calculated verdict.
+test("a cheaper rate than break-even says Charge it", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await type(page, "yourRate", "0.25");
+  // Break-even 4 * 3.45 / 48 = $0.2875; $0.25 is 13% under it.
+  assert.match(await text(page, "headline"), /Charge it/, "the verdict is Charge it");
+  assert.match(await text(page, "detailLine"), /break-even \$0\.29\/kWh/, "the break-even is $0.29/kWh");
+});
+
+// The theme button steps auto, light, dark and the choice survives a reload.
+test("the theme button cycles and is remembered", async () => {
+  const { page } = await app.open();
+  const theme = () => page.$eval("html", (el) => el.dataset.theme);
+  await page.click("#themeToggle");
+  assert.equal(await theme(), "light", "the first tap picks light");
+  await page.click("#themeToggle");
+  assert.equal(await theme(), "dark", "the second tap picks dark");
+  assert.match(await page.getAttribute("#themeToggle", "aria-label"), /dark/i, "the button says dark");
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await theme(), "dark", "dark survives a reload");
+});
+
+// Choosing metric units converts the car's figures and is remembered.
+test("the units menu converts the figures and is remembered", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await pickFromMenu(page, "unitBtn", "Metric (L/100km)");
+  await openDetails(page, "tweak");
+  assert.match(await text(page, "mpgLabel"), /L\/100km/, "the gas box is labelled in L/100km");
+  // 48 mpg is 235.215 / 48 = 4.9 L/100km.
+  assert.equal(await val(page, "mpg"), "4.9", "48 mpg shows as 4.9 L/100km");
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await text(page, "unitBtn"), "L/100km", "the units survive a reload");
+});
+
+// Choosing a currency relabels the money boxes and is remembered.
+test("the currency menu relabels prices and is remembered", async () => {
+  const { page } = await app.open();
+  await pickFromMenu(page, "currencyBtn", "Euro");
+  assert.match(await text(page, "gasPriceLabel"), /€/, "the gas price is in euros");
+  assert.match(await text(page, "yourRateLabel"), /€\/kWh/, "the energy rate is in euros");
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await text(page, "currencyBtn"), "€", "the currency survives a reload");
+});
+
+// The car search can be driven by keyboard alone.
+test("a car can be picked from the search with the keyboard", async () => {
+  const { page } = await app.open();
+  await openDetails(page, "carTile");
+  await page.click("#carSearch");
+  await page.keyboard.type("prius prime 2024");
+  // "My own car" is always the first option, so the Prius is the second.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.match(await text(page, "carName"), /Prius Prime/, "the tile names the picked car");
+  assert.equal(await isShown(page, "carResults"), false, "the list closes after the pick");
+});
+
+// A car can be saved, named, switched away from and back to, and removed.
+test("saved cars can be added, named, switched and removed", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await page.click("#addCarBtn");
+  const chips = page.locator("#myCarsRow .my-cars__chip");
+  assert.equal(await chips.count(), 1, "the car appears in the saved row");
+  await pickCar(page, OWN_CAR);
+  await page.click("#addCarBtn");
+  assert.equal(await chips.count(), 2, "a second car joins the row");
+  await chips.filter({ hasText: "Prius" }).click();
+  assert.match(await text(page, "carName"), /Prius/, "tapping the chip switches back to it");
+  await page.fill("#carNickname", "Commuter");
+  await page.$eval("#carNickname", (el) => el.blur());
+  assert.match(await chips.filter({ hasText: "Commuter" }).textContent(), /Commuter/, "the chip shows the new name");
+  assert.match(await text(page, "carName"), /Commuter/, "the tile shows the new name");
+  await page.click("#removeCarBtn");
+  await answerDialog(page, "removeCarYes");
+  assert.equal(await chips.count(), 1, "removing leaves one car");
+  assert.doesNotMatch(await page.locator("#myCarsRow").textContent(), /Commuter/, "the removed car is gone");
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await chips.count(), 1, "the saved row survives a reload");
+});
+
+// Reset everything returns the page to a first visit, saved cars included.
+test("reset everything starts over", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await page.click("#addCarBtn");
+  await type(page, "gasPrice", "4");
+  await page.click("#resetBtn");
+  await answerDialog(page, "resetYes");
+  assert.equal(await text(page, "carName"), "Select your car", "no car is selected");
+  assert.equal(await isShown(page, "myCarsRow"), false, "no saved cars remain");
+  assert.notEqual(await val(page, "gasPrice"), "4", "the typed gas price is gone");
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await text(page, "carName"), "Select your car", "the reset survives a reload");
+});
+
+// New charger clears the charger's prices but keeps the car and gas price, and can be undone.
+test("new charger clears the charger and can be undone", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await type(page, "yourRate", "0.25");
+  await openDetails(page, "chargerFees");
+  await type(page, "sessionFee", "1");
+  await page.click("#newChargerBtn");
+  assert.equal(await val(page, "yourRate"), "", "the rate is cleared");
+  assert.equal(await val(page, "sessionFee"), "0", "the session fee is back to 0");
+  assert.equal(await val(page, "gasPrice"), "4", "the gas price is kept");
+  assert.match(await text(page, "carName"), /Prius/, "the car is kept");
+  await page.click("#chargerUndoBtn");
+  assert.equal(await val(page, "yourRate"), "0.25", "undo brings the rate back");
+  assert.equal(await val(page, "sessionFee"), "1", "undo brings the session fee back");
+});
+
+// A price looked up from a pasted station link fills the rate, and can be undone.
+test("a pasted station link fills the rate and can be undone", async () => {
+  const { ctx, page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await type(page, "yourRate", "0.40");
+  await pasteStation(ctx, page, station());
+  await page.locator("#shotUndoBtn").waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await val(page, "yourRate"), "0.1", "the looked-up rate is filled");
+  assert.match(await text(page, "headline"), /Charge it/, "the verdict uses it");
+  await page.click("#shotUndoBtn");
+  assert.equal(await val(page, "yourRate"), "0.4", "undo puts the typed rate back");
+});
+
+// Time-of-day pricing uses the period the clock is in.
+test("time-of-day pricing gives a verdict", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await page.click("#rateModeName-tod");
+  assert.equal(await isShown(page, "touEditor"), true, "the time-of-day editor opens");
+  const rows = await page.locator("#touRows .tou-rate").count();
+  for (let i = 0; i < rows; i++) await fillRow(page, "#touRows .tou-rate", i, "0.10");
+  assert.match(await text(page, "headline"), /Charge it/, "a cheap rate all day says Charge it");
+});
+
+// Pricing by duration uses its tiers.
+test("pricing by duration gives a verdict", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await page.click("#rateModeName-dur");
+  assert.equal(await isShown(page, "durEditor"), true, "the duration editor opens");
+  const rows = await page.locator("#durRows .dur-rate").count();
+  for (let i = 0; i < rows; i++) await fillRow(page, "#durRows .dur-rate", i, "0.80");
+  assert.match(await text(page, "headline"), /Use gas/, "an expensive rate throughout says Use gas");
+});
+
+// A tax row raises the session total by its percentage.
+test("a tax raises the total", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await type(page, "yourRate", "0.20");
+  const money = async () => Number((await text(page, "advTotal")).replace(/[^\d.]/g, ""));
+  const before = await money();
+  await openDetails(page, "chargerFees");
+  await page.click("#taxAdd");
+  await fillRow(page, "#taxRows .tax-pct", 0, "10");
+  const after = await money();
+  assert.ok(before > 0, "a total is shown before the tax");
+  assert.ok(Math.abs(after - before * 1.1) < 0.011, `the total rises by 10% (${before} to ${after})`);
+});
+
+// A charger speed preset sets the power and shows as chosen.
+test("a speed preset sets the charger power", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await openDetails(page, "speedSection");
+  const level1 = page.locator('#powerPresets .preset[data-kw="1.4"]');
+  await level1.click();
+  assert.equal(await val(page, "powerKw"), "1.4", "the power box shows 1.4 kW");
+  assert.equal(await level1.getAttribute("aria-pressed"), "true", "Level 1 shows as chosen");
+  assert.match(await text(page, "speedName"), /Level 1/, "the summary names Level 1");
+});
+
+// Starting from a fuller battery adds less range.
+test("the battery sliders change the range added", async () => {
+  const { page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await type(page, "yourRate", "0.20");
+  await openDetails(page, "advanced");
+  const before = await text(page, "advKwh");
+  await page.$eval("#startPct", (el) => {
+    el.value = "50";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.match(await text(page, "startPctOut"), /50/, "the slider shows 50%");
+  assert.notEqual(await text(page, "advKwh"), before, "the range added changes");
+});
+
+// An info button shows and hides its note.
+test("an info button toggles its note", async () => {
+  const { page } = await app.open();
+  await openDetails(page, "carTile");
+  await page.click("#carInfoBtn");
+  assert.equal(await isShown(page, "carInfoNote"), true, "the note opens");
+  assert.equal(await page.getAttribute("#carInfoBtn", "aria-expanded"), "true", "the button says it is open");
+  await page.click("#carInfoBtn");
+  assert.equal(await isShown(page, "carInfoNote"), false, "the note closes");
+});
+
+// Primary buttons and the update toast's action stay readable in both themes.
+test("action buttons reach 4.5:1 contrast in both themes", async () => {
+  const { page } = await app.open();
+  const ratios = await page.evaluate(() => {
+    const lum = (rgb) => {
+      const scale = rgb.startsWith("color(") ? 1 : 255;
+      const [r, g, b] = rgb
+        .replace(/^color\(srgb/, "")
+        .match(/[\d.]+/g)
+        .slice(0, 3)
+        .map((c) => {
+          const v = Number(c) / scale;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    };
+    const out = {};
+    for (const theme of ["dark", "light"]) {
+      document.documentElement.dataset.theme = theme;
+      for (const cls of ["btn btn--primary", "toast__action"]) {
+        const el = document.createElement("button");
+        el.className = cls;
+        el.textContent = "Apply";
+        document.body.append(el);
+        const cs = getComputedStyle(el);
+        out[`${theme} ${cls}`] = ratio(cs.color, cs.backgroundColor);
+        el.remove();
+      }
+    }
+    return out;
+  });
+  for (const [name, r] of Object.entries(ratios)) assert.ok(r >= 4.5, `${name} is ${r.toFixed(2)}:1`);
+});
+
+// A first visit with nothing entered decides nothing.
+test("an empty page gives no verdict", async () => {
+  const { page } = await app.open();
+  assert.doesNotMatch(await text(page, "headline"), VERDICT, "nothing is decided before any input");
+});
