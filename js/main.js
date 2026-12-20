@@ -228,6 +228,10 @@ function render() {
   // above, from Fees and the filled price.
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
+  // A price the user entered or added to station time counts only while its
+  // row still holds a price: cleared, it is not included again.
+  const cleared = (x) => (x.done === "entered" || x.done === "added") && !entryValid(x.done === "added" ? "time" : x.component);
+  if ((priceNotes.missing ?? []).some(cleared)) priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (cleared(x) ? { ...x, done: null } : x)) };
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
   // The longest you can charge while still beating gas, and whether even a short
