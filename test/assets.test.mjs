@@ -143,18 +143,18 @@ function bodyOf(src, name) {
 // import would let a stale copy stop the calculator, not just the feature.
 test("main.js loads the screenshot feature on its own", () => {
   const src = stripComments(read("../js/main.js"));
-  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr)\.js["']/,
-    "main.js imports the screenshot feature statically, so a stale copy of it can stop the whole app loading");
+  assert.doesNotMatch(src, /\bfrom\s*["']\.\/(?:shotImport|pricePreview|priceText|screenshotOcr|nearImport|stationPrice|consent|providers\/chargepoint)\.js["']/,
+    "main.js imports a price feature statically, so a stale copy of it can stop the whole app loading");
   assert.match(src, /import\(\s*["']\.\/shotImport\.js["']\s*\)[\s\S]{0,600}?\.catch\(/,
     "main.js must load shotImport.js with import() and catch a failure, so the calculator runs without it");
 });
 
-// A charger's minimum or maximum makes every "stop here" tip unsafe: a short
-// stop under the minimum costs the minimum. render() must skip them.
-test("the best-value and worth-limit tips are off while a limit is known", () => {
+// A charger's minimum or maximum, or a price it lists that isn't in the total,
+// makes every "stop here" tip unsafe. render() must skip them.
+test("the best-value and worth-limit tips are off while a limit or a missing price is known", () => {
   const body = bodyOf(stripComments(read("../js/main.js")), "render");
-  assert.match(body, /const tip = limits \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a minimum or maximum");
-  assert.match(body, /worthLimitMin = !limits && /, "render() offers a worth-it limit even when the charger has a minimum or maximum");
+  assert.match(body, /const tip = limits \|\| missingOpen\.length \? null : bestValueTip\(/, "render() offers a best-value tip even when the charger has a limit or a price not included");
+  assert.match(body, /worthLimitMin = !limits && !missingOpen\.length && /, "render() offers a worth-it limit even when the charger has a limit or a price not included");
 });
 
 // An older cached cardUi.js ignores a charger's limits and would show a verdict
@@ -162,6 +162,79 @@ test("the best-value and worth-limit tips are off while a limit is known", () =>
 test("the screenshot feature loads only beside a result card that knows limits", () => {
   const src = stripComments(read("../js/main.js"));
   assert.match(src, /typeof Card\.limitBound === "function"\) import\("\.\/shotImport\.js"\)/, "main.js loads the feature without checking cardUi.js can show its limits");
+});
+
+// Logical assignment (??=, ||=, &&=) needs Safari 14; the app still starts on older phones.
+test("no module uses logical assignment operators", () => {
+  for (const file of moduleGraph()) {
+    assert.doesNotMatch(stripComments(read(`../${file.replace(/^\.\//, "")}`)), /(?:\?\?|\|\||&&)=/, `${file} uses ??=, ||= or &&=, which older iPhones can't parse`);
+  }
+});
+
+// Text pasted on the page is offered to the link lookup before it is read as prices.
+test("pasted text is offered to the link lookup before it is read as prices", () => {
+  const body = bodyOf(stripComments(read("../js/shotImport.js")), "onPaste");
+  assert.match(body, /if \(!offerText\(text\)\) \{\s*switchTo\("shot"\);\s*readText\(/, "a pasted ChargePoint link must reach the link lookup before the screenshot reader");
+});
+
+// Starting one way of getting a price puts the other away first, before it takes its ticket.
+test("each way of getting a price puts the others away before it starts", () => {
+  const shot = stripComments(read("../js/shotImport.js"));
+  assert.match(bodyOf(shot, "pick"), /^function pick\(\) \{\s*switchTo\("shot"\);\s*const ticket = takeTicket\(\)/, "Read a screenshot must close the nearby list before its ticket");
+  assert.match(shot, /onSwitch\("shot", putAway\)/, "Find nearby price must be able to close a screenshot's preview");
+  const near = stripComments(read("../js/nearImport.js"));
+  assert.match(bodyOf(near, "find"), /^function find\(\) \{\s*switchTo\("near"\);/, "Find nearby price must close a screenshot's preview first");
+  assert.match(bodyOf(near, "takeLink"), /switchTo\("near"\);\s*endNear\(\);/, "a pasted link must close a screenshot's preview");
+  assert.match(near, /onSwitch\("near", endNear\)/, "a screenshot must be able to close the nearby list");
+});
+
+// The nearby source loads only beside a preview that can ask its questions.
+test("Find nearby price needs a preview that knows its questions", () => {
+  const src = stripComments(read("../js/nearImport.js"));
+  assert.match(src, /import \{[^}]*\bPREVIEW_FEATURES\b[^}]*\} from "\.\/pricePreview\.js"/, "an older cached preview must fail to load beside nearImport.js");
+  assert.match(stripComments(read("../js/shotImport.js")), /import \{[^}]*\bofferText\b[^}]*\} from "\.\/pricePreview\.js"/, "shotImport.js must need the preview that takes links");
+});
+
+// NEARBY off hides only the Find button and its note; a pasted link still works.
+test("the NEARBY switch hides Find only, and links still work", () => {
+  const body = bodyOf(stripComments(read("../js/nearImport.js")), "initNearImport");
+  assert.match(body, /\$\("nearFindBtn"\)\.hidden = !NEARBY;\s*\$\("nearFindNote"\)\.hidden = !NEARBY;/, "NEARBY must hide the Find button and its note together");
+  assert.ok(!/if \(!?NEARBY\)/.test(body), "nothing else may hang off NEARBY");
+  assert.match(body, /takeText\(takeLink\);[\s\S]*addEventListener\("paste", onPaste, true\)/, "link lookups must be wired whatever NEARBY is");
+});
+
+// The preview builds buttons, never inputs, so the Charger tile holds only what New charger clears.
+test("the preview and the nearby list build no input fields", () => {
+  for (const file of ["../js/pricePreview.js", "../js/nearImport.js"]) {
+    assert.doesNotMatch(stripComments(read(file)), /createElement\(\s*["']input["']/, `${file} must not build inputs inside the Charger tile`);
+  }
+});
+
+// Find nearby price loads on its own, beside a card that withholds a verdict for a missing price.
+test("Find nearby price loads on its own, only beside a card that knows missing prices", () => {
+  const src = stripComments(read("../js/main.js"));
+  assert.match(src, /typeof Card\.missingCard === "function"\) import\("\.\/nearImport\.js"\)[\s\S]{0,200}?\.catch\(/, "main.js must load nearImport.js dynamically, gated and with a catch");
+});
+
+// Reset everything leaves no agreement to send a location, even when the feature didn't load.
+test("Reset everything clears the location consent before the fresh start", () => {
+  const body = bodyOf(stripComments(read("../js/main.js")), "resetEverything");
+  const boot = body.search(/^\s*boot\(\);$/m);
+  assert.ok(body.search(/nearApi\?\.reset\(\);/) >= 0 && body.search(/nearApi\?\.reset\(\);/) < boot, "Reset must end the nearby lookup before boot()");
+  assert.ok(body.search(/import\("\.\/consent\.js"\)\.then\(\(\{ clearAll \}\) => clearAll\(\)\)/) >= 0, "Reset must clear the consent even without nearImport.js");
+});
+
+// Nothing about a lookup is counted: analytics fire only once a price is applied.
+test("the nearby lookup sends no analytics of its own", () => {
+  assert.doesNotMatch(stripComments(read("../js/nearImport.js")), /\btrack\(/, "nearImport.js must not count anything, before consent or after");
+});
+
+// The Find button and its panel start hidden, and its errors are announced.
+test("Find nearby price starts hidden and announces its errors", () => {
+  const html = read("../index.html");
+  assert.match(html, /<button[^>]*id="nearFindBtn"[^>]*hidden>/, "#nearFindBtn must start hidden until its module loads");
+  assert.match(html, /<div class="near" id="nearPanel" hidden>/, "#nearPanel must start hidden");
+  assert.match(html, /id="nearError" role="alert"/, "a lookup error must be announced");
 });
 
 // The feature's block starts hidden, so a copy that fails to load leaves no dead button.
@@ -1500,18 +1573,19 @@ test("source guard: render() prices with the checked mode alone, and never falls
 // Without showEffective the card says "You pay" with m.yourRate (cardUi.js),
 // and outside Flat that is the Flat price hidden in Energy rate. So Time of
 // day and By duration always show the effective rate, and Flat shows it only
-// when fees make it differ. Run, not scanned: the statement is lifted out of
-// render() with rateMode and hasFees in scope. Per mode: [no fees, fees].
+// when fees or the charger's minimum make it differ. Run, not scanned: the
+// statement is lifted out of render() with rateMode, hasFees and session in
+// scope. Per mode: [no fees, fees].
 const SHOWS_EFFECTIVE = { flat: [false, true], tod: [true, true], dur: [true, true] };
 
-function effectiveShownIn(src) {
+function effectiveShownIn(src, session = {}) {
   const line = bodyOf(src, "render").match(/^  const showEffective = [^\n]*;$/m)?.[0];
   if (!line) return { error: "render() has no one-line `const showEffective = ...;` for effectiveShownIn to lift" };
   try {
-    const lift = new Function("rateMode", "hasFees", `${line}\nreturn showEffective;`);
-    return Object.fromEntries(Object.keys(SHOWS_EFFECTIVE).map((mode) => [mode, [false, true].map((hasFees) => lift(mode, hasFees))]));
+    const lift = new Function("rateMode", "hasFees", "session", `${line}\nreturn showEffective;`);
+    return Object.fromEntries(Object.keys(SHOWS_EFFECTIVE).map((mode) => [mode, [false, true].map((hasFees) => lift(mode, hasFees, session))]));
   } catch (e) {
-    return { error: `${e}. effectiveShownIn runs the line with only rateMode and hasFees in scope: give it any new name` };
+    return { error: `${e}. effectiveShownIn runs the line with only rateMode, hasFees and session in scope: give it any new name` };
   }
 }
 
@@ -1535,6 +1609,8 @@ test("source guard: outside Flat, render() shows the effective rate, never the F
     SHOWS_EFFECTIVE,
     "render() no longer shows the effective rate on every Time of day and By duration card: with no fees the card says \"You pay\" with the Flat price hidden in Energy rate, so filling one option changes another (Baadal's question)",
   );
+  // A Flat charge billed at the charger's minimum costs more per kWh than the rate typed.
+  assert.deepEqual(effectiveShownIn(read("../js/main.js"), { limitApplied: "min" }).flat, [true, true], "a total set by the minimum must not be quoted as the Flat rate, which is less than what each kWh costs");
 });
 
 // The declarations of the rule with exactly this selector, in source order,

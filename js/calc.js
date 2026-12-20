@@ -172,6 +172,11 @@ export function timeFeeCost(tiers, minutes) {
  * from the charger, so this matches breakevenKwhPrice. `taxRate` is a fraction
  * (e.g. 0.0825 for 8.25%) applied to the whole bill - energy plus every fee -
  * matching how chargers add sales tax on top of the listed prices.
+ *
+ * `minTotal` and `maxTotal` are the charger's minimum and maximum per session,
+ * held against the bill with tax: a charge that comes to less is billed the
+ * minimum, one that comes to more the maximum. `rawTotal` is the bill before
+ * them and `limitApplied` says which one set `totalCost` ("min", "max" or null).
  */
 export function chargeCurve({
   batteryKwh,
@@ -189,13 +194,22 @@ export function chargeCurve({
   taperEndFactor = 0.25,
   rateChangeMin = [],
   rateChangeClock = [],
+  minTotal = 0,
+  maxTotal = Infinity,
 }) {
   const taxFactor = 1 + (taxRate > 0 ? taxRate : 0);
+  const lo = minTotal > 0 ? minTotal : 0;
+  const hi = maxTotal > 0 ? maxTotal : Infinity;
+  const bill = (raw) => Math.min(hi, Math.max(lo, raw));
+  const billed = (raw) => {
+    const total = bill(raw);
+    return { totalCost: total, rawTotal: raw, limitApplied: total > raw + 1e-9 ? "min" : total < raw - 1e-9 ? "max" : null };
+  };
   const start = Math.max(0, Math.min(100, startPct));
   const target = Math.max(0, Math.min(100, targetPct));
   const empty = {
     kwhIntoBattery: 0, kwhFromCharger: 0, minutes: 0, soc: start,
-    energyCost: 0, timeFee: 0, totalCost: sessionFee * taxFactor, effectivePerKwh: NaN,
+    energyCost: 0, timeFee: 0, totalCost: sessionFee * taxFactor, rawTotal: sessionFee * taxFactor, limitApplied: null, effectivePerKwh: NaN,
     fullMinutes: 0, fullSoc: start, worthLimitMin: 0, worthLimitSoc: start, everWorth: false,
     bestMin: 0, bestSoc: start, bestEffectivePerKwh: NaN, bestWorthMin: 0, bestWorthSoc: start,
   };
@@ -268,11 +282,11 @@ export function chargeCurve({
         const kwhCap = kwh + kwhPiece * f2;
         const energyCap = energyCost + rate * kwhPiece * f2;
         const timeFeeCap = timeFeeCost(timeTiers, capMinutes);
-        const totalCap = (sessionFee + energyCap + timeFeeCap) * taxFactor;
+        const cost = billed((sessionFee + energyCap + timeFeeCap) * taxFactor);
         snap = {
           kwhIntoBattery: kwhCap, kwhFromCharger: kwhCap, minutes: capMinutes,
-          soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, totalCost: totalCap,
-          effectivePerKwh: kwhCap > 0 ? totalCap / kwhCap : NaN,
+          soc: socOf(kwhCap), energyCost: energyCap, timeFee: timeFeeCap, ...cost,
+          effectivePerKwh: kwhCap > 0 ? cost.totalCost / kwhCap : NaN,
         };
       }
 
@@ -287,7 +301,7 @@ export function chargeCurve({
       //    Savings change linearly inside a piece, so the peak is at a piece end.
       //  - worth limit: the last point whose running average still beats gas.
       if (breakeven > 0 && kwh > 0) {
-        const total = (sessionFee + energyCost + timeFeeCost(timeTiers, minutes)) * taxFactor;
+        const total = bill((sessionFee + energyCost + timeFeeCost(timeTiers, minutes)) * taxFactor);
         const eff = total / kwh;
         const sav = breakeven * kwh - total;
         if (sav > bestSav) { bestSav = sav; bestMin = minutes; bestSoc = socOf(kwh); bestEff = eff; }
@@ -301,11 +315,11 @@ export function chargeCurve({
 
   const fullMinutes = minutes;
   const fullTimeFee = timeFeeCost(timeTiers, fullMinutes);
-  const fullTotal = (sessionFee + energyCost + fullTimeFee) * taxFactor;
+  const fullCost = billed((sessionFee + energyCost + fullTimeFee) * taxFactor);
   const full = {
     kwhIntoBattery: kwh, kwhFromCharger: kwh, minutes: fullMinutes, soc: target,
-    energyCost, timeFee: fullTimeFee, totalCost: fullTotal,
-    effectivePerKwh: kwh > 0 ? fullTotal / kwh : NaN,
+    energyCost, timeFee: fullTimeFee, ...fullCost,
+    effectivePerKwh: kwh > 0 ? fullCost.totalCost / kwh : NaN,
   };
   const display = snap || full; // cap beyond the full charge → show the full charge
   return {

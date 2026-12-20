@@ -387,3 +387,38 @@ test("the fees guide's by-duration example quotes what the calculator charges", 
     "the guide's break-even for this car is not the calculator's",
   );
 });
+
+// --- A charger's minimum and maximum per session -------------------------------
+
+const TEN_KWH = { batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 10, sessionFee: 0, timeTiers: [], breakeven: NaN };
+
+// A charge that comes to less than the minimum is billed the minimum, so its price per kWh is the minimum's.
+test("chargeCurve: a charge under the minimum costs the minimum", () => {
+  const c = chargeCurve({ ...TEN_KWH, rateOf: () => 0.10, minTotal: 3 });
+  assert.ok(near(c.totalCost, 3), `a $1.00 charge at a $3.00 minimum should cost $3.00, got ${c.totalCost}`);
+  assert.ok(near(c.rawTotal, 1, 1e-3), `the charge alone should still be known as $1.00, got ${c.rawTotal}`);
+  assert.equal(c.limitApplied, "min", "the total should say the minimum set it");
+  assert.ok(near(c.effectivePerKwh, 0.30, 1e-3), `$3.00 over 10 kWh is $0.30/kWh, got ${c.effectivePerKwh}`);
+});
+
+// A charge that comes to more than the maximum is billed the maximum.
+test("chargeCurve: a charge over the maximum costs the maximum", () => {
+  const c = chargeCurve({ ...TEN_KWH, rateOf: () => 0.50, maxTotal: 4 });
+  assert.ok(near(c.totalCost, 4), `a $5.00 charge at a $4.00 maximum should cost $4.00, got ${c.totalCost}`);
+  assert.equal(c.limitApplied, "max", "the total should say the maximum set it");
+});
+
+// Between the limits, the bill is the charge's own.
+test("chargeCurve: a charge between the limits is billed as it comes", () => {
+  const c = chargeCurve({ ...TEN_KWH, rateOf: () => 0.30, minTotal: 2, maxTotal: 4 });
+  assert.ok(near(c.totalCost, 3, 1e-3), `a $3.00 charge between $2 and $4 should cost $3.00, got ${c.totalCost}`);
+  assert.equal(c.limitApplied, null, "no limit set the total");
+});
+
+// Unplugging early still costs at least the minimum.
+test("chargeCurve: a stop cut short is billed the minimum too", () => {
+  const c = chargeCurve({ ...TEN_KWH, rateOf: () => 0.30, minTotal: 2, capMinutes: 6 });
+  assert.ok(c.kwhFromCharger < 2, `a 6-minute stop at 10 kW buys about 1 kWh, got ${c.kwhFromCharger}`);
+  assert.ok(near(c.totalCost, 2), `a short stop under the $2.00 minimum should cost $2.00, got ${c.totalCost}`);
+  assert.equal(c.limitApplied, "min", "the short stop's total should say the minimum set it");
+});

@@ -762,6 +762,7 @@ export function planPriceFill(read, appCurrency) {
     if (x.kind === "member") shown.push({ kind: "member", item: x });
     if (x.kind === "unknown") shown.push({ kind: "unknown", item: x });
     if (x.kind === "percent") shown.push({ kind: "percent", item: x });
+    if (x.kind === "note") shown.push({ kind: "note", item: x });
   }
   for (const u of read.unread) shown.push({ kind: "unread", item: u });
 
@@ -903,6 +904,7 @@ export function describePlan(plan, cur) {
       : `Service fee: ${sum}`);
   }
   if (fill?.timeTiers?.length) used.push(`Station time: ${tiersText(cur, fill.timeTiers, "/hr")}`);
+  else if (fill?.timeTiers) used.push("Station time: none");
   if (fill?.taxes?.length) used.push(`Tax: ${fill.taxes.map((t) => `${t.label} ${amountText(t.pct, 3)}%`).join(", ")}`);
   else if (fill?.taxes) used.push("Tax: none, it's already in the prices");
 
@@ -910,25 +912,32 @@ export function describePlan(plan, cur) {
   const limits = sessionLimits(plan);
   const unsure = limitsFromAmounts(limitAmounts(plan)).unsure;
   const disagrees = (kind, item) => unsure.includes(kind) && isSessionLimit(item);
-  const shown = plan.shown.map(({ kind, item, neverBinds }) => {
-    const label = item.label ? `${item.label}: ` : "";
+  // The session's minimum and maximum are billed (calc.js), so they go with
+  // the prices filled; with nothing to fill they are only shown.
+  const billedLimit = ({ kind, item, neverBinds }) => !disagrees(kind, item) && !neverBinds && isSessionLimit(item)
+    && ((kind === "floor" && limits?.min === item.amount) || (kind === "cap" && limits?.max === item.amount));
+  const labelOf = (item) => (item.label ? `${item.label.trimEnd().replace(/:+$/, "").trimEnd()}: ` : "");
+  const billedLines = plan.shown.filter(billedLimit).map(({ kind, item }) => `${labelOf(item)}${priceText(cur, item)}.${!fill ? ""
+    : kind === "floor" ? " A charge that comes to less costs the minimum." : " A charge that comes to more costs the maximum."}`);
+  if (fill) used.push(...billedLines);
+  const shown = (fill ? [] : billedLines).concat(plan.shown.filter((s) => !billedLimit(s)).map(({ kind, item, neverBinds }) => {
+    const label = labelOf(item);
     switch (kind) {
       case "cap": return disagrees("cap", item)
         ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
-        : limits?.max === item.amount
-        ? `${label}${priceText(cur, item)}. If a charge comes to more, the result says "At most ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
         : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it; a long charge may show more than you'd pay.`;
       case "floor": return disagrees("floor", item)
         ? `${label}${priceText(cur, item)}. It disagrees with another limit on the screen, so it isn't used; the result will ask you to check the limits.`
         : neverBinds
         ? `${label}${priceText(cur, item)}. The fees alone are ${moneyText(cur, fees)}, so it doesn't change the price.`
-        : limits?.min === item.amount
-          ? `${label}${priceText(cur, item)}. If a charge comes to less, the result says "At least ${moneyText(cur, item.amount)}" and doesn't compare it with gas.`
-          : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it.`;
+        : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it.`;
       case "idle": return `${label}${priceText(cur, item)}. Only if you stay plugged in after charging; not included.`;
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;
       case "unknown": return `${priceText(cur, item)}: we couldn't tell what this is for, so it isn't used.`;
+      case "note": return item.noCurrency
+        ? `${label}${amountText(item.amount, 2)}${unitText[item.unit] ?? ""} (the currency isn't given). ${item.note}`
+        : `${label}${priceText(cur, item)}. ${item.note}`;
       case "unread": return `${label}we couldn't read the amount ("${item.line}"). Check the screenshot.`;
       case "dayRestricted": return `${label}${priceText(cur, item)} (${item.days}). The calculator uses one price for every day.`;
       case "timeWindow": return `${label}${priceText(cur, item)}. Only at some times or on some days; not included.`;
@@ -936,7 +945,7 @@ export function describePlan(plan, cur) {
       case "percent": return `${amountText(item.pct, 3)}% ("${item.line}"): we couldn't tell what this is for, so it isn't used.`;
       default: return `${label}${priceText(cur, item)}. Not used.`;
     }
-  });
+  }));
 
   const checks = plan.checks.map((c) => CHECK_TEXT[c.kind] ?? "").filter(Boolean);
   for (const c of plan.checks) {

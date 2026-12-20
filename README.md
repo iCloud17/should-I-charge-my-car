@@ -20,7 +20,7 @@ The price on the charger is rarely the whole bill. Session fees, hourly fees and
 
 1. **Pick your car.** Search 176 plug-in hybrid models, or choose &ldquo;My own car&rdquo; to enter your own numbers for any car.
 2. **Enter the local gas price.** What you&rsquo;d pay at the pump right now.
-3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists. Or tap **Read price from a screenshot** and pick or paste a screenshot of the charger app's price screen: the app reads it on your phone, shows what it found, and fills the fields when you tap Apply.
+3. **Enter what the charger costs.** The $/kWh shown on the charger. Not a flat rate? Switch to time-of-day or by-duration pricing, and add any session, per-hour, or tax fees the screen lists. Or tap **Read a screenshot** and pick a screenshot (or paste one anywhere on the page) of the charger app's price screen: the app reads it on your phone, shows what it found, and fills the fields when you tap Apply.
 4. **Read the verdict.** Charge it, Toss-up, Use gas, or Charge briefly, with what you really pay per kWh, the break-even price, and how much you save or overpay per mile.
 
 That&rsquo;s it. Your cars, the gas price and your settings save on your device, so next time it&rsquo;s glance-and-go, even offline. The battery sliders and the charger&rsquo;s rate, fees and speed start fresh each visit, since those are facts about the stop you&rsquo;re at. At the next stop, **New charger** clears the last charger&rsquo;s details in one tap.
@@ -34,6 +34,7 @@ That&rsquo;s it. Your cars, the gas price and your settings save on your device,
 - Estimates how long to charge to your target level, and the range you add.
 - Handles real charger pricing: flat, time-of-day (peak/off-peak), or by-duration tiers, plus one-time session fees, per-hour connected-time fees, and percentage sales taxes.
 - Reads the price off a screenshot of a charger app's price screen (tested on ChargePoint's) or pasted text, on your phone. It fills what it can map exactly and lists the rest (idle fees, member prices, prices for some days only) instead of guessing. A charger's minimum or maximum per session stays on the result, and the verdict waits while a short charge would only pay the minimum. The reader downloads about 7 MB the first time; the app keeps it for offline use and tells you when it hasn't yet. Pasted text works offline from the start.
+- **Finds the price nearby** at ChargePoint chargers in the US and Canada: tap **Find nearby price**, agree to send your approximate location, and pick your charger from the list. Pasting a ChargePoint station link (`https://driver.chargepoint.com/stations/…`) looks up that one charger after you say yes. It asks how you start a charge (ChargePoint app or card, a bank card, or another network), since that changes ChargePoint's fees, and fills only what it can map exactly. A price it can't hold, such as parking charged at some hours only, is named on the result, which shows a subtotal without a verdict until you add that price or say it doesn't apply.
 - Finds the **sweet spot** when charging gets pricier the longer you go: how long to charge for the best deal, with a "Charge for" slider to price partial charges.
 - Includes 176 plug-in hybrid models from the US EPA (2012 to 2026), searchable, or enter your own numbers for any car.
 - **Saves up to 5 cars**, each with its own nickname and its own numbers. Useful for a two-car household, or for one car you drive two very different ways.
@@ -87,7 +88,11 @@ MPG and electric-efficiency figures come from the US DOE/EPA at [fueleconomy.gov
 
 ## Privacy
 
-Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded. The hosted version uses [GoatCounter](https://www.goatcounter.com) for anonymous, cookieless analytics: page views plus a few categorical usage events (e.g. which verdict was shown, which pricing mode was used, whether a car was saved), never your actual numbers and never the names you give your cars. No personal data, no cross-site tracking, and it never counts local dev.
+Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded.
+
+**Find nearby price** sends nothing until you tap it and agree. Then it sends your location, rounded to about 100 m, to ChargePoint's US and Canadian map servers (`mc-us.chargepoint.com`, `mc-ca.chargepoint.com`), and picking a charger sends that charger's number. A pasted ChargePoint link sends only that charger's number, after you say yes. ChargePoint also sees your internet address and this site's name, as with any web request; no login, cookie or referring page is sent. Your agreement is kept on this device in its own key, until you tap **Stop using my location** or **Reset everything**. Stopping clears this app's agreement only: your browser's own location permission for the site is separate, in its site settings. The analytics never count a lookup before you agree, and never include a location, a charger or a price.
+
+The hosted version uses [GoatCounter](https://www.goatcounter.com) for anonymous, cookieless analytics: page views plus a few categorical usage events (e.g. which verdict was shown, which pricing mode was used, whether a car was saved), never your actual numbers and never the names you give your cars. No personal data, no cross-site tracking, and it never counts local dev.
 
 ## License
 

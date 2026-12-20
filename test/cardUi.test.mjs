@@ -1134,7 +1134,8 @@ test("the best-value tip names a free first hour", () => {
 
 // --- A charger's minimum and maximum per session -------------------------------
 
-// A charge under the charger's minimum costs the minimum, so the card leads with it.
+// A calc.js cached from before it billed limits leaves the total under the
+// minimum; the card then leads with the minimum and gives no verdict.
 test("a charge under the minimum shows the minimum and gives no verdict", () => {
   const c = card({ be: 0.35, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
   assert.equal(c.headline, "At least $3.25", "the user pays the minimum, not the $1.00 the energy costs");
@@ -1161,6 +1162,20 @@ test("a charge over the maximum shows the maximum and gives no verdict", () => {
 test("the cost-only card also leads with a binding minimum", () => {
   const c = card({ be: NaN, session: { totalCost: 1.0 }, limits: { min: 3.25, max: null } });
   assert.equal(c.headline, "At least $3.25", "the cost shown must be what the user pays");
+});
+
+// A total billed at the minimum (calc.js) is what the user pays, so it gets a verdict on that price.
+test("a charge billed at the minimum gets a verdict on the minimum", () => {
+  const c = card({ be: 0.4667, effective: 0.325, session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" }, limits: { min: 3.25, max: null } });
+  assert.equal(c.counted, true, "a verdict on the price the user pays should be shown and counted");
+  assert.notEqual(c.verdict, "none", "the minimum is the price, so the card can compare it with gas");
+  assert.equal(c.limitBound?.applied, true, "the card should say the minimum set the price, for the note under it");
+});
+
+// The total in the details says when it is the charger's minimum.
+test("the details name a total set by the minimum", () => {
+  const view = advanced({ session: { totalCost: 3.25, rawTotal: 1.0, limitApplied: "min" } });
+  assert.equal(view.total.text, "$3.25 (minimum)", "the user should see why the total is more than the charge");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------
@@ -1220,4 +1235,29 @@ test("an unread minimum with no total doesn't ask for a size already entered", (
   const c = card({ m: { batteryKwh: 60 }, session: { totalCost: NaN }, limits: { min: null, max: null, unread: ["floor"] } });
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.doesNotMatch(c.sub, /battery size|charge power/, "the battery size and power are already entered");
+});
+
+// --- A price the charger lists that isn't in the total -----------------------
+
+const PARKING = { label: "Parking", listedAs: "C$2.00/hr 6:00 AM–10:00 PM" };
+
+// A total missing a price is a subtotal, and no verdict is given on it.
+test("a price not included makes the total a subtotal with no verdict", () => {
+  const c = card({ notIncluded: [PARKING] });
+  assert.equal(c.headline, "Subtotal $3.25", "the total leaves out the parking, so it is a subtotal");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.match(c.sub, /Not included: Parking \(C\$2\.00\/hr 6:00 AM–10:00 PM\)/, "the card should name what is left out");
+});
+
+// The missing price leads, ahead of a minimum it may make moot (R4-8).
+test("a price not included leads ahead of a binding minimum", () => {
+  const c = card({ session: { totalCost: 1 }, limits: { min: 3.25, max: null }, notIncluded: [PARKING] });
+  assert.equal(c.headline, "Subtotal $1.00", "the missing price comes first; the minimum is said in the note");
+});
+
+// With no total to show, the card still says a price is missing instead of a verdict.
+test("an unsized charge with a price not included gives no verdict", () => {
+  const c = card({ session: { kwhFromCharger: 0, totalCost: NaN }, notIncluded: [PARKING] });
+  assert.equal(c.headline, "Prices not included", "a rate-only verdict would leave the parking out too");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
 });

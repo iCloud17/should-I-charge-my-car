@@ -1,6 +1,6 @@
-// shotImport.js - "Read price from a screenshot". The user picks or pastes a
-// screenshot of a charger's price screen, or pastes its text (for example
-// copied with iPhone Live Text). It is read on this phone and shown in the
+// shotImport.js - "Read a screenshot". The user picks a screenshot of a
+// charger's price screen, or pastes one or its text (for example copied with
+// iPhone Live Text) on the page. It is read on this phone and shown in the
 // price preview (pricePreview.js); nothing changes until Apply.
 //
 // main.js loads this module on its own, after start-up, and calls
@@ -9,7 +9,7 @@
 
 import { $ } from "./ui.js";
 import { readPriceText, planPriceFill } from "./priceText.js";
-import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid } from "./pricePreview.js";
+import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, offerText, onSwitch, switchTo } from "./pricePreview.js";
 import { track } from "./analytics.js";
 
 // How the preview speaks about a screenshot.
@@ -23,7 +23,18 @@ const SCREENSHOT = {
   track: "shot",
 };
 
-const NEEDS_DOWNLOAD = "The screenshot reader needs a one-time download, and you're offline. Paste the price text instead, or type it from the charger's screen.";
+const NEEDS_DOWNLOAD = "The screenshot reader needs a one-time download, and you're offline. Type the price from the charger's screen instead.";
+
+// The preview this feature has open, so turning to another way of getting a
+// price can close it.
+let mine = null;
+
+function putAway() {
+  if (isCurrent(mine)) closePreview({ restoreFocus: false });
+  mine = null;
+  // An undo still on offer stays: it is about the charger, not the screenshot.
+  if ($("shotUndoBtn").hidden) say("");
+}
 
 // Offline, and the reader has never been downloaded: say so before the user
 // picks a screenshot that cannot be read.
@@ -38,6 +49,7 @@ async function readerUnavailable() {
 }
 
 async function pick() {
+  switchTo("shot");
   const ticket = takeTicket();
   if (await readerUnavailable()) {
     if (ticketValid(ticket)) say(NEEDS_DOWNLOAD);
@@ -53,6 +65,7 @@ function planFrom(read) {
 async function readImage(blob, returnFocus) {
   if (!blob) return;
   const handle = openPreview({ thumbUrl: URL.createObjectURL(blob), heading: "Reading\u2026", returnFocus });
+  mine = handle;
   say("Reading the screenshot on this phone\u2026");
   try {
     const { readImageText, readerCached } = await import("./screenshotOcr.js");
@@ -115,46 +128,21 @@ function readText(text, returnFocus) {
     return;
   }
   const handle = openPreview({ heading: SCREENSHOT.heading, returnFocus });
+  mine = handle;
   track("shot-text");
   showPreview(handle, { source: SCREENSHOT, planFor: planFrom(read), raw: text.trim() || "(no text found)" });
 }
 
-// Each await may be overtaken by a newer paste, a Cancel or a New charger;
-// the ticket says so, and the older paste then does nothing.
-async function pasteFromClipboard() {
-  const from = $("shotPasteBtn");
-  const ticket = takeTicket();
-  try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      const type = item.types.find((t) => t.startsWith("image/"));
-      if (type) {
-        const blob = await item.getType(type);
-        const unavailable = await readerUnavailable();
-        if (!ticketValid(ticket)) return;
-        return unavailable ? say(NEEDS_DOWNLOAD) : readImage(blob, from);
-      }
-    }
-    for (const item of items) {
-      if (item.types.includes("text/plain")) {
-        const text = await (await item.getType("text/plain")).text();
-        if (ticketValid(ticket)) readText(text, from);
-        return;
-      }
-    }
-    if (ticketValid(ticket)) say("Nothing to paste. Copy a screenshot or the price text first.");
-  } catch {
-    if (ticketValid(ticket)) say("Couldn't paste. Use Read price from a screenshot instead.");
-  }
-}
-
 // A screenshot or price text pasted on the page is read, unless it was pasted
-// into a field or a dialog, where it is the user's own typing.
+// into a field or a dialog, where it is the user's own typing. Each await may
+// be overtaken by a newer paste, a Cancel or a New charger; the ticket says
+// so, and the older paste then does nothing.
 async function onPaste(event) {
   if (event.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
   const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
   if (files.length) {
     event.preventDefault();
+    switchTo("shot");
     const ticket = takeTicket();
     const unavailable = await readerUnavailable();
     if (!ticketValid(ticket)) return;
@@ -165,7 +153,11 @@ async function onPaste(event) {
   const text = event.clipboardData?.getData("text/plain");
   if (text && /\d/.test(text)) {
     event.preventDefault();
-    readText(text, $("shotPickBtn"));
+    // A charger's link is a lookup (nearImport.js), not prices to read.
+    if (!offerText(text)) {
+      switchTo("shot");
+      readText(text, $("shotPickBtn"));
+    }
   }
 }
 
@@ -178,14 +170,14 @@ export function initShotImport(options) {
   $("shotFile").addEventListener("change", (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) readImage(file, $("shotPickBtn"));
+    if (!file) return;
+    switchTo("shot");
+    readImage(file, $("shotPickBtn"));
   });
-  if (typeof navigator.clipboard?.read === "function") {
-    $("shotPasteBtn").hidden = false;
-    $("shotPasteBtn").addEventListener("click", pasteFromClipboard);
-  }
+  onSwitch("shot", putAway);
   $("shotKeepBtn").addEventListener("click", keepReader);
   document.addEventListener("paste", onPaste);
+  $("shotPickBtn").hidden = false;
   $("shotImport").hidden = false;
   return api;
 }
