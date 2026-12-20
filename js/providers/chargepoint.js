@@ -456,8 +456,9 @@ function sumTimeParts(parts) {
 //   until the user says how they start; "unsupported" when it can't be priced
 //   for that choice; "invalid" when the answer has no usable price.
 // - read: the price items, as readPriceText returns them for a screenshot.
-// - complete: per part (energy, session, time), whether a part this answer
-//   doesn't list costs nothing, so the calculator's old entry is replaced.
+// - complete: per part (energy, session, time, limits), whether a part this
+//   answer doesn't list costs nothing, so the calculator's old entry is
+//   replaced. For limits: no minimum listed means there is none.
 // - missing: paid parts that can't be entered and may apply from the start,
 //   shown with what ChargePoint lists, never filled as anything.
 export function quote(info, { choices = {} } = {}) {
@@ -476,7 +477,7 @@ export function quote(info, { choices = {} } = {}) {
       currencies: currency && SYMBOLS[currency] ? [SYMBOLS[currency]] : [], noMark: false, freeAssumed: false,
       exactCurrency: true,
     },
-    choices: [], complete: { energy: false, session: false, time: false }, missing, notes, ...extra,
+    choices: [], complete: { energy: false, session: false, time: false, limits: false }, missing, notes, ...extra,
   });
 
   const restricted = text(info?.accessRestriction);
@@ -764,6 +765,8 @@ export function quote(info, { choices = {} } = {}) {
     energy: !unknown.energy.length && !missing.some((m) => m.component === "energy"),
     session: !unknown.session.length,
     time: !unknown.time.length && !missing.some((m) => m.component === "time"),
+    // A minimum or maximum this reader couldn't read made the answer invalid above.
+    limits: true,
   };
   return { ...result(missing.length ? "partial" : "ready", code), choices: choiceList, complete, ownerZero };
 }

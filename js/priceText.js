@@ -905,6 +905,7 @@ export function describePlan(plan, cur) {
   }
   if (fill?.timeTiers?.length) used.push(`Station time: ${tiersText(cur, fill.timeTiers, "/hr")}`);
   else if (fill?.timeTiers) used.push("Station time: none");
+  if (fill?.minCost === 0) used.push("Minimum cost: none");
   if (fill?.taxes?.length) used.push(`Tax: ${fill.taxes.map((t) => `${t.label} ${amountText(t.pct, 3)}%`).join(", ")}`);
   else if (fill?.taxes) used.push("Tax: none, it's already in the prices");
 

@@ -151,6 +151,8 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
   }
   if (fill.sessionFee === undefined && done.session && !notUsed(["sessionNotUsed"]) && !plan.checks.some((c) => c.kind === "daySession")) fill.sessionFee = 0;
   if (fill.timeTiers === undefined && done.time && !items.some((i) => i.kind === "time")) fill.timeTiers = [];
+  // A read minimum is filled from the preview's limits; none listed clears the box.
+  if (done.limits && !items.some((i) => i.kind === "floor")) fill.minCost = 0;
 
   const speed = speedOf(quote.station, speedSettable);
   plan.speed = speed;

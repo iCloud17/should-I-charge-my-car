@@ -271,3 +271,19 @@ test("a station with only the network's fee lists its minimum once", () => {
   assert.equal(words.shown.join(" | ").match(/3\.49/g)?.length, 1, `the minimum should be listed exactly once, got: ${words.shown.join(" | ")}`);
   assert.equal(words.used.length, 0, "nothing should be listed as filled when nothing is applied");
 });
+
+// --- The Minimum cost box --------------------------------------------------------
+
+// ChargePoint lists every limit, so a charger with no minimum clears the last charger's minimum.
+test("a charger that lists no minimum clears the Minimum cost box", () => {
+  const p = plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" } });
+  assert.equal(p.fill?.minCost, 0, "a minimum left from the last charger must not price this one");
+  assert.ok(describeStationPlan(p, "$").used.includes("Minimum cost: none"), "the preview should say Apply clears the minimum");
+});
+
+// A listed minimum is filled from the preview's limits, so the plan must not zero it.
+test("a charger that lists a minimum doesn't clear the Minimum cost box", () => {
+  const p = plan({ currencyCode: "USD", flatFee: { amount: 2, unit: "SESSION" }, minFee: { amount: 3.49 } });
+  assert.equal(p.fill?.minCost, undefined, "the charger's own minimum fills the box, not a zero");
+  assert.ok(describeStationPlan(p, "$").used.some((l) => /3\.49/.test(l)), "the minimum should be listed with what Apply fills");
+});
