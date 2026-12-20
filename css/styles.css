@@ -1487,6 +1487,7 @@ input[type="text"]:focus {
   cursor: default;
 }
 .near > [hidden],
+.near__farther[hidden],
 .near__stop[hidden],
 .shot__choices[hidden],
 .price-missing[hidden] {
@@ -1642,6 +1643,13 @@ input[type="text"]:focus {
 .near__meta {
   font-size: 12px;
   color: var(--muted);
+}
+.near__farther {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
 }
 .near__stop {
   display: inline-block;

@@ -220,7 +220,7 @@ test("each way of getting a price puts the others away before it starts", () => 
   const near = stripComments(read("../js/nearImport.js"));
   assert.match(
     bodyOf(near, "find"),
-    /^function find\(\) \{\s*switchTo\("near"\);/,
+    /^function find\([^)]*\) \{\s*switchTo\("near"\);/,
     "Find nearby price must close a screenshot's preview first",
   );
   assert.match(

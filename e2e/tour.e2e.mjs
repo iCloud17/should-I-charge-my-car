@@ -210,6 +210,33 @@ test("nearby chargers are picked from a sheet over the page", async () => {
   assert.equal(await sheetOpen(), false, "picking a charger closes the sheet and shows its price in the page");
 });
 
+// With nothing close by, Look farther searches again wider and lists what it finds.
+test("look farther finds a charger past half a mile", async () => {
+  const { ctx, page } = await app.open();
+  await ctx.grantPermissions(["geolocation"]);
+  await ctx.setGeolocation({ latitude: 37.41, longitude: -122 });
+  const far = { device_id: 1, name1: "SITE", name2: "FAR", lat: 37.425, lon: -122 };
+  let searches = 0;
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) => {
+    searches += 1;
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify({ station_list: { stations: [far] } }),
+    });
+  });
+
+  await page.click("#nearFindBtn");
+  await page.click("#nearAskYes");
+  const button = page.locator("#nearErrorActions button", { hasText: "Look within" });
+  await button.waitFor({ state: "visible", timeout: 8000 });
+  assert.match(await text(page, "nearErrorText"), /within 0\.5 mi/, "the message says how far it looked");
+  await button.click();
+  await page.locator("#nearSites .near__row").waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(searches, 2, "looking farther searched again");
+  assert.equal(await isShown(page, "nearFarther"), false, "a wide list offers no wider search");
+});
+
 // Time-of-day pricing uses the period the clock is in.
 test("time-of-day pricing gives a verdict", async () => {
   const { page } = await app.open();
