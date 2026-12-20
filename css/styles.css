@@ -1049,7 +1049,12 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 #chargerTile > .shot:not([hidden]) { margin-bottom: 12px; }
 .shot__bar { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The ways in: side by side and the same width when both fit, stacked when not. */
-.shot__bar--main > .shot__btn { flex: 1 1 0; min-width: max-content; white-space: nowrap; }
+.shot__bar--main > .shot__btn, .shot__way { flex: 1 1 0; min-width: max-content; white-space: nowrap; }
+/* Find nearby price and its note share a column, so the note sits under its own button. */
+.shot__bar--main { align-items: flex-start; }
+.shot__way { display: flex; flex-direction: column; }
+.shot__way:not(:has(> :not([hidden]))) { display: none; }
+.shot__way > .shot__note { text-align: center; }
 .shot__btn { position: relative; gap: 7px; min-height: 44px; padding: 6px 14px 6px 12px; }
 .shot__btn::before { content: ""; position: absolute; inset: -5px -1px; }
 .shot__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

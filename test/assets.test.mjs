@@ -237,6 +237,13 @@ test("Find nearby price starts hidden and announces its errors", () => {
   assert.match(html, /id="nearError" role="alert"/, "a lookup error must be announced");
 });
 
+// The "ChargePoint, US and Canada" note sits under Find nearby price only, not under Read a screenshot.
+test("the ChargePoint note shares a column with Find nearby price alone", () => {
+  const way = read("../index.html").match(/<div class="shot__way">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.match(way, /id="nearFindBtn"[\s\S]*id="nearFindNote"/, "the note must follow Find nearby price inside its own column, or it can land under Read a screenshot");
+  assert.doesNotMatch(way, /id="shotPickBtn"/, "Read a screenshot reads any network's app, so it must not share the ChargePoint note's column");
+});
+
 // The feature's block starts hidden, so a copy that fails to load leaves no dead button.
 test("the screenshot block starts hidden until its module loads", () => {
   assert.match(read("../index.html"), /<div class="shot" id="shotImport" hidden>/, "#shotImport must start hidden in index.html");
