@@ -232,49 +232,51 @@ async function request(fetchImpl, url, init, signal, deadlineMs) {
   }
 }
 
-// The chargers near `here`: first within about 2 km, then 8 km when every
-// server answered and none had one. Each server asked may fail, as long as
-// one answers; `partial` says one didn't, so the list can say some chargers
-// may be missing. A busy server is never asked again on its own, and a search
-// is never widened past a server that failed: an empty partial list says so.
+// How far around the user to look. They are standing at the charger to read
+// its price, so half a mile covers a big garage or lot without listing the
+// chargers down the road.
+const NEARBY_KM = 0.8;
+
+// The chargers within NEARBY_KM of `here`, nearest first. Each server asked
+// may fail, as long as one answers; `partial` says one didn't, so the list can
+// say some chargers may be missing. A busy server is never asked again on its
+// own. `km` is how far the search reached, for a list that comes back empty.
 export async function nearby(
   here,
   { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS, allowed = () => true } = {},
 ) {
   const hosts = hostsFor(here);
   if (!hosts.length) return { stations: [], partial: false, km: 0 };
-  for (const km of [2, 8]) {
-    // The consent is read again before every send.
-    if (!allowed()) throw new DOMException("Aborted", "AbortError");
-    const answers = await Promise.allSettled(
-      hosts.map(async (host) => {
-        const answer = await request(
-          fetchImpl,
-          listUrl(host, here, km),
-          { method: "POST", headers: { "content-type": "application/json" } },
-          signal,
-          deadlineMs,
-        );
-        const list = readStationList(answer, here, host);
-        if (!list) throw new LookupError("shape", "Not a station list");
-        return list;
-      }),
-    );
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
-    const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason);
-    const busy = failed.find((e) => e?.kind === "busy");
-    if (!lists.length) throw busy ?? failed[0];
-    const seen = new Set();
-    const stations = lists
-      .flat()
-      .filter((s) => !seen.has(s.id) && seen.add(s.id))
-      .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
-    const partial = failed.length > 0;
-    if (!stations.length && busy) throw busy;
-    if (stations.length || partial || km === 8) return { stations, partial, km };
-  }
-  return { stations: [], partial: false, km: 8 };
+  // The consent is read again before every send.
+  if (!allowed()) throw new DOMException("Aborted", "AbortError");
+  const answers = await Promise.allSettled(
+    hosts.map(async (host) => {
+      const answer = await request(
+        fetchImpl,
+        listUrl(host, here, NEARBY_KM),
+        { method: "POST", headers: { "content-type": "application/json" } },
+        signal,
+        deadlineMs,
+      );
+      const list = readStationList(answer, here, host);
+      if (!list) throw new LookupError("shape", "Not a station list");
+      return list;
+    }),
+  );
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
+  const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason);
+  const busy = failed.find((e) => e?.kind === "busy");
+  if (!lists.length) throw busy ?? failed[0];
+  const seen = new Set();
+  // The request asks for a square, whose corners reach past NEARBY_KM. A
+  // charger with no position is kept: it was inside the square.
+  const stations = lists
+    .flat()
+    .filter((s) => (s.km == null || s.km <= NEARBY_KM) && !seen.has(s.id) && seen.add(s.id))
+    .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
+  if (!stations.length && busy) throw busy;
+  return { stations, partial: failed.length > 0, km: NEARBY_KM };
 }
 
 // One station's details, prices included, checked to be the station asked

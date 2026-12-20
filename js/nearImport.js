@@ -313,10 +313,13 @@ async function listNearby(here, accuracy, run) {
   const stations = found.flatMap((a) => a.stations).sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
   const partial = found.length < networks.length || found.some((a) => a.partial);
   if (!stations.length) {
+    // Each network says how far it looked; a network from before that says nothing.
+    const reach = Math.max(0, ...found.map((a) => a.km).filter(Number.isFinite));
+    const where = reach ? `within ${distanceText(reach, unitSystem())} of you` : "near you";
     return fail(
       partial
         ? "No chargers came back, and a server didn't answer, so some may be missing. Try again in a moment."
-        : `No chargers were found near you. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`,
+        : `No chargers were found ${where}. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`,
       [tryAgain()],
     );
   }
