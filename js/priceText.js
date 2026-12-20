@@ -57,13 +57,17 @@ const PRICE_UNIT_ONLY = /(\d{1,4}[.,]\d{1,4})(?=\s*(?:\/|per\s)\s*(?:k\s?W+\s?h|
 const UNIT_AFTER = /^\s*(?:\/|per\b|a\b)?\s*(k\s?W+\s?h|kilowatt[- ]?hours?|sessions?|sess\b|charges?\b|visits?\b|hours?\b|hrs?\b|h\b|minutes?\b|mins?\b)/i;
 const PERCENT = /(\d{1,2}(?:[.,]\d{1,3})?)\s?%/g;
 
+// Idle-fee words that can only mean time after charging. "Parking" alone can
+// mean either, so it is kept apart (see `parkingOnly`).
+const AFTER_CHARGING = /\bidle\b|overstay|over-stay|blocking|\bgrace\b|occupan|\bdwell|after (?:charging|the session|session)|late fee/i;
+
 // Words that say what a price is for. Checked against the price's own line and
 // the label lines just above it, because a screen often puts the label on one
 // line and the amount on the next ("Maximum cost" over "$10.25/session").
 const WORDS = {
   cap: /\bmax(?:imum)?\b/i,
   floor: /\bminimum\b|\bmin\.?\s+(?:cost|fee|charge|price|amount|spend)\b/i,
-  idle: /\bidle\b|overstay|over-stay|blocking|\bgrace\b|\bparking\b|occupan|\bdwell|after (?:charging|the session|session)|late fee/i,
+  idle: new RegExp(`${AFTER_CHARGING.source}|\\bparking\\b`, "i"),
   reserve: /reserv|deposit|pre-?auth|authori[sz]ation|\bhold\b/i,
   guest: /non-?members?|\bguests?\b|pay as you go|ad[ -]?hoc|without (?:a )?membership|walk-?up/i,
   member: /\bmembers?\b|membership|subscri|\bplan\b|\bpass\+?\b|loyalty/i,
@@ -73,7 +77,7 @@ const WORDS = {
   // "Taxes not included", "excl. VAT", "plus tax": the opposite of included.
   taxNegated: /\b(?:not|excl\.?|excluding|excludes?|exclusive|without|plus)\b|\+\s*(?:tax|vat|gst)\b/i,
   // A fee by the hour for the time spent charging, not after it.
-  whileCharging: /\b(?:while|during)\s+charging\b/i,
+  whileCharging: /\b(?:while|during)\s+(?:charging|connected|plugged in)\b/i,
   connected: /connected|plugged|station time|time rate|per hour|hourly|plug-?in time/i,
   chargingTime: /while charging|charging time|time charging|during charging|\benergy\b/i,
   cost: /\b(?:fee|fees|cost|price|rate|tax|vat|minimum|maximum)\b/i,
@@ -358,6 +362,7 @@ export function readPriceText(text) {
   let sawPrice = false;
   let lastLead = null;
   let lastKind = null;
+  let lastParkingOnly = false;
 
   const taxItem = (pct, label, ctx, line) => ({
     kind: WORDS.taxIncluded.test(ctx) && !WORDS.taxNegated.test(ctx) ? "taxIncluded" : "tax", pct, label, line,
@@ -448,6 +453,8 @@ export function readPriceText(text) {
         // energy itself is billed by charging time, not by kWh.
         energyLabel: /\benergy\b/i.test(ctx),
         connected: WORDS.connected.test(ctx),
+        // An idle fee named only "Parking" may be charged while charging too.
+        parkingOnly: kind === "idle" && (WORDS.idle.test(ctx) ? !AFTER_CHARGING.test(ctx) : lastParkingOnly),
       };
       const clock = clockWindow(ctx);
       if (clock?.invalid) item.badClock = true;
@@ -471,6 +478,7 @@ export function readPriceText(text) {
       }
       items.push(item);
       lastKind = kind;
+      lastParkingOnly = item.parkingOnly;
     });
 
     // A percentage on a price line: a tax if it says so, otherwise shown only.
@@ -938,7 +946,9 @@ export function describePlan(plan, cur) {
         : neverBinds
         ? `${label}${priceText(cur, item)}. The fees alone are ${moneyText(cur, fees)}, so it doesn't change the price.`
         : `${label}${priceText(cur, item)}${periodOf(item)}. Not for every session, so the calculator doesn't apply it.`;
-      case "idle": return `${label}${priceText(cur, item)}. Only if you stay plugged in after charging; not included.`;
+      case "idle": return item.parkingOnly
+        ? `${label}${priceText(cur, item)}. We couldn't tell whether this is charged while you charge or only after, so it isn't included; check the charger's screen.`
+        : `${label}${priceText(cur, item)}. Only if you stay plugged in after charging; not included.`;
       case "reserve": return `${label}${priceText(cur, item)}. A reservation or deposit, not part of the charge.`;
       case "member": return `${label}${priceText(cur, item)}. A member price; not used.`;
       case "unknown": return `${priceText(cur, item)}: we couldn't tell what this is for, so it isn't used.`;

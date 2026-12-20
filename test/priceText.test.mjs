@@ -580,6 +580,21 @@ test("the tier after an idle fee is still the idle fee", () => {
   assert.equal(plan.fill?.timeTiers, undefined, "$5.00/hr after a parking fee must not become station time from the start");
 });
 
+// "Parking while connected" is charged from the moment you plug in, so it belongs in the bill like parking while charging.
+test("parking while connected is station time from the start", () => {
+  const plan = planFor("Energy $0.20/kWh\nParking while connected $1.00/hr");
+  assert.deepEqual(plan.fill?.timeTiers, [{ start: 0, perHour: 1 }], "a fee for the time plugged in was left out as if it came after charging");
+});
+
+// A fee called only "Parking" may run while you charge, so the preview must not claim it only applies after charging.
+test("a fee called only parking is not described as after charging", () => {
+  for (const text of ["Energy $0.20/kWh\nParking\nAll days $1.00/hr", "Energy $0.20/kWh\nParking $1.00/hr for the first 2 hrs\n$5.00/hr after"]) {
+    const shown = describePlan(planFor(text), "$").shown.join("\n");
+    assert.doesNotMatch(shown, /after charging/, `the preview claimed to know when parking applies for:\n${text}`);
+    assert.match(shown, /couldn't tell whether/, `the preview did not ask the user to check the parking fee for:\n${text}`);
+  }
+});
+
 // "¥1,500" is fifteen hundred yen, not one and a half, so a grouped amount must never be filled as a decimal.
 test("a thousands-grouped amount is not filled as a decimal", () => {
   const capped = planFor("Energy ¥55/kWh\nMaximum cost ¥1,500/session", "¥");
