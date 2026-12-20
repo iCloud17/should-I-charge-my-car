@@ -580,6 +580,62 @@ test("the tier after an idle fee is still the idle fee", () => {
   assert.equal(plan.fill?.timeTiers, undefined, "$5.00/hr after a parking fee must not become station time from the start");
 });
 
+// "Parking while connected" is charged from the moment you plug in, so it belongs in the bill like parking while charging.
+test("parking while connected is station time from the start", () => {
+  const plan = planFor("Energy $0.20/kWh\nParking while connected $1.00/hr");
+  assert.deepEqual(plan.fill?.timeTiers, [{ start: 0, perHour: 1 }], "a fee for the time plugged in was left out as if it came after charging");
+});
+
+// "After charging stops" says when a fee starts, even on a line that also says "while plugged in", so it must not be billed from the moment you plug in.
+test("a parking fee that starts after charging stops is left out, whatever else the line says", () => {
+  for (const fee of ["Parking while plugged in after charging stops €3/hr", "Idle fee while connected €3/hr", "Idle fee while plugged in €3/hr"]) {
+    const plan = planFor(`Energy €0.29/kWh\n${fee}`, "€");
+    assert.equal(plan.fill?.timeTiers, undefined, `"${fee}" was billed as station time from the start`);
+    assert.ok(plan.shown.some((x) => x.kind === "idle"), `"${fee}" was not shown as an after-charging fee`);
+  }
+});
+
+// A fee called only "Parking" may run while you charge, so the preview must not claim it only applies after charging.
+test("a fee called only parking is not described as after charging", () => {
+  for (const text of ["Energy $0.20/kWh\nParking\nAll days $1.00/hr", "Energy $0.20/kWh\nParking $1.00/hr for the first 2 hrs\n$5.00/hr after"]) {
+    const shown = describePlan(planFor(text), "$").shown.join("\n");
+    assert.doesNotMatch(shown, /after charging/, `the preview claimed to know when parking applies for:\n${text}`);
+    assert.match(shown, /couldn't tell whether/, `the preview did not ask the user to check the parking fee for:\n${text}`);
+  }
+});
+
+// "¥1,500" is fifteen hundred yen, not one and a half, so a grouped amount must never be filled as a decimal.
+test("a thousands-grouped amount is not filled as a decimal", () => {
+  const capped = planFor("Energy ¥55/kWh\nMaximum cost ¥1,500/session", "¥");
+  assert.notEqual(sessionLimits(capped)?.max, 1.5, "a ¥1,500 maximum was filled as ¥1.50");
+  assert.ok(capped.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+  assert.notEqual(planFor("Energy ₩300/kWh\nSession fee ₩1,000", "₩").fill?.sessionFee, 1, "a ₩1,000 session fee was filled as ₩1");
+  assert.equal(planFor("Energy 0,590 €/kWh", "€").fill?.yourRate, 0.59, "a decimal comma after a zero is still a decimal");
+});
+
+// A screen can put "Maximum cost" on one line and "¥1,500/session" on the next, and the unread amount must keep its label instead of lending it to the next fee.
+test("a grouped amount under its label keeps the label, so the next fee is not taken for the limit", () => {
+  const plan = planFor("Energy ¥55/kWh\nMaximum cost\n¥1,500/session\nService fee ¥100", "¥");
+  assert.notEqual(sessionLimits(plan)?.max, 100, "the ¥100 service fee was filled as the maximum");
+  assert.equal(plan.fill?.sessionFee, 100, "the service fee was not filled as a service fee");
+  assert.ok(plan.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+  for (const text of ["Energy ¥55/kWh\nMaximum ¥1,500/session", "Energy ¥55/kWh\nMaximum cost ¥1,500/session (incl. 10% tax)"]) {
+    assert.ok(planFor(text, "¥").unreadLimits.some((u) => u.kind === "cap"), `the result does not ask about the maximum it couldn't read for:\n${text}`);
+  }
+  assert.ok(planFor("Energy ₩300/kWh\nSession fee ₩1,000 + 10% VAT", "₩").shown.some((x) => x.kind === "unread"), "a ₩1,000 fee beside a tax vanished instead of being flagged");
+  const beside = planFor("Energy ¥55/kWh\nMaximum cost ¥1,500/session + tax 8.25%", "¥").unreadLimits.find((u) => u.kind === "cap");
+  assert.equal(beside?.guess ?? null, null, `the preview offers ¥${beside?.guess} as the maximum, read from the tax beside it`);
+  for (const text of ["Energy ¥55/kWh\nMaximum cost\n1,500/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,OOO/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,500/session Service fee ¥100"]) {
+    assert.notEqual(sessionLimits(planFor(text, "¥"))?.max, 100, `the ¥100 service fee was filled as the maximum for:\n${text}`);
+  }
+});
+
+// Only money is in doubt: a tax or a duration written with a decimal comma means what it always did.
+test("a decimal comma in a tax or a duration still reads as a decimal", () => {
+  assert.deepEqual(planFor("Energy €0.29/kWh\nTax 8,875%", "€").fill?.taxes, [{ label: "Tax", pct: 8.875 }], "an 8,875% tax was not filled as 8.875%");
+  assert.match(describePlan(planFor("Energy €0.29/kWh\nTime fee €1.50/hr after the first 1,500 hours", "€"), "€").used.join(" "), /90 min/, "1,500 hours was not read as an hour and a half");
+});
+
 // "All days" is every session; a week's, a month's, a night's or an idle fee's limit is not.
 test("a limit for all days is a session's, and one for a longer period or an idle fee is not", () => {
   assert.deepEqual(sessionLimits(planFor("Energy $0.30/kWh\nAll days minimum $3.25/session")), { min: 3.25, max: null }, "all days means every session");

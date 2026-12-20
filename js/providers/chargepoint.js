@@ -27,8 +27,8 @@ export const can = { nearby: true, link: true };
 // ChargePoint's map servers. The US one serves the US; Canada has its own,
 // which a public Vancouver project reads its station prices from.
 export const HOSTS = { us: "https://mc-us.chargepoint.com", ca: "https://mc-ca.chargepoint.com" };
-// Each server is used only once it is known to answer this site's requests
-// (tools/console-check.js on the live site). Off, it is never asked.
+// Each server is used only once it is known to answer this site's requests,
+// checked from the live site's own page. Off, it is never asked.
 export const LIVE = { us: true, ca: true };
 
 // Which servers to ask about a point: the US one in North America, and the

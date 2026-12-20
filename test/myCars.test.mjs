@@ -13,7 +13,7 @@ import {
   migrateCars, migrateIfNeeded, CUSTOM_CAR_ID,
   addMyCar, removeMyCar, setActiveMyCar, newMyCarId,
   reconcileMyCars, refreshMyCars,
-  savedCarCeilingKw, savedCarNumbers, savedCarDraft,
+  savedCarCeilingKw, savedCarNumbers, savedCarDraft, shownCarNumbers,
   activeMyCar, findMyCarByCarId, applyMyCarEdit, renameMyCar, carEditPatch,
   CARS_V, MAX_MY_CARS,
 } from "../js/myCars.js";
@@ -1314,6 +1314,18 @@ test("an unedited saved car reads the LIVE dataset row, so a reseed corrects it"
   assert.deepEqual(savedCarNumbers(edited, getCar), { mpg: 39, miPerKwh: 3.4, batteryKwh: 18.4 }, "what the user typed wins, field by field");
 });
 
+// A saved custom car with a figure left blank must show it blank when picked, by its chip or through search, not the figure the previous car left on screen.
+test("picking a saved car shows its own figures and blanks the ones it lacks", () => {
+  const onScreen = { mpg: 48, miPerKwh: 3.45, batteryKwh: 11.6 }; // the car picked before
+  const van = { id: "c1", carId: CUSTOM_CAR_ID, label: "", name: "Van", mpg: 40 };
+  const shown = { ...onScreen, ...shownCarNumbers(van, getCar) };
+  assert.equal(shown.mpg, 40, "the car's own MPG was not shown");
+  assert.ok(Number.isNaN(shown.miPerKwh), `the previous car's ${shown.miPerKwh} mi/kWh showed through`);
+  assert.ok(Number.isNaN(shown.batteryKwh), `the previous car's ${shown.batteryKwh} kWh battery showed through`);
+  const volt = { id: "c2", carId: "volt-2018", label: "2018 Chevrolet Volt", name: "" };
+  assert.deepEqual({ ...onScreen, ...shownCarNumbers(volt, getCar) }, { mpg: 42, miPerKwh: 3.4, batteryKwh: 18.4 }, "a listed car should show its row's figures");
+});
+
 test("a car with no dataset row answers only what it holds, so the fields keep what is showing", () => {
   // The custom car. Spreading this over prefs must not blank three fields the
   // user is looking at, which is what an explicit undefined would do.
@@ -1729,7 +1741,7 @@ test("source guard: the estimate caps against the SAVED car, and the migration w
   // dataset is not up" from "this car is gone", so the guard belongs there and
   // this pins it there.
   const init = bodyOf("function initMyCars(");
-  const guard = init.indexOf("if (!getCars().length) return;");
+  const guard = init.search(/if \(!getCars\(\)\.length\) \{[^}]*\breturn;/);
   assert.notEqual(guard, -1, "the migration can now run with no dataset loaded");
   assert.ok(guard < init.indexOf("migrateIfNeeded("), "the dataset guard no longer runs before the migration");
 

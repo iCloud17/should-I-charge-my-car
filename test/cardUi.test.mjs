@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip, chargerLimits } from "../js/cardUi.js";
-import { rateAtTime, rateAtElapsed, chargeCurve } from "../js/calc.js";
+import { rateAtTime, rateAtElapsed, chargeCurve, breakevenKwhPrice } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
 
@@ -539,6 +539,14 @@ test("a long stop-early charge is partway, not briefly", () => {
   assert.equal(card({ tip: { ...TIP(), min: 61 }, showBriefly: true }).headline, "\u26A1 Charge partway");
 });
 
+// A price that jumps after exactly an hour makes a one-hour stop, and the hour worked out along the charge must still read as brief.
+test("a best-value stop at the hour a rate jumps reads as a brief charge", () => {
+  const prius = { mpg: 48, miPerKwh: 3.45, batteryKwh: 11.6, powerKw: 2.9 };
+  const tip = tipFor({ gasPrice: 4, car: prius, tiers: [{ start: 0, rate: 0.2 }, { start: 60, rate: 0.6 }] });
+  assert.ok(tip, "no best-value tip, though the first hour is far cheaper than gas");
+  assert.equal(card({ tip, showBriefly: true }).headline, "\u26A1 Charge briefly", `a ${tip.min}-minute stop read as partway`);
+});
+
 test("when even a short charge loses, the card says so instead of a limit", () => {
   const c = card({ fullNotWorth: true, worthLimitMin: 45 });
   assert.deepEqual(c.timeNote, {
@@ -623,6 +631,16 @@ test("a chosen car missing a figure still costs the charge and names the figure"
     "Cost of this charge. Fill in \u201cGas MPG\u201d and \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.");
   assert.equal(card({ ...NO_MPG(), carChosen: false }).sub, "Cost of this charge. Pick your car to compare it with gas.",
     "with no car chosen, the car is still what is missing");
+});
+
+// A 0 typed into MPG or mi/kWh can't give a break-even, so the card must ask for that figure, not for the gas price already entered.
+test("a zero car figure is asked for by name, not mistaken for a missing gas price", () => {
+  for (const figures of [{ mpg: 0 }, { miPerKwh: 0 }]) {
+    const m = { gasPrice: 3.89, mpg: 40, miPerKwh: 3, ...figures };
+    const c = card({ m, be: breakevenKwhPrice(m), carChosen: true });
+    assert.doesNotMatch(c.sub, /gas price/, `with ${JSON.stringify(figures)} the card asks for the gas price the user already entered`);
+    assert.match(c.sub, /Fill in \u201c(Gas MPG|Electric mi\/kWh)\u201d/, `with ${JSON.stringify(figures)} the card does not name the field to fix`);
+  }
 });
 
 test("a chosen car missing a figure, with no charger price, asks for the price or the figure", () => {
@@ -726,9 +744,14 @@ test("a full charge past the half minute rounds the same way at both ends", () =
 test("a charge stopped short says why, in the words of the pricing mode", () => {
   assert.equal(chargeForSlider(288.3, 287, true).note, "Stopping early: less energy, but less time fee.",
     "a minute short of the full charge is still stopping early");
-  assert.equal(chargeForSlider(288.3, 120, false).note,
-    "Stopping early: less energy, and you skip the pricier later rate.");
+  assert.equal(chargeForSlider(288.3, 120, false).note, "Stopping early: less energy.", "without a time fee the note should claim nothing more than less energy");
   assert.deepEqual([chargeForSlider(288.3, 0, true).value, chargeForSlider(288.3, 120, true).value], [0, 120]);
+});
+
+// A rate that drops later, or dips and rises again, can make the longer charge cheaper per kWh, so stopping early must never claim to skip a pricier rate.
+test("stopping early never claims a saving the bill may not show", () => {
+  const note = chargeForSlider(90, 20, false).note;
+  assert.doesNotMatch(note, /pricier|cheaper|skip/, `the note "${note}" claims a saving`);
 });
 
 test("a 10-minute full charge ends the track, with the handle at the end", () => {
@@ -1192,6 +1215,22 @@ test("a limit box answers an unread limit of its kind only", () => {
   assert.deepEqual(chargerLimits(0, 0, { unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the boxes empty the result should still ask about the minimum");
 });
 
+// A $10 minimum beside a $1 maximum can't both hold, so the card must ask to check them rather than bill $1 and call it the minimum.
+test("a minimum above the maximum is flagged to check, not billed as either", () => {
+  const be = 0.3; // $4 gas, 40 mpg, 3 mi/kWh
+  const limits = chargerLimits(10, 1, null);
+  const session = chargeCurve({ batteryKwh: 10, startPct: 0, targetPct: 100, powerKw: 6.6, rateOf: () => 0.05, breakeven: be, minTotal: limits?.min ?? 0, maxTotal: limits?.max ?? Infinity });
+  const c = card({ m: { gasPrice: 4, mpg: 40, miPerKwh: 3 }, be, limits, session, full: session, effective: session.effectivePerKwh });
+  assert.equal(session.limitApplied, null, "the bill used one of two limits that cannot both hold");
+  assert.equal(c.headline, "Check the limits", "a verdict on a bill the limits could change either way was shown");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.doesNotMatch(c.sub, /couldn't/, "both boxes were read, so the card must not say it couldn't read them");
+  const noGas = card({ m: { gasPrice: NaN, mpg: 40, miPerKwh: 3 }, be: NaN, limits, session, full: session });
+  assert.equal(noGas.headline, "Check the limits", "without a gas price the raw total was shown as the cost of the charge");
+  assert.equal(advanced({ session, crossed: Boolean(limits.crossed) }).total.hidden, true, "the details still show a total nobody would pay");
+  assert.equal(chargerLimits(10, 1, { unread: ["floor"] }).unread, undefined, "a screenshot's unread minimum is still asked about though the user typed one");
+});
+
 // --- A minimum or maximum the user applied without (we couldn't read it) ------
 
 // A minimum can only add to the cost, so a cheap charge's verdict could turn: the card says where.
@@ -1235,6 +1274,30 @@ test("an unread minimum on an unsized charge asks for the size instead of a verd
   assert.equal(c.headline, "Check the minimum", "a rate-only verdict could be overturned by the minimum");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.match(c.sub, /battery size/, "the card should say what would let it price the whole charge");
+});
+
+// "My own car" starts with no battery size, and a $10 minimum it can't weigh must not be skipped to say "Charge it" on a $0.10 rate.
+test("a known minimum on a charge with no battery size asks for the size instead of a verdict", () => {
+  const unsizedCar = { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: NaN, yourRate: 0.1 };
+  const session = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: () => 0.1, breakeven: 0.3 });
+  const known = (minCost, maxCost, effective) => card({ m: unsizedCar, be: 0.3, session, full: session, effective, limits: chargerLimits(minCost, maxCost, null) });
+  const c = known(10, 0, 0.1);
+  assert.notEqual(c.headline, "\u26A1 Charge it", "the $10 minimum was left out of a cheap-looking verdict");
+  assert.equal(c.headline, "At least $10.00", "the card should lead with the minimum it can't weigh");
+  assert.match(c.sub, /battery size/, "the card should say what would let it price the charge");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.equal(known(10, 0, 0.6).headline, "\u26FD Use gas", "a minimum can only add to a charge that already loses, so Use gas stands");
+  const freeGas = card({ m: { ...unsizedCar, gasPrice: 0, yourRate: 0.3 }, be: 0, session, full: session, effective: 0.3, limits: chargerLimits(0, 5, null) });
+  assert.equal(freeGas.headline, "\u26FD Use gas", "against free gas no maximum can make charging win, so Use gas stands");
+});
+
+// With no battery size there is no charge to lose money on, so the card must not both say "Charge it" and that even a short charge costs more than gas.
+test("a charge with no battery size never says a short charge loses beside its verdict", () => {
+  const tiers = [{ start: 0, rate: 0.1 }];
+  const full = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: (_c, e) => rateAtElapsed(tiers, e), breakeven: 0.3, rateChangeMin: [0] });
+  const c = card({ m: { batteryKwh: NaN, yourRate: 0.1 }, be: 0.3, rateMode: "dur", session: full, full, effective: 0.1, fullNotWorth: !full.everWorth });
+  assert.equal(c.headline, "\u26A1 Charge it", "a $0.10 rate against a $0.30 break-even should be judged on the rate");
+  assert.equal(c.timeNote.hidden, true, `the card also said "${c.timeNote.text}", which contradicts its own verdict`);
 });
 
 // Charging can't beat free gas, so an unread maximum changes nothing there.

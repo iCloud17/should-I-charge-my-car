@@ -18,6 +18,30 @@ test("parseNum treats the last separator as the decimal, the other as thousands"
   assert.equal(parseNum("1.000,50"), 1000.5); // EU grouping
 });
 
+// Yen, won and rupee amounts run into the thousands and are written with grouping commas, so a typed "1,500" must be fifteen hundred there.
+test("a thousands comma typed in yen, won or rupees is fifteen hundred, not 1.5", () => {
+  assert.equal(parseNum("1,500", "\u00A5"), 1500, "a ¥1,500 maximum was read as ¥1.50");
+  assert.equal(parseNum("1,700", "\u20A9"), 1700, "a ₩1,700 gas price was read as ₩1.70");
+  assert.equal(parseNum("1,50,000", "\u20B9"), 150000, "an Indian lakh grouping was not read as a whole number");
+  assert.equal(committedNumText("1,500", PRICE_DIGITS, "\u00A5"), "1500", "leaving the box rewrote ¥1,500 as 1.5");
+  assert.equal(parseNum("18,5", "\u20B9"), 18.5, "a comma that can't be grouping still reads as a decimal");
+  assert.equal(parseNum("0,590", "\u00A5"), 0.59, "a leading zero is never a thousands group");
+});
+
+// A price pasted with its own symbol must be read in every currency the app offers, not cleared for the ones outside $, €, £ and ¥.
+test("a price pasted with any of the app's currency symbols is read", () => {
+  for (const [text, cur, n] of [["\u20A91,000", "\u20A9", 1000], ["\u20B91,500", "\u20B9", 1500], ["C$1.65", "C$", 1.65], ["A$1.95", "A$", 1.95], ["R$5.89", "R$", 5.89], ["Fr1.80", "Fr", 1.8], ["kr20,50", "kr", 20.5], ["\u20BD60", "\u20BD", 60]]) {
+    assert.equal(parseNum(text, cur), n, `"${text}" was not read as ${n}`);
+  }
+});
+
+// Euro gas prices have three decimals ("1,789 €/L"), so the decimal comma must keep working outside yen, won and rupees.
+test("a decimal comma with three digits still reads as a decimal in other currencies", () => {
+  assert.equal(parseNum("1,789", "\u20AC"), 1.789, "a 1,789 €/L gas price was read as 1789");
+  assert.equal(parseNum("3,899", "$"), 3.899, "a dollar price typed with a decimal comma changed meaning");
+  assert.equal(parseNum("1,789"), 1.789, "with no currency given the old rule must stand");
+});
+
 test("parseNum rejects blanks, negatives, and non-numbers", () => {
   assert.ok(Number.isNaN(parseNum("")));
   assert.ok(Number.isNaN(parseNum("   ")));

@@ -55,6 +55,16 @@ test("verdict with free gas (break-even 0): charging never wins", () => {
   assert.equal(verdict(0.20, -1), "unknown");
 });
 
+// A 2022 Prius Prime at $4.50 gas and $0.35/kWh costs exactly 5% more than gas, and the verdict must not change when only the charge target does.
+test("a price exactly at the toss-up edge gives one verdict whatever the charge target", () => {
+  const be = breakevenKwhPrice({ gasPrice: 4.5, mpg: 54, miPerKwh: 4 });
+  const verdicts = new Set([100, 90, 80, 50].map((targetPct) => {
+    const c = chargeCurve({ batteryKwh: 6.3, startPct: 0, targetPct, powerKw: 3.2, rateOf: () => 0.35, breakeven: be });
+    return verdict(c.effectivePerKwh, be);
+  }));
+  assert.deepEqual([...verdicts], ["gas"], `the same $0.35/kWh read as ${[...verdicts].join(" and ")} depending on the target`);
+});
+
 test("timeFeeCost integrates tiered by-the-hour fees", () => {
   const tiers = [{ start: 0, perHour: 2.04 }, { start: 240, perHour: 5 }];
   assert.equal(timeFeeCost(tiers, 0), 0);
@@ -76,6 +86,16 @@ test("cheapestPeriod finds the lowest rate with a wrap-aware window", () => {
   assert.equal(cheap.rate, 0.10);
   assert.equal(cheap.start, 960);
   assert.equal(cheap.end, 0); // wraps back to the first period
+});
+
+// A new period row starts at midnight, so two rows can share a start, and the cheaper-window hint must name a rate some minute of the day actually pays.
+test("the cheapest window is a rate the charger really bills when two periods start at the same time", () => {
+  const sched = [{ start: 0, rate: 0.10 }, { start: 960, rate: 0.40 }, { start: 0, rate: 0.50 }];
+  const billed = new Set(Array.from({ length: 1440 }, (_, minute) => rateAtTime(sched, minute)));
+  const cheap = cheapestPeriod(sched);
+  assert.ok(billed.has(cheap.rate), `the hint names $${cheap.rate}/kWh, which no minute of the day is billed at`);
+  assert.equal(cheap.rate, 0.40, "the cheapest window is not the cheapest rate that is billed");
+  assert.equal(rateAtTime(sched, cheap.start), cheap.rate, "the window's own start is billed at another rate");
 });
 
 test("rateAtElapsed steps up by charging duration", () => {

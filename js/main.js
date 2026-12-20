@@ -84,16 +84,20 @@ const bestValueTip = Card.bestValueTip || (() => null);
 const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCost > 0 || maxCost > 0 || noted
   ? { ...noted, min: minCost > 0 ? minCost : null, max: maxCost > 0 ? maxCost : null } : null));
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
+const shownCarNumbers = MyCars.shownCarNumbers || ((saved, get) => ({ ...Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN])), ...savedCarNumbers(saved, get) }));
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
+// The currency a box's number is read in: only boxes that hold money (the
+// exact-number boxes other than tax) have one.
+const moneyCurrency = (el) => (UI.EXACT_NUMBER_FIELDS && el.matches(UI.EXACT_NUMBER_FIELDS) && !el.matches(".tax-pct") ? prefs.currency : undefined);
 const committedFieldText = UI.committedNumText
-  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2)
+  ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, moneyCurrency(el))
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
 
 // --- Read canonical model values from the DOM (converting from display units) ---
 function readInputs() {
   const system = prefs.units;
   const read = (id, toCanonical) =>
-    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text)));
+    U.canonicalFromField($(id).value, painted.get(id), (text) => toCanonical(parseNum(text, moneyCurrency($(id)))));
   const asTyped = (v) => v;
 
   return {
@@ -175,16 +179,16 @@ function render() {
   // Resolve the ONE active energy-pricing model into a rate function of the
   // session. tod prices by the clock (starting now); dur by elapsed charging
   // time; flat is a single rate. The by-the-hour time fee is layered on top.
-  const timeTiers = readTimeFee();
+  const timeTiers = readTimeFee(prefs.currency);
   const hasTimeTiers = timeTiers.some((t) => t.perHour > 0); // a $0/hr row alone is no fee
   const taxRate = readTaxRate();
   const hasTax = taxRate > 0;
   let rateOf = null, schedule = null, hasRate = false, startClockMin = 0, durTiers = null;
   if (rateMode === "tod") {
-    schedule = readSchedule();
+    schedule = readSchedule(prefs.currency);
     if (schedule.length) { rateOf = (clock) => rateAtTime(schedule, clock); hasRate = true; startClockMin = nowMin; }
   } else if (rateMode === "dur") {
-    durTiers = readDurationTiers();
+    durTiers = readDurationTiers(prefs.currency);
     if (durTiers.length) { rateOf = (_clock, elapsed) => rateAtElapsed(durTiers, elapsed); hasRate = true; }
   }
   if (!rateOf) {
@@ -227,6 +231,14 @@ function render() {
   // above, from Fees and the filled price.
   // A price the charger lists that isn't in the total makes every tip as
   // unsafe as a limit does (R4-2).
+  // A price the user entered or added counts only while the rows it was
+  // confirmed against are unchanged. Changed, it is not included again: the
+  // user says they've entered it, or (if they could before) that it doesn't
+  // apply. It is never offered for adding again, as the rows may still hold it.
+  const changed = (x) => x.confirmed !== undefined && entrySig(x.component) !== x.confirmed;
+  if ((priceNotes.missing ?? []).some(changed)) {
+    priceNotes = { ...priceNotes, missing: priceNotes.missing.map((x) => (changed(x) ? { ...x, done: null, reopened: true, addable: false, sig: undefined, confirmed: undefined } : x)) };
+  }
   const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
   // The longest you can charge while still beating gas, and whether even a short
@@ -326,7 +338,7 @@ function render() {
     setText(priceNoteEl, priceNote);
   }
 
-  renderAdvanced(m, cur, session, effective, timeFee, drawKw);
+  renderAdvanced(m, cur, session, effective, timeFee, drawKw, Boolean(limits?.crossed));
   updatePresetActive();
   persistFrom(m, !clockRedraw);
   offerNewCharger();
@@ -388,8 +400,12 @@ function initMyCars() {
     // on a failed fetch, and the migration is one-shot, so running it then
     // would burn that single chance and write every car with no label and no
     // onboard maximum. Skipping leaves the key absent and the next load with a
-    // working fetch migrates properly.
-    if (!getCars().length) return;
+    // working fetch migrates properly. The saved cars are still READ, never
+    // written, so the car on screen keeps its own onboard maximum (maxKw).
+    if (!getCars().length) {
+      myCars = namedState(loadMyCars());
+      return;
+    }
     // Counted, not spoken: boot()'s repaint below clears this note before anyone
     // could read it, and the event is the only sign the numbers are stranded.
     if (migrateIfNeeded(prefs, labelForCarId, getCar).reason === "write-refused") countWriteRefused();
@@ -648,7 +664,7 @@ function addCurrentCar() {
   $("carName").textContent = carSummaryText(added, car);
   writeDisplayValues();
   renderMyCars();
-  render(); // a copy of an orphaned car carries no ceiling snapshot, so the estimate can move
+  render();
   // After the repaint, which clears the note. Same order removeActiveCar uses,
   // and for the same reason: this live region is the whole of what a screen
   // reader gets for either act.
@@ -684,7 +700,8 @@ function saveCarNumbers(inputs) {
   prefs = applyCarEdit(prefs, prefs.carId, inputs);
   savePrefs(prefs);
 
-  const saved = activeSavedCar();
+  // A store read without the car list is for reading only (initMyCars).
+  const saved = myCarsLive ? activeSavedCar() : null;
   if (!saved) return NO_REFUSAL;
   const res = applyMyCarEdit(myCars, saved.id, inputs);
   if (!res.ok) return NO_REFUSAL;
@@ -718,7 +735,7 @@ function saveCarNumbers(inputs) {
 // rollback copy, so writing it over a record the disk would not take is the
 // divergence the mismatch rule exists to prevent.
 function saveCarName(text) {
-  const saved = activeSavedCar();
+  const saved = myCarsLive ? activeSavedCar() : null;
   let name = text;
   if (saved) {
     const res = renameMyCar(myCars, saved.id, text);
@@ -857,7 +874,8 @@ function renderMyCars() {
   // the user's focus and their chance to type it again with it.
   const naming = document.activeElement === $("carNickname");
   $("nicknameField").hidden =
-    !naming && !showsNameField(cars.length, prefs.carId === CUSTOM_CAR_ID, activeCarHasName(), isSaved);
+    // A saved car read without the car list can't be renamed (writes are off).
+    (!myCarsLive && Boolean(saved)) || (!naming && !showsNameField(cars.length, prefs.carId === CUSTOM_CAR_ID, activeCarHasName(), isSaved));
 
   // On screen from the first saved car, whether or not the user is standing on
   // one: it is what an add produces, and the way back to a deselected car.
@@ -965,11 +983,7 @@ function switchToMyCar(id) {
     if (prefs.carId === CUSTOM_CAR_ID) prefs.customName = saved.name || "";
     $("carSearch").value = saved.carId === CUSTOM_CAR_ID ? "My own car" : (saved.label || "");
   }
-  // Every number comes from this car. One the record does not hold and no
-  // dataset row fills (a custom car saved with a field blank) shows blank, not
-  // the figure the previous car left in the field.
-  const blank = Object.fromEntries(CAR_EDIT_FIELDS.map((k) => [k, NaN]));
-  prefs = { ...prefs, ...blank, ...savedCarNumbers(saved, getCar) };
+  prefs = { ...prefs, ...shownCarNumbers(saved, getCar) };
   savePrefs(prefs);
 
   $("carName").textContent = carSummaryText(saved, car);
@@ -1295,8 +1309,8 @@ function updateChargeSlider(show, fullChargeMin, curMin, curSoc, hasTimeFeeConte
   $("chargeForNote").textContent = view.note;
 }
 
-function renderAdvanced(m, cur, session, effective, timeFee, drawKw) {
-  const view = advancedFor({ m, cur, units: prefs.units, session, effective, timeFee, drawKw });
+function renderAdvanced(m, cur, session, effective, timeFee, drawKw, crossed) {
+  const view = advancedFor({ m, cur, units: prefs.units, session, effective, timeFee, drawKw, crossed });
   setText($("advKwhLabel"), view.rangeLabel.text);
   setText($("advKwh"), view.range.text);
   setText($("advTimeLabel"), view.timeLabel.text);
@@ -1562,7 +1576,8 @@ function speedSettable() {
 // What the user has entered for one part of the charger, to tell whether
 // they've changed it since a price was filled.
 function entrySig(component) {
-  const values = (sel) => [...document.querySelectorAll(sel)].map((el) => el.value ?? el.dataset.value).join("|");
+  // A unit button's choice is in data-value; its own value is always "".
+  const values = (sel) => [...document.querySelectorAll(sel)].map((el) => el.dataset.value ?? el.value).join("|");
   if (component === "energy") return `${rateMode}|${$("yourRate").value}|${values("#touRows input")}|${values("#durRows input, #durRows .row-unit")}`;
   if (component === "time") return values("#timeFeeRows input, #timeFeeRows .row-unit");
   return $("sessionFee").value;
@@ -1572,10 +1587,10 @@ const ENTRY_FIELD = { energy: "Energy rate", time: "Station time rate (under Fee
 // Whether that part now holds a price the calculator can use: a change to a
 // blank or hidden row isn't an entry.
 function entryValid(component) {
-  const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value)));
-  if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
+  const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value, prefs.currency)));
+  if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value, prefs.currency)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
   if (component === "time") return priced("#timeFeeRows .tf-rate");
-  return Number.isFinite(parseNum($("sessionFee").value));
+  return Number.isFinite(parseNum($("sessionFee").value, prefs.currency));
 }
 
 // A tier start as its row shows it: whole hours in hr, anything else in min,
@@ -1673,7 +1688,7 @@ function renderMissing() {
     p.id = `priceMissingText${i}`;
     const listed = Card.missingText ? Card.missingText({ ...x, label: x.who ? x.label.toLowerCase() : x.label }) : x.label;
     p.textContent = `Not included: ${x.who ? `${x.who} lists ${listed}` : listed}. ${x.reason}`
-      + (x.needsEntry ? ` Enter it under ${ENTRY_FIELD[x.component] ?? "Charger"}, then tap I've entered it.` : "");
+      + (x.needsEntry || x.reopened ? ` Enter it under ${ENTRY_FIELD[x.component] ?? "Charger"}, then tap I've entered it.` : "");
     const bar = document.createElement("div");
     bar.className = "shot__bar";
     const button = (label, run) => {
@@ -1685,13 +1700,14 @@ function renderMissing() {
       btn.addEventListener("click", run);
       return btn;
     };
-    if (x.needsEntry) {
+    if (x.needsEntry || x.reopened) {
       // A price that applies, as the network lists it, but not in a form
       // the calculator can hold: only the user's own entry resolves it.
       const btn = button("I've entered it", () => resolveMissing(i, "entered"));
       btn.disabled = entrySig(x.component) === x.sig || !entryValid(x.component);
       bar.append(btn);
-    } else {
+    }
+    if (!x.needsEntry) {
       if (x.addable && x.perHour > 0) {
         const per = x.perMinute > 0 ? `${money(x.perMinute, cur)}/min (${money(x.perHour, cur)}/hr)` : `${money(x.perHour, cur)}/hr`;
         bar.append(button(`Add ${per} to station time`, () => resolveMissing(i, "added")));
@@ -1714,7 +1730,7 @@ function resolveMissing(i, done) {
     const rows = [...document.querySelectorAll("#timeFeeRows .tf-row")].map((r) => ({
       start: r.querySelector(".tf-start").value,
       unit: r.querySelector(".row-unit")?.dataset.value ?? "hr",
-      rate: parseNum(r.querySelector(".tf-rate").value),
+      rate: parseNum(r.querySelector(".tf-rate").value, prefs.currency),
     }));
     const startMin = (r) => { const n = parseNum(r.start); return Number.isFinite(n) ? (r.unit === "hr" ? n * 60 : n) : 0; };
     const fromZero = rows.some((r) => Number.isFinite(r.rate) && startMin(r) === 0);
@@ -1724,7 +1740,9 @@ function resolveMissing(i, done) {
     $("chargerFees").open = true;
   }
   // A new list, never a change to the old one: the price's Undo holds that.
-  priceNotes = { ...priceNotes, missing: priceNotes.missing.map((m, j) => (j === i ? { ...m, done } : m)) };
+  const component = done === "added" ? "time" : x.component;
+  const confirmed = done === "excluded" ? undefined : entrySig(component);
+  priceNotes = { ...priceNotes, missing: priceNotes.missing.map((m, j) => (j === i ? { ...m, done, component, confirmed } : m)) };
   render();
   $("priceMissing").querySelector(`.price-missing__done[data-index="${i}"]`)?.focus();
 }
@@ -1889,16 +1907,12 @@ function setCar(car) {
 // the nickname, and reveal the numbers so the user can enter their own.
 function setCustomCar() {
   prefs.carId = CUSTOM_CAR_ID;
-  // Restore this custom car's saved numbers if we have them; otherwise keep
-  // whatever's showing so the user can adjust from there.
-  //
-  // The saved record answers first, and it answers nothing when the user has
-  // never edited a custom car, because it has no dataset row to inherit from.
-  // That is the same silence carOverrides gives in the same situation, which is
-  // what makes swapping the source here invisible. The override stays the
-  // fallback for a selection the store could not represent.
+  // A saved custom car shows its own numbers, as switching to its chip does.
+  // A new one keeps whatever's showing (or the legacy override, for a selection
+  // the store could not represent) so the user can adjust from there.
   const { saved, wrote } = selectMyCar(CUSTOM_CAR_ID);
-  const ov = saved ? savedCarNumbers(saved, getCar) : (prefs.carOverrides ? prefs.carOverrides[CUSTOM_CAR_ID] : null);
+  const ov = saved ? null : (prefs.carOverrides ? prefs.carOverrides[CUSTOM_CAR_ID] : null);
+  if (saved) prefs = { ...prefs, ...shownCarNumbers(saved, getCar) };
   if (ov) {
     if (Number.isFinite(ov.mpg)) prefs.mpg = ov.mpg;
     if (Number.isFinite(ov.miPerKwh)) prefs.miPerKwh = ov.miPerKwh;
@@ -2817,12 +2831,19 @@ async function init() {
   await loadCars();
   // Read again: another tab may have run the battery fix while the car list
   // loaded, and this tab's first render would save the old numbers back.
-  // Nothing can have been typed here yet, so nothing is lost.
   prefs = loadPrefs();
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
   setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   attachEvents();
+  // The boxes can be typed into from the first paint, before this file or the
+  // car list has loaded, and boot() paints the stored values over them, so a
+  // box that no longer holds its HTML default gets what was typed back.
+  const typedEarly = [...document.querySelectorAll("input[inputmode]")].filter((el) => el.value !== el.defaultValue).map((el) => [el, el.value]);
   boot();
+  for (const [el, value] of typedEarly) {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
 
   // PWA signals. "standalone" = launched from an installed copy (fires on every
   // such session); "installed" = the one-time install event (not fired by iOS

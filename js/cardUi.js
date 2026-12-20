@@ -99,8 +99,8 @@ function chargerPricePrompt(rateMode) {
 function missingFigures(m, units) {
   const L = labels(units);
   const names = [];
-  if (!Number.isFinite(m.mpg)) names.push(`\u201cGas ${L.fuelEconomy}\u201d`);
-  if (!Number.isFinite(m.miPerKwh)) names.push(`\u201cElectric ${L.evEfficiency}\u201d`);
+  if (!(m.mpg > 0)) names.push(`\u201cGas ${L.fuelEconomy}\u201d`);
+  if (!(m.miPerKwh > 0)) names.push(`\u201cElectric ${L.evEfficiency}\u201d`);
   return names.join(" and ");
 }
 
@@ -215,13 +215,16 @@ function breakEvenSub(m, session, full, rateMode) {
 // the Minimum cost and Maximum cost boxes under Fees, typed or put there by a
 // filled price, and any limit the filled price showed but we couldn't read
 // (`noted.unread`). A box with an amount answers an unread limit of its kind.
-// Null when there are none.
+// A minimum above the maximum can't both hold, so neither is billed and the
+// result asks for the boxes to be corrected (`crossed`). Null when there are none.
 export function chargerLimits(minCost, maxCost, noted) {
-  const min = minCost > 0 ? minCost : null;
-  const max = maxCost > 0 ? maxCost : null;
-  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
-  if (min === null && max === null && !unread.length) return null;
-  return { min, max, ...(unread.length ? { unread } : {}) };
+  const crossed = minCost > 0 && maxCost > 0 && minCost > maxCost;
+  const min = minCost > 0 && !crossed ? minCost : null;
+  const max = maxCost > 0 && !crossed ? maxCost : null;
+  // Crossed boxes are the limits the user means, so nothing is left unread.
+  const unread = crossed ? [] : [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
+  if (min === null && max === null && !unread.length && !crossed) return null;
+  return { min, max, ...(unread.length ? { unread } : {}), ...(crossed ? { crossed } : {}) };
 }
 
 // The charger's minimum or maximum per session binds this charge: a total
@@ -322,6 +325,30 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
   };
 }
 
+// A known minimum or maximum binds a total, and a charge with no size has none,
+// so where the limit could turn the verdict (a minimum can only add, a maximum
+// only take away) the card asks for the size instead. Null otherwise.
+function unsizedLimitCard(limits, v, { m, be, cur, session, drawKw }) {
+  // Against free gas charging can't win whatever the limits, as unreadLimitAt says.
+  if (session.kwhFromCharger > 0 || !(be > 0)) return null;
+  const kind = limits?.min > 0 && v !== "gas" ? "min" : limits?.max > 0 && v !== "worth" ? "max" : null;
+  if (!kind) return null;
+  const amount = kind === "min" ? limits.min : limits.max;
+  return {
+    verdict: "none",
+    headline: `${kind === "min" ? "At least" : "At most"} ${money(amount, cur)}`,
+    sub: `This charger's ${kind === "min" ? "minimum" : "maximum"} per session. Add ${sizingWanted(m, drawKw)} to price this charge and compare it with gas.`,
+    detailLine: hiddenLine(),
+    timeline: hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind, amount },
+  };
+}
+
 // What a looked-up charger lists that the calculator couldn't hold, in a few
 // words: "Parking (C$10.00/hr 8:00 AM–12:00 AM)".
 export function missingText(m) {
@@ -354,6 +381,23 @@ export function missingCard(missing, { cur, session, drawKw, hasRate }) {
   };
 }
 
+// Minimum cost above Maximum cost: neither can be right, with or without a gas price.
+function crossedLimitsCard() {
+  return {
+    verdict: "none",
+    headline: "Check the limits",
+    sub: "Minimum cost is more than Maximum cost, so neither is used. Correct one under Fees to see what this charge costs.",
+    detailLine: hiddenLine(),
+    timeline: hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind: "crossed" },
+  };
+}
+
 export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
@@ -362,9 +406,10 @@ export function cardFor(model) {
   } = model;
   const bound = limitBound(limits, session);
   const unbilled = bound && !bound.applied ? bound : null;
+  if (limits?.crossed && hasRate && selectionBuysEnergy(m, session, full)) return crossedLimitsCard();
 
   if (!Number.isFinite(be)) {
-    const haveCar = Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh);
+    const haveCar = m.mpg > 0 && m.miPerKwh > 0;
     // A chosen car missing a figure is costed like a car with no gas price,
     // and asked for the figure rather than for a car.
     const missing = !haveCar && carChosen ? missingFigures(m, units) : "";
@@ -447,6 +492,8 @@ export function cardFor(model) {
   if (unbilled) return limitCard(unbilled, model);
 
   const v = verdict(effective, be);
+  const unsized = unsizedLimitCard(limits, v, model);
+  if (unsized) return unsized;
   const unread = unreadLimitAt(limits, v, be, session.kwhFromCharger > 0 && Number.isFinite(session.totalCost));
   if (unread) return unreadLimitCard(unread, v, model);
 
@@ -495,7 +542,8 @@ export function cardFor(model) {
       lead: `\uD83D\uDCA1 Best value: charge about ${formatDuration(tip.min)}`,
       sub: `~${tip.range} ${tip.rangeUnit} \u00b7 like ${tip.equiv}${tip.unit} gas, ${tip.pct}% cheaper`,
     };
-  } else if (fullNotWorth) {
+  } else if (fullNotWorth && full.fullMinutes > 0) {
+    // A charge with no size takes no time and buys nothing, so it can't be one that loses.
     timeNote = { hidden: false, text: `\u23F1\uFE0F Even a short charge here costs more than gas.` };
   } else if (worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5) {
     const why = hasTimeTiers ? "the time fee beats gas" : "the rate climbs past gas";
@@ -506,7 +554,7 @@ export function cardFor(model) {
     verdict: showBriefly ? "close" : (v === "unknown" ? "close" : v),
     // "Briefly" for a genuinely short stop, "partway" once it runs long.
     headline: showBriefly
-      ? (tip.min <= BRIEF_MAX_MIN ? "\u26A1 Charge briefly" : "\u26A1 Charge partway")
+      ? (tip.min <= BRIEF_MAX_MIN + 1e-6 ? "\u26A1 Charge briefly" : "\u26A1 Charge partway")
       : v === "worth" ? "\u26A1 Charge it" : v === "gas" ? "\u26FD Use gas" : "\u2248 Toss-up",
     // The sub always describes the CURRENT selection (updates live with the
     // slider), so it never disagrees with the price shown for it just below.
@@ -546,7 +594,7 @@ export function cardFor(model) {
 }
 
 export function advancedFor(model) {
-  const { m, cur, units, session, effective, timeFee, drawKw } = model;
+  const { m, cur, units, session, effective, timeFee, drawKw, crossed = false } = model;
 
   const kwhIn = session.kwhIntoBattery;
   const hasKwh = Number.isFinite(kwhIn) && kwhIn > 0;
@@ -557,7 +605,8 @@ export function advancedFor(model) {
     ? { hidden: false, text: money(timeFee, cur) }
     : { hidden: true, text: null };
   const limitWord = session.limitApplied === "min" ? " (minimum)" : session.limitApplied === "max" ? " (maximum)" : "";
-  const totalRow = Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
+  // Crossed limit boxes leave no total anyone would pay (cardFor asks to fix them).
+  const totalRow = !crossed && Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
     ? { hidden: false, text: `${money(session.totalCost, cur)}${limitWord}` }
     : { hidden: true, text: null };
 
@@ -649,7 +698,8 @@ export function speedSummary(fieldKw, presets) {
 // decided on one rounding of the full charge, so a finished charge cannot read
 // as a partial one. The track ends at the full charge, so there is nothing past
 // it to drag to. It spans at least a minute, so a full charge under half a
-// minute still gets a track, with the handle at its end.
+// minute still gets a track, with the handle at its end. It claims no saving
+// for a shorter charge: whether one is cheaper per kWh is the card's to say.
 export function chargeForSlider(fullChargeMin, curMin, hasTimeFee) {
   const max = Math.max(1, Math.round(fullChargeMin));
   const value = curMin >= fullChargeMin ? max : Math.max(0, Math.min(max, Math.round(curMin)));
@@ -660,7 +710,7 @@ export function chargeForSlider(fullChargeMin, curMin, hasTimeFee) {
       ? "Full charge to your target."
       : hasTimeFee
         ? "Stopping early: less energy, but less time fee."
-        : "Stopping early: less energy, and you skip the pricier later rate.",
+        : "Stopping early: less energy.",
   };
 }
 

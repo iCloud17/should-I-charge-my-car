@@ -13,14 +13,20 @@
 
 export const $ = (id) => document.getElementById(id);
 
-export function parseNum(value) {
+// Yen, won and rupee prices are written with thousands commas and a decimal
+// point, so in those currencies "1,500" is fifteen hundred, not 1.5. Pass the
+// currency for money only: a battery size or a tax is not written that way.
+const COMMA_GROUPS = new Set(["\u00A5", "\u20A9", "\u20B9"]);
+
+export function parseNum(value, currency) {
   if (value == null) return NaN;
   // Forgive a leading currency symbol / whitespace, but do NOT guess through
   // stray characters: "$3,89" and "1.000,50" are fine, "12x3" and "3.8.9" are
   // not a number and return NaN (so the field clears rather than silently
   // becoming 123 / 3.8).
-  let s = String(value).trim().replace(/^[$€£¥\s]+/, "");
+  let s = String(value).trim().replace(/^(?:[\s$€£¥₹₩₽]|[RAC]\$|Fr\.?|kr)+/, "");
   if (!/^-?[\d.,]+$/.test(s)) return NaN; // digits + separators only
+  if (COMMA_GROUPS.has(currency) && /^[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}$/.test(s)) s = s.replace(/,/g, "");
   // Whichever separator appears last is the decimal point; the other is a
   // thousands grouping. This lets decimal-comma locales enter prices.
   const lastComma = s.lastIndexOf(",");
@@ -45,8 +51,8 @@ export function parseNum(value) {
 // band, so 3 is as many as any box keeps.
 export const EXACT_NUMBER_FIELDS = "#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate, .tax-pct";
 export const PRICE_DIGITS = 3;
-export function committedNumText(value, digits) {
-  const n = parseNum(value);
+export function committedNumText(value, digits, currency) {
+  const n = parseNum(value, currency);
   if (!Number.isFinite(n)) return "";
   const f = Math.pow(10, digits);
   return String(Math.round(n * f) / f);

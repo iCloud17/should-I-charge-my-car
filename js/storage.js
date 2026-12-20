@@ -354,10 +354,10 @@ function safeOverrides(raw) {
 // This deliberately tightens a check that was argued down before, on the
 // grounds that applyCarEdit is the only caller and always feeds parseNum output,
 // which is NaN for a negative. True, and it does not cover zero: parseNum
-// returns 0 for "0" quite happily. batteryKwh settles it, because readInputs
-// reads that box with no unit conversion at all, so a typed 0 arrives here as 0
-// under every unit system. The other two fields go through a conversion whose
-// answer for 0 differs by system, which is not a guard worth leaning on.
+// returns 0 for "0" quite happily. batteryKwh settles it: its conversion only
+// scales by the charging loss, so a typed 0 arrives here as 0 under every unit
+// system. The other two fields go through a conversion whose answer for 0
+// differs by system, which is not a guard worth leaning on.
 //
 // Refusing a value is not the same as fighting the typist. Typing 0.5 passes
 // through "0" on the way, and the keep-the-last-good-value rule above is exactly
