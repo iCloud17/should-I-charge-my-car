@@ -695,7 +695,8 @@ function saveCarNumbers(inputs) {
   prefs = applyCarEdit(prefs, prefs.carId, inputs);
   savePrefs(prefs);
 
-  const saved = activeSavedCar();
+  // A store read without the car list is for reading only (initMyCars).
+  const saved = myCarsLive ? activeSavedCar() : null;
   if (!saved) return NO_REFUSAL;
   const res = applyMyCarEdit(myCars, saved.id, inputs);
   if (!res.ok) return NO_REFUSAL;
@@ -729,7 +730,7 @@ function saveCarNumbers(inputs) {
 // rollback copy, so writing it over a record the disk would not take is the
 // divergence the mismatch rule exists to prevent.
 function saveCarName(text) {
-  const saved = activeSavedCar();
+  const saved = myCarsLive ? activeSavedCar() : null;
   let name = text;
   if (saved) {
     const res = renameMyCar(myCars, saved.id, text);
