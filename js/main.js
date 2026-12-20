@@ -874,7 +874,8 @@ function renderMyCars() {
   // the user's focus and their chance to type it again with it.
   const naming = document.activeElement === $("carNickname");
   $("nicknameField").hidden =
-    !naming && !showsNameField(cars.length, prefs.carId === CUSTOM_CAR_ID, activeCarHasName(), isSaved);
+    // A saved car read without the car list can't be renamed (writes are off).
+    (!myCarsLive && Boolean(saved)) || (!naming && !showsNameField(cars.length, prefs.carId === CUSTOM_CAR_ID, activeCarHasName(), isSaved));
 
   // On screen from the first saved car, whether or not the user is standing on
   // one: it is what an add produces, and the way back to a deselected car.
