@@ -744,20 +744,14 @@ test("a full charge past the half minute rounds the same way at both ends", () =
 test("a charge stopped short says why, in the words of the pricing mode", () => {
   assert.equal(chargeForSlider(288.3, 287, true).note, "Stopping early: less energy, but less time fee.",
     "a minute short of the full charge is still stopping early");
-  assert.equal(chargeForSlider(288.3, 120, false, [{ start: 0, rate: 0.2 }, { start: 180, rate: 0.45 }]).note,
-    "Stopping early: less energy, and you skip the pricier later rate.", "a stop before a rise should say it skips the pricier rate");
+  assert.equal(chargeForSlider(288.3, 120, false).note, "Stopping early: less energy.", "without a time fee the note should claim nothing more than less energy");
   assert.deepEqual([chargeForSlider(288.3, 0, true).value, chargeForSlider(288.3, 120, true).value], [0, 120]);
 });
 
-// A rate that drops later makes the longer charge cheaper per kWh, so stopping early must not claim to skip a pricier rate.
-test("stopping early only claims to skip a pricier rate when a later rate costs more", () => {
-  const falling = [{ start: 0, rate: 0.6 }, { start: 30, rate: 0.1 }];
-  assert.doesNotMatch(chargeForSlider(90, 20, false, falling).note, /pricier/, "a cheaper later rate was called pricier");
-  assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.3 }]).note, /pricier/, "a single rate has no pricier later one");
-  assert.match(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 30, rate: 0.6 }]).note, /pricier later rate/, "a rate that rises after the stop is the one skipped");
-  assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 120, rate: 0.6 }]).note, /pricier/, "a rise after the full charge ends is never paid, so it is not skipped");
-  assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 30, rate: 0.6 }, { start: 30, rate: 0.05 }]).note, /pricier/, "a rise replaced by a cheaper row at the same minute is never billed");
-  assert.doesNotMatch(chargeForSlider(60.00000000000006, 20, false, [{ start: 0, rate: 0.1 }, { start: 60, rate: 0.6 }]).note, /pricier/, "a rise at the minute an hour-long charge ends is never paid");
+// A rate that drops later, or dips and rises again, can make the longer charge cheaper per kWh, so stopping early must never claim to skip a pricier rate.
+test("stopping early never claims a saving the bill may not show", () => {
+  const note = chargeForSlider(90, 20, false).note;
+  assert.doesNotMatch(note, /pricier|cheaper|skip/, `the note "${note}" claims a saving`);
 });
 
 test("a 10-minute full charge ends the track, with the handle at the end", () => {

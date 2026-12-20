@@ -262,7 +262,7 @@ function render() {
   const session = cap === Infinity ? full : chargeCurve({ ...curveArgs, capMinutes: cap });
 
   const showChargeFor = canStopEarly && fullChargeMin > 0;
-  updateChargeSlider(showChargeFor, fullChargeMin, session.minutes, session.soc, hasTimeTiers, durTiers);
+  updateChargeSlider(showChargeFor, fullChargeMin, session.minutes, session.soc, hasTimeTiers);
   ({ capTouched, chargeCapMin } = rememberedChargeFor(showChargeFor, capTouched, chargeCapMin));
 
   const kwh = session.kwhFromCharger;
@@ -1293,14 +1293,14 @@ function updatePresetActive() {
 // The "Charge for" slider spans 0 to the full-charge time. It only shows when a
 // time fee makes a shorter charge worth considering. Untouched, it sits at the
 // full charge so nothing changes; drag it back to price a partial top-up.
-function updateChargeSlider(show, fullChargeMin, curMin, curSoc, hasTimeFeeContext = true, durTiers = []) {
+function updateChargeSlider(show, fullChargeMin, curMin, curSoc, hasTimeFeeContext = true) {
   const field = $("chargeForField");
   field.hidden = !show;
   if (!show) return;
   const slider = $("chargeForMin");
   // Follow the current selection (a dragged cap, the recommended partial, or the
   // full charge) so the slider and the numbers around it always agree.
-  const view = chargeForSlider(fullChargeMin, curMin, hasTimeFeeContext, durTiers);
+  const view = chargeForSlider(fullChargeMin, curMin, hasTimeFeeContext);
   slider.max = String(view.max);
   slider.value = String(view.value);
   $("chargeForOut").textContent = chargeForReadout(view.value, curSoc);
