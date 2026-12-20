@@ -31,11 +31,12 @@ scripts/.vehicles.cache.csv
 DESIGN.md
 SEO.md
 
-# Local tooling under .github (keep only the Pages deploy workflow)
+# Local tooling under .github (keep only the CI workflows)
 .github/*
 !.github/workflows/
 .github/workflows/*
 !.github/workflows/deploy.yml
+!.github/workflows/check.yml
 
 # AI-agent workflow tooling (local only)
 .squad/
