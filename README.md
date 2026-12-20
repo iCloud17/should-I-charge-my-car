@@ -105,6 +105,10 @@ Designed and built with [GitHub Copilot](https://github.com/features/copilot).
 
 MPG and electric-efficiency figures come from the US DOE/EPA at [fueleconomy.gov](https://www.fueleconomy.gov), the same source as window-sticker ratings. They are estimates, and every field is editable, so you can use your own numbers.
 
+## Disclaimer
+
+The results are estimates, not promises. Car figures come from EPA tests, and real efficiency changes with weather, speed, and how you drive. Charger prices and fees change too, and the app only knows what you type in. This is a free tool to help you compare, not financial advice, and you use it at your own risk.
+
 ## Privacy
 
 Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded.
