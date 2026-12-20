@@ -1230,6 +1230,9 @@ test("a minimum above the maximum is flagged to check, not billed as either", ()
   assert.equal(c.headline, "Check the limits", "a verdict on a bill the limits could change either way was shown");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.doesNotMatch(advanced({ session }).total.text, /minimum|maximum/, "the details still name the total as a limit");
+  assert.doesNotMatch(c.sub, /couldn't/, "both boxes were read, so the card must not say it couldn't read them");
+  const noGas = card({ m: { gasPrice: NaN, mpg: 40, miPerKwh: 3 }, be: NaN, limits, session, full: session });
+  assert.equal(noGas.headline, "Check the limits", "without a gas price the raw total was shown as the cost of the charge");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------

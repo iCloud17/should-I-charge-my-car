@@ -215,17 +215,15 @@ function breakEvenSub(m, session, full, rateMode) {
 // the Minimum cost and Maximum cost boxes under Fees, typed or put there by a
 // filled price, and any limit the filled price showed but we couldn't read
 // (`noted.unread`). A box with an amount answers an unread limit of its kind.
-// A minimum above the maximum can't both hold, so neither is billed and both
-// are flagged to check, as a price whose limits contradict each other is.
-// Null when there are none.
+// A minimum above the maximum can't both hold, so neither is billed and the
+// result asks for the boxes to be corrected (`crossed`). Null when there are none.
 export function chargerLimits(minCost, maxCost, noted) {
   const crossed = minCost > 0 && maxCost > 0 && minCost > maxCost;
   const min = minCost > 0 && !crossed ? minCost : null;
   const max = maxCost > 0 && !crossed ? maxCost : null;
-  const unread = [...new Set([...[].concat(noted?.unread ?? []), ...(crossed ? ["floor", "cap"] : [])])]
-    .filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
-  if (min === null && max === null && !unread.length) return null;
-  return { min, max, ...(unread.length ? { unread } : {}) };
+  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
+  if (min === null && max === null && !unread.length && !crossed) return null;
+  return { min, max, ...(unread.length ? { unread } : {}), ...(crossed ? { crossed } : {}) };
 }
 
 // The charger's minimum or maximum per session binds this charge: a total
@@ -381,6 +379,23 @@ export function missingCard(missing, { cur, session, drawKw, hasRate }) {
   };
 }
 
+// Minimum cost above Maximum cost: neither can be right, with or without a gas price.
+function crossedLimitsCard() {
+  return {
+    verdict: "none",
+    headline: "Check the limits",
+    sub: "Minimum cost is more than Maximum cost, so neither is used. Correct one under Fees to see what this charge costs.",
+    detailLine: hiddenLine(),
+    timeline: hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind: "crossed" },
+  };
+}
+
 export function cardFor(model) {
   const {
     m, be, cur, units, hasRate, session, full, drawKw,
@@ -389,6 +404,7 @@ export function cardFor(model) {
   } = model;
   const bound = limitBound(limits, session);
   const unbilled = bound && !bound.applied ? bound : null;
+  if (limits?.crossed && hasRate && selectionBuysEnergy(m, session, full)) return crossedLimitsCard();
 
   if (!Number.isFinite(be)) {
     const haveCar = m.mpg > 0 && m.miPerKwh > 0;
