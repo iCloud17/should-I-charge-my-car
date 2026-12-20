@@ -86,8 +86,9 @@ const chargerLimits = Card.chargerLimits || ((minCost, maxCost, noted) => (minCo
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const shownCarNumbers = MyCars.shownCarNumbers || savedCarNumbers;
 const PRICE_DIGITS = UI.PRICE_DIGITS || 3;
-// The boxes that hold an amount of money, whose reading can depend on the currency.
-const moneyCurrency = (el) => (el.matches("#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate") ? prefs.currency : undefined);
+// The currency a box's number is read in: only boxes that hold money (the
+// exact-number boxes other than tax) have one.
+const moneyCurrency = (el) => (UI.EXACT_NUMBER_FIELDS && el.matches(UI.EXACT_NUMBER_FIELDS) && !el.matches(".tax-pct") ? prefs.currency : undefined);
 const committedFieldText = UI.committedNumText
   ? (el) => UI.committedNumText(el.value, el.matches(UI.EXACT_NUMBER_FIELDS) ? PRICE_DIGITS : 2, moneyCurrency(el))
   : (el) => { const n = parseNum(el.value); return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : ""; };
@@ -1584,8 +1585,8 @@ const ENTRY_FIELD = { energy: "Energy rate", time: "Station time rate (under Fee
 // Whether that part now holds a price the calculator can use: a change to a
 // blank or hidden row isn't an entry.
 function entryValid(component) {
-  const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value)));
-  if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
+  const priced = (sel) => [...document.querySelectorAll(sel)].some((el) => Number.isFinite(parseNum(el.value, prefs.currency)));
+  if (component === "energy") return rateMode === "flat" ? Number.isFinite(parseNum($("yourRate").value, prefs.currency)) : priced(rateMode === "tod" ? "#touRows .tou-rate" : "#durRows .dur-rate");
   if (component === "time") return priced("#timeFeeRows .tf-rate");
   return Number.isFinite(parseNum($("sessionFee").value));
 }
@@ -1726,7 +1727,7 @@ function resolveMissing(i, done) {
     const rows = [...document.querySelectorAll("#timeFeeRows .tf-row")].map((r) => ({
       start: r.querySelector(".tf-start").value,
       unit: r.querySelector(".row-unit")?.dataset.value ?? "hr",
-      rate: parseNum(r.querySelector(".tf-rate").value),
+      rate: parseNum(r.querySelector(".tf-rate").value, prefs.currency),
     }));
     const startMin = (r) => { const n = parseNum(r.start); return Number.isFinite(n) ? (r.unit === "hr" ? n * 60 : n) : 0; };
     const fromZero = rows.some((r) => Number.isFinite(r.rate) && startMin(r) === 0);

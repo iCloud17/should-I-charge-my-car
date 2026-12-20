@@ -28,6 +28,13 @@ test("a thousands comma typed in yen, won or rupees is fifteen hundred, not 1.5"
   assert.equal(parseNum("0,590", "\u00A5"), 0.59, "a leading zero is never a thousands group");
 });
 
+// A price pasted with its own symbol must be read in every currency the app offers, not cleared for the ones outside $, €, £ and ¥.
+test("a price pasted with any of the app's currency symbols is read", () => {
+  for (const [text, cur, n] of [["\u20A91,000", "\u20A9", 1000], ["\u20B91,500", "\u20B9", 1500], ["C$1.65", "C$", 1.65], ["A$1.95", "A$", 1.95], ["R$5.89", "R$", 5.89], ["Fr1.80", "Fr", 1.8], ["kr20,50", "kr", 20.5], ["\u20BD60", "\u20BD", 60]]) {
+    assert.equal(parseNum(text, cur), n, `"${text}" was not read as ${n}`);
+  }
+});
+
 // Euro gas prices have three decimals ("1,789 €/L"), so the decimal comma must keep working outside yen, won and rupees.
 test("a decimal comma with three digits still reads as a decimal in other currencies", () => {
   assert.equal(parseNum("1,789", "\u20AC"), 1.789, "a 1,789 €/L gas price was read as 1789");
