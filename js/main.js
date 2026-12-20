@@ -2807,15 +2807,26 @@ function setupUpdateWatch() {
 }
 
 async function init() {
+  // A field can be typed into while the car list loads, and boot() paints the
+  // stored values over every field, so what was typed is put back after it.
+  const typedEarly = new Map();
+  const noteTyping = (e) => { if (e.target.id) typedEarly.set(e.target.id, e.target.value); };
+  document.addEventListener("input", noteTyping, true);
   await loadCars();
   // Read again: another tab may have run the battery fix while the car list
   // loaded, and this tab's first render would save the old numbers back.
-  // Nothing can have been typed here yet, so nothing is lost.
   prefs = loadPrefs();
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
   setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   attachEvents();
   boot();
+  document.removeEventListener("input", noteTyping, true);
+  for (const [id, value] of typedEarly) {
+    const el = $(id);
+    if (!el) continue;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
 
   // PWA signals. "standalone" = launched from an installed copy (fires on every
   // such session); "installed" = the one-time install event (not fired by iOS
