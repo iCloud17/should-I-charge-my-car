@@ -1741,7 +1741,7 @@ test("source guard: the estimate caps against the SAVED car, and the migration w
   // dataset is not up" from "this car is gone", so the guard belongs there and
   // this pins it there.
   const init = bodyOf("function initMyCars(");
-  const guard = init.indexOf("if (!getCars().length) return;");
+  const guard = init.search(/if \(!getCars\(\)\.length\) \{[^}]*\breturn;/);
   assert.notEqual(guard, -1, "the migration can now run with no dataset loaded");
   assert.ok(guard < init.indexOf("migrateIfNeeded("), "the dataset guard no longer runs before the migration");
 

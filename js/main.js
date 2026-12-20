@@ -393,8 +393,12 @@ function initMyCars() {
     // on a failed fetch, and the migration is one-shot, so running it then
     // would burn that single chance and write every car with no label and no
     // onboard maximum. Skipping leaves the key absent and the next load with a
-    // working fetch migrates properly.
-    if (!getCars().length) return;
+    // working fetch migrates properly. The saved cars are still READ, never
+    // written, so the car on screen keeps its own onboard maximum (maxKw).
+    if (!getCars().length) {
+      myCars = namedState(loadMyCars());
+      return;
+    }
     // Counted, not spoken: boot()'s repaint below clears this note before anyone
     // could read it, and the event is the only sign the numbers are stranded.
     if (migrateIfNeeded(prefs, labelForCarId, getCar).reason === "write-refused") countWriteRefused();
