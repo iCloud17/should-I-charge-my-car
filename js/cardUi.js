@@ -99,8 +99,8 @@ function chargerPricePrompt(rateMode) {
 function missingFigures(m, units) {
   const L = labels(units);
   const names = [];
-  if (!Number.isFinite(m.mpg)) names.push(`\u201cGas ${L.fuelEconomy}\u201d`);
-  if (!Number.isFinite(m.miPerKwh)) names.push(`\u201cElectric ${L.evEfficiency}\u201d`);
+  if (!(m.mpg > 0)) names.push(`\u201cGas ${L.fuelEconomy}\u201d`);
+  if (!(m.miPerKwh > 0)) names.push(`\u201cElectric ${L.evEfficiency}\u201d`);
   return names.join(" and ");
 }
 
@@ -368,7 +368,7 @@ export function cardFor(model) {
   const unbilled = bound && !bound.applied ? bound : null;
 
   if (!Number.isFinite(be)) {
-    const haveCar = Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh);
+    const haveCar = m.mpg > 0 && m.miPerKwh > 0;
     // A chosen car missing a figure is costed like a car with no gas price,
     // and asked for the figure rather than for a car.
     const missing = !haveCar && carChosen ? missingFigures(m, units) : "";

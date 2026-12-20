@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inclusionNote, numText, fmtClock, cardFor, advancedFor, chargeForReadout, chargeForSlider, rememberedChargeFor, effectivePerKwh, speedSummary, bestValueTip, chargerLimits } from "../js/cardUi.js";
-import { rateAtTime, rateAtElapsed, chargeCurve } from "../js/calc.js";
+import { rateAtTime, rateAtElapsed, chargeCurve, breakevenKwhPrice } from "../js/calc.js";
 
 // --- The price the card judges ------------------------------------------------
 
@@ -631,6 +631,16 @@ test("a chosen car missing a figure still costs the charge and names the figure"
     "Cost of this charge. Fill in \u201cGas MPG\u201d and \u201cElectric mi/kWh\u201d under Adjust details to compare it with gas.");
   assert.equal(card({ ...NO_MPG(), carChosen: false }).sub, "Cost of this charge. Pick your car to compare it with gas.",
     "with no car chosen, the car is still what is missing");
+});
+
+// A 0 typed into MPG or mi/kWh can't give a break-even, so the card must ask for that figure, not for the gas price already entered.
+test("a zero car figure is asked for by name, not mistaken for a missing gas price", () => {
+  for (const figures of [{ mpg: 0 }, { miPerKwh: 0 }]) {
+    const m = { gasPrice: 3.89, mpg: 40, miPerKwh: 3, ...figures };
+    const c = card({ m, be: breakevenKwhPrice(m), carChosen: true });
+    assert.doesNotMatch(c.sub, /gas price/, `with ${JSON.stringify(figures)} the card asks for the gas price the user already entered`);
+    assert.match(c.sub, /Fill in \u201c(Gas MPG|Electric mi\/kWh)\u201d/, `with ${JSON.stringify(figures)} the card does not name the field to fix`);
+  }
 });
 
 test("a chosen car missing a figure, with no charger price, asks for the price or the figure", () => {
