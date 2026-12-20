@@ -43,14 +43,17 @@ function net(answer) {
   };
   return { fetch, calls };
 }
-const LIST = (ids) => ({
+// Chargers about 11 m apart, starting at `at`, the point searched from.
+const SUNNYVALE = { lat: 37.41, lon: -122 };
+const VANCOUVER = { lat: 49.26, lon: -123.11 };
+const LIST = (ids, at = SUNNYVALE) => ({
   station_list: {
     stations: ids.map((id, i) => ({
       device_id: id,
       name1: "SITE",
       name2: `C${i}`,
-      lat: 37.415 + i / 1000,
-      lon: -122,
+      lat: at.lat + i / 10000,
+      lon: at.lon,
       max_power: { max: 6.6 },
       display_level: "AC",
     })),
@@ -155,7 +158,9 @@ test("a busy answer is reported once and not retried", async () => {
 
 // One server failing leaves the other's chargers, marked as maybe incomplete.
 test("one server failing still lists the other's chargers, marked partial", async () => {
-  const { fetch } = net((url) => (url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([1, 2]) }));
+  const { fetch } = net((url) =>
+    url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([1, 2], VANCOUVER) },
+  );
   const found = await cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch });
   assert.deepEqual(
     found.stations.map((s) => s.id).sort(),
@@ -167,7 +172,7 @@ test("one server failing still lists the other's chargers, marked partial", asyn
 
 // A server that doesn't answer in time is left out, not waited for.
 test("a server past its deadline is left out of the list", async () => {
-  const { fetch } = net((url) => (url.includes("mc-us") ? new Promise(() => {}) : { body: LIST([7]) }));
+  const { fetch } = net((url) => (url.includes("mc-us") ? new Promise(() => {}) : { body: LIST([7], VANCOUVER) }));
   const found = await cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch, deadlineMs: 30 });
   assert.deepEqual(
     found.stations.map((s) => s.id),
@@ -177,17 +182,20 @@ test("a server past its deadline is left out of the list", async () => {
   assert.equal(found.partial, true, "the list should say a server didn't answer");
 });
 
-// With nothing within 2 km, the search widens once, to 8 km.
-test("an empty nearby search widens once", async () => {
-  const { fetch, calls } = net((_url, _init, n) => ({ body: n === 1 ? LIST([]) : LIST([3]) }));
-  const found = await cp.nearby({ lat: 37.41, lon: -122 }, { fetch });
-  assert.equal(calls.length, 2, "the search should be tried at 2 km, then 8 km");
-  assert.equal(found.km, 8, "the wider search should be the one reported");
+// The user is at the charger, so only chargers within half a mile are listed, from one search.
+test("a nearby search asks once and lists only chargers within half a mile", async () => {
+  const body = LIST([1, 2, 3]);
+  body.station_list.stations[1].lat = SUNNYVALE.lat + 0.0069; // about 770 m north
+  body.station_list.stations[2].lat = SUNNYVALE.lat + 0.0076; // about 850 m north
+  const { fetch, calls } = net(() => ({ body }));
+  const found = await cp.nearby(SUNNYVALE, { fetch });
+  assert.equal(calls.length, 1, "the search must not widen past half a mile");
   assert.deepEqual(
     found.stations.map((s) => s.id),
-    ["3"],
-    "the wider search's charger should be listed",
+    ["1", "2"],
+    "a charger past half a mile must be left out, one just inside kept",
   );
+  assert.ok(found.km > 0.79 && found.km < 0.81, "the reach reported should be half a mile");
 });
 
 // --- How the user starts ----------------------------------------------------------
@@ -464,23 +472,23 @@ test("the station's speed facts are read from its ports", () => {
 
 // --- Round 9: what is sent again ---------------------------------------------------
 
-// A busy server beside an empty one ends the search; it isn't widened and asked again.
-test("a busy server is not asked again by a wider search", async () => {
+// A busy server beside an empty one is the answer, and no server is asked twice.
+test("a busy server beside an empty one is reported busy, each asked once", async () => {
   const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 429, body: {} } : { body: LIST([]) }));
   await assert.rejects(
     cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch }),
     (e) => e.kind === "busy",
     "with nothing found, the busy server is the answer",
   );
-  assert.equal(calls.length, 2, "each server should be asked once, not again at 8 km");
+  assert.equal(calls.length, 2, "each server should be asked once");
 });
 
-// A server that failed means an empty list may be incomplete, so the search isn't widened past it.
-test("an empty list beside a failed server is reported partial, not widened", async () => {
+// A server that failed means an empty list may be incomplete, and the list says so.
+test("an empty list beside a failed server is reported partial", async () => {
   const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([]) }));
   const found = await cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch });
   assert.deepEqual([found.stations.length, found.partial], [0, true], "no chargers, and a server didn't answer");
-  assert.equal(calls.length, 2, "nothing should be asked at 8 km");
+  assert.equal(calls.length, 2, "each server should be asked once");
 });
 
 // Only "not found here" sends a linked station's question on to the next server.
@@ -507,19 +515,15 @@ test("a request past its deadline is aborted", async () => {
   assert.equal(signal.aborted, true, "the request should be stopped, not left running");
 });
 
-// The consent is read before each send, including the wider search.
-test("the wider search is not sent once the consent is gone", async () => {
-  let ok = true;
-  const { fetch, calls } = net(() => {
-    ok = false;
-    return { body: LIST([]) };
-  });
+// The consent is read before the search goes out.
+test("no search is sent once the consent is gone", async () => {
+  const { fetch, calls } = net(() => ({ body: LIST([1]) }));
   await assert.rejects(
-    cp.nearby({ lat: 37.41, lon: -122 }, { fetch, allowed: () => ok }),
+    cp.nearby(SUNNYVALE, { fetch, allowed: () => false }),
     (e) => e.name === "AbortError",
     "the search should stop",
   );
-  assert.equal(calls.length, 1, "no request may go after the consent was withdrawn");
+  assert.equal(calls.length, 0, "no request may go after the consent was withdrawn");
 });
 
 // A server switched off is never asked.

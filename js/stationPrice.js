@@ -17,8 +17,11 @@
 //     covers(here),                  // nearby: whether it is asked about this point
 //     inArea?(here),                 // in its area with its servers off: "not here yet"
 //     linkStation(text) -> ref|null, // link: a pasted station link, read on the phone
-//     nearby(here, { signal, allowed }) -> { stations, partial }
-//                                    // asks allowed() before every send
+//     nearby(here, { signal, allowed }) -> { stations, partial, km? }
+//                                    // asks allowed() before every send; lists
+//                                    // only chargers within about half a mile,
+//                                    // the user being at the charger; km: how
+//                                    // far it looked
 //     stationInfo(ref, { signal }) -> info
 //     quote(info, { choices }) -> quote }      // see chargepoint.js quote()
 //

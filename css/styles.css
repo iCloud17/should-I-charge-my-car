@@ -1486,8 +1486,8 @@ input[type="text"]:focus {
   opacity: 0.5;
   cursor: default;
 }
-.near[hidden],
 .near > [hidden],
+.near__stop[hidden],
 .shot__choices[hidden],
 .price-missing[hidden] {
   display: none;
@@ -1509,15 +1509,76 @@ input[type="text"]:focus {
   content: "\2713";
   content: "\2713" / "";
 }
-.near {
-  margin-top: 10px;
+/* Find nearby price's sheet: from the bottom on a phone, in the middle of a
+   wide screen. Its own display, so engines without <dialog> hide it too. */
+.sheet:not([open]) {
+  display: none;
 }
-.near__ask,
-.near__error {
-  padding: 10px;
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  border: 1px solid var(--line);
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 520px;
+  max-height: 85vh;
+  max-height: 85dvh;
+  border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@media (min-width: 640px) {
+  .sheet[open] {
+    inset: 0;
+    margin: auto;
+    width: calc(100% - 32px);
+    height: fit-content;
+    max-height: 80vh;
+    border-radius: var(--radius);
+  }
+}
+.sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.sheet__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+.sheet__title:focus {
+  outline: none;
+}
+.sheet__title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sheet__close {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.sheet__close:hover {
+  background: var(--field);
+}
+.sheet__close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sheet__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 18px 18px;
 }
 .near__ask-text,
 .near__error-text {
@@ -1586,9 +1647,6 @@ input[type="text"]:focus {
   display: inline-block;
   margin-top: 4px;
   min-height: 44px;
-}
-.near__stop:first-child {
-  margin-top: 0;
 }
 .price-missing {
   margin-bottom: 12px;
