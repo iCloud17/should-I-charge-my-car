@@ -916,7 +916,7 @@ export function describePlan(plan, cur) {
   // the prices filled; with nothing to fill they are only shown.
   const billedLimit = ({ kind, item, neverBinds }) => !disagrees(kind, item) && !neverBinds && isSessionLimit(item)
     && ((kind === "floor" && limits?.min === item.amount) || (kind === "cap" && limits?.max === item.amount));
-  const labelOf = (item) => (item.label ? `${item.label.replace(/\s*:+\s*$/, "")}: ` : "");
+  const labelOf = (item) => (item.label ? `${item.label.trimEnd().replace(/:+$/, "").trimEnd()}: ` : "");
   const billedLines = plan.shown.filter(billedLimit).map(({ kind, item }) => `${labelOf(item)}${priceText(cur, item)}.${!fill ? ""
     : kind === "floor" ? " A charge that comes to less costs the minimum." : " A charge that comes to more costs the maximum."}`);
   if (fill) used.push(...billedLines);
