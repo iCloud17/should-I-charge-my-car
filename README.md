@@ -66,16 +66,17 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-Run the unit tests and the style checks from the repo root:
+The app itself has no dependencies. The checks use two development tools,
+Biome and Playwright, pinned in `package.json`. From the repo root:
 
 ```sh
-npm test          # node --test "test/*.test.mjs"
-npm run lint      # Biome: lint and formatting check
-npm run format    # Biome: rewrite files in the house style
+npm ci                                            # install the dev tools
+npm test                                          # unit tests
+npm run lint                                      # Biome: lint and formatting check
+npm run format                                    # Biome: rewrite files in the house style
+npx playwright-core install --only-shell chromium # once, for the browser tests
+npm run e2e                                       # browser tests (e2e/), in headless Chromium
 ```
-
-The app has no dependencies. Biome is a development tool that `npx` fetches on
-first use, at the version pinned in `package.json`.
 
 ## Tech
 
