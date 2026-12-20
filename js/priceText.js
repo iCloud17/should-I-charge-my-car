@@ -328,9 +328,15 @@ export function normalizeText(text) {
     .filter(Boolean);
 }
 
+// The most text read as a charger's prices. A price screen is a few hundred
+// characters; a whole pasted page could hold up a phone for seconds.
+export const MAX_PRICE_TEXT = 10000;
+
 // What the text says: every price with what it is for, every tax, and the cost
-// lines whose amount could not be read.
+// lines whose amount could not be read. Text over MAX_PRICE_TEXT is not read:
+// it gives nothing, with tooLong set.
 export function readPriceText(text) {
+  if (String(text ?? "").length > MAX_PRICE_TEXT) return { ...readPriceText(""), tooLong: true };
   const lines = normalizeText(text);
   const items = [];
   const unread = [];

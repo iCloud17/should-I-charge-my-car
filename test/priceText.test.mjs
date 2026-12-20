@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readPriceText, planPriceFill, currencyFits, sessionLimits, describePlan, limitsFromAmounts } from "../js/priceText.js";
+import { readPriceText, planPriceFill, currencyFits, sessionLimits, describePlan, limitsFromAmounts, MAX_PRICE_TEXT } from "../js/priceText.js";
 
 const planFor = (text, currency = "$") => planPriceFill(readPriceText(text), currency);
 const shownKinds = (plan) => plan.shown.map((s) => s.kind);
@@ -63,6 +63,22 @@ test("a misread amount with no currency or unit is flagged, not used", () => {
 test("a distance and button labels are not read as prices", () => {
   const read = readPriceText("0.24 mi Start Charge\nWays to Charge\n6.6 kW");
   assert.deepEqual(read.items, [], "nothing on these lines is a price");
+});
+
+// A pasted page far longer than any price screen is refused at once, so it can't freeze the phone.
+test("text far longer than any price screen is refused, not read", () => {
+  const page = "$1.".repeat(70000);
+  const read = readPriceText(page);
+  assert.equal(read.tooLong, true, "a 210,000-character paste should be refused as too long");
+  assert.equal(planFor(page).fill, null, "nothing may be filled from text too long to read");
+});
+
+// A real price screen padded right up to the limit is still read in full.
+test("price text at the length limit is still read", () => {
+  const text = CHARGEPOINT_MOSCONE + " ".repeat(MAX_PRICE_TEXT - CHARGEPOINT_MOSCONE.length);
+  assert.equal(text.length, MAX_PRICE_TEXT, "the test text should sit exactly at the limit");
+  assert.equal(planFor(text).fill.yourRate, 0.27, "text at the limit should still fill the screen's energy rate");
+  assert.equal(readPriceText(`${text} `).tooLong, true, "one character over the limit should be refused");
 });
 
 // Time-of-day energy prices become the calculator's daily schedule.
