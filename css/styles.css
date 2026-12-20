@@ -1363,7 +1363,8 @@ dialog:not([open]) { display: none; }
   border: 1px solid var(--line);
 }
 .btn--ghost { background: var(--card-2); color: var(--text); }
-.btn--primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* The card colour, not white: white on dark mode's bright green is 2.28:1. */
+.btn--primary { background: var(--accent); color: var(--card); border-color: var(--accent); }
 /* Filled rather than tinted like .link--danger, because these are the only
    controls in the app that destroy something no other control puts back. */
 .btn--danger { background: var(--gas); color: #fff; border-color: var(--gas); }
@@ -1407,7 +1408,7 @@ dialog:not([open]) { display: none; }
   border-radius: 999px;
   background: var(--accent);
   background: color-mix(in srgb, var(--accent) 96%, var(--card));
-  color: #fff;
+  color: var(--card);
   font-size: 14px;
   font-weight: 600;
 }
