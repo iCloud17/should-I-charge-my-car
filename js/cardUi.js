@@ -326,6 +326,29 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
   };
 }
 
+// A known minimum or maximum binds a total, and a charge with no size has none,
+// so where the limit could turn the verdict (a minimum can only add, a maximum
+// only take away) the card asks for the size instead. Null otherwise.
+function unsizedLimitCard(limits, v, { m, cur, session, drawKw }) {
+  if (session.kwhFromCharger > 0) return null;
+  const kind = limits?.min > 0 && v !== "gas" ? "min" : limits?.max > 0 && v !== "worth" ? "max" : null;
+  if (!kind) return null;
+  const amount = kind === "min" ? limits.min : limits.max;
+  return {
+    verdict: "none",
+    headline: `${kind === "min" ? "At least" : "At most"} ${money(amount, cur)}`,
+    sub: `This charger's ${kind === "min" ? "minimum" : "maximum"} per session. Add ${sizingWanted(m, drawKw)} to price this charge and compare it with gas.`,
+    detailLine: hiddenLine(),
+    timeline: hiddenLine(),
+    touNote: hiddenLine(),
+    timeNote: hiddenLine(),
+    worthTip: hiddenTip(),
+    showBriefly: false,
+    counted: false,
+    limitBound: { kind, amount },
+  };
+}
+
 // What a looked-up charger lists that the calculator couldn't hold, in a few
 // words: "Parking (C$10.00/hr 8:00 AM–12:00 AM)".
 export function missingText(m) {
@@ -451,6 +474,8 @@ export function cardFor(model) {
   if (unbilled) return limitCard(unbilled, model);
 
   const v = verdict(effective, be);
+  const unsized = unsizedLimitCard(limits, v, model);
+  if (unsized) return unsized;
   const unread = unreadLimitAt(limits, v, be, session.kwhFromCharger > 0 && Number.isFinite(session.totalCost));
   if (unread) return unreadLimitCard(unread, v, model);
 
@@ -499,7 +524,8 @@ export function cardFor(model) {
       lead: `\uD83D\uDCA1 Best value: charge about ${formatDuration(tip.min)}`,
       sub: `~${tip.range} ${tip.rangeUnit} \u00b7 like ${tip.equiv}${tip.unit} gas, ${tip.pct}% cheaper`,
     };
-  } else if (fullNotWorth) {
+  } else if (fullNotWorth && full.fullMinutes > 0) {
+    // A charge with no size takes no time and buys nothing, so it can't be one that loses.
     timeNote = { hidden: false, text: `\u23F1\uFE0F Even a short charge here costs more than gas.` };
   } else if (worthLimitMin != null && worthLimitMin < full.fullMinutes - 0.5) {
     const why = hasTimeTiers ? "the time fee beats gas" : "the rate climbs past gas";

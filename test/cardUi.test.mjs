@@ -1267,6 +1267,28 @@ test("an unread minimum on an unsized charge asks for the size instead of a verd
   assert.match(c.sub, /battery size/, "the card should say what would let it price the whole charge");
 });
 
+// "My own car" starts with no battery size, and a $10 minimum it can't weigh must not be skipped to say "Charge it" on a $0.10 rate.
+test("a known minimum on a charge with no battery size asks for the size instead of a verdict", () => {
+  const unsizedCar = { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: NaN, yourRate: 0.1 };
+  const session = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: () => 0.1, breakeven: 0.3 });
+  const known = (minCost, maxCost, effective) => card({ m: unsizedCar, be: 0.3, session, full: session, effective, limits: chargerLimits(minCost, maxCost, null) });
+  const c = known(10, 0, 0.1);
+  assert.notEqual(c.headline, "\u26A1 Charge it", "the $10 minimum was left out of a cheap-looking verdict");
+  assert.equal(c.headline, "At least $10.00", "the card should lead with the minimum it can't weigh");
+  assert.match(c.sub, /battery size/, "the card should say what would let it price the charge");
+  assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
+  assert.equal(known(10, 0, 0.6).headline, "\u26FD Use gas", "a minimum can only add to a charge that already loses, so Use gas stands");
+});
+
+// With no battery size there is no charge to lose money on, so the card must not both say "Charge it" and that even a short charge costs more than gas.
+test("a charge with no battery size never says a short charge loses beside its verdict", () => {
+  const tiers = [{ start: 0, rate: 0.1 }];
+  const full = chargeCurve({ batteryKwh: NaN, startPct: 20, targetPct: 80, powerKw: 6.6, rateOf: (_c, e) => rateAtElapsed(tiers, e), breakeven: 0.3, rateChangeMin: [0] });
+  const c = card({ m: { batteryKwh: NaN, yourRate: 0.1 }, be: 0.3, rateMode: "dur", session: full, full, effective: 0.1, fullNotWorth: !full.everWorth });
+  assert.equal(c.headline, "\u26A1 Charge it", "a $0.10 rate against a $0.30 break-even should be judged on the rate");
+  assert.equal(c.timeNote.hidden, true, `the card also said "${c.timeNote.text}", which contradicts its own verdict`);
+});
+
 // Charging can't beat free gas, so an unread maximum changes nothing there.
 test("against free gas an unread maximum leaves the verdict alone", () => {
   const c = card({ be: 0, effective: 0.2, limits: { min: null, max: null, unread: ["cap"] } });
