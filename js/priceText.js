@@ -144,7 +144,7 @@ const toNumber = (s) => Number(String(s).replace(/[Oo]/g, "0").replace(",", ".")
 // another, so it is read as neither, and its line as unread.
 const grouped = (s) => /^[1-9]\d{0,2},\d{3}$/.test(String(s).replace(/[Oo]/g, "0"));
 const moneyNumber = (s) => (grouped(s) ? NaN : toNumber(s));
-const hasGroupedPrice = (line) => [
+const hasGroupedPrice = (line) => line.includes(",") && [
   ...[...scan(line, PRICE_BEFORE, NOT_AFTER.priceBefore)].map((m) => m[2]),
   ...[...scan(line, PRICE_AFTER, NOT_AFTER.number)].map((m) => m[1]),
   ...[...scan(line, PRICE_UNIT_ONLY, NOT_AFTER.unitOnly)].map((m) => m[1]),
@@ -378,8 +378,11 @@ export function readPriceText(text) {
     const prices = findPrices(line);
     const percents = [...scan(line, PERCENT, NOT_AFTER.number)];
     if (WORDS.taxIncluded.test(line) && !WORDS.taxNegated.test(line)) taxIncluded = true;
+    // A line with a price that can't be read for sure is unread as a whole:
+    // guessing which of its prices the label belongs to could invent a limit.
+    const ambiguous = hasGroupedPrice(line);
 
-    if (!prices.length && percents.length && (WORDS.tax.test(line) || WORDS.tax.test(nearestLabels(buffer)))) {
+    if (!prices.length && !ambiguous && percents.length && (WORDS.tax.test(line) || WORDS.tax.test(nearestLabels(buffer)))) {
       const ctx = `${nearestLabels(buffer)} ${line}`;
       for (const p of percents) {
         const label = line.slice(0, p.index).replace(/[^\p{L}\p{N}]+$/u, "").trim() || nearestLabels(buffer).trim() || "Tax";
@@ -389,9 +392,6 @@ export function readPriceText(text) {
       continue;
     }
 
-    // A line with a price that can't be read for sure is unread as a whole:
-    // guessing which of its prices the label belongs to could invent a limit.
-    const ambiguous = hasGroupedPrice(line);
     if (!prices.length || ambiguous) {
       const free = freeMinutes(line);
       if (free !== null) pendingFree = free;
@@ -805,6 +805,7 @@ const PER_PERIOD = /\bper\s+\d|\/\s*\d+\s*h\b|\b\d+\s*h(?:rs?|ours?)?\b|\bhours?
 const MONEY_LIMIT = /\b(?:cost|costs|fee|fees|price|charge|spend|amount|total)\b/i;
 const OTHER_LIMIT = /\b(?:stay|power|speed|length|duration|time|soc|battery)\b|\d\s*(?:k\s?wh?|mins?|minutes?|h|hrs?|hours?|%)(?![a-z])/i;
 function isMoneyLimit(u) {
+  if (hasGroupedPrice(u.line)) return true;
   const words = `${u.label} ${u.line}`;
   if (OTHER_LIMIT.test(words)) return false;
   return MONEY_LIMIT.test(words) || misreadDollar(u.line) !== null;

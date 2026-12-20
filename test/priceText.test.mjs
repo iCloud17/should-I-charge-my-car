@@ -619,6 +619,10 @@ test("a grouped amount under its label keeps the label, so the next fee is not t
   assert.notEqual(sessionLimits(plan)?.max, 100, "the ¥100 service fee was filled as the maximum");
   assert.equal(plan.fill?.sessionFee, 100, "the service fee was not filled as a service fee");
   assert.ok(plan.unreadLimits.some((u) => u.kind === "cap"), "the result should ask about the maximum it couldn't read for sure");
+  for (const text of ["Energy ¥55/kWh\nMaximum ¥1,500/session", "Energy ¥55/kWh\nMaximum cost ¥1,500/session (incl. 10% tax)"]) {
+    assert.ok(planFor(text, "¥").unreadLimits.some((u) => u.kind === "cap"), `the result does not ask about the maximum it couldn't read for:\n${text}`);
+  }
+  assert.ok(planFor("Energy ₩300/kWh\nSession fee ₩1,000 + 10% VAT", "₩").shown.some((x) => x.kind === "unread"), "a ₩1,000 fee beside a tax vanished instead of being flagged");
   for (const text of ["Energy ¥55/kWh\nMaximum cost\n1,500/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,OOO/session\nService fee ¥100", "Energy ¥55/kWh\nMaximum cost\n¥1,500/session Service fee ¥100"]) {
     assert.notEqual(sessionLimits(planFor(text, "¥"))?.max, 100, `the ¥100 service fee was filled as the maximum for:\n${text}`);
   }
