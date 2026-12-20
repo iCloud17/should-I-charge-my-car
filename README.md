@@ -66,15 +66,16 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-Run the unit tests from the repo root:
+Run the unit tests and the style checks from the repo root:
 
 ```sh
-npm test        # or just: node --test
+npm test          # node --test "test/*.test.mjs"
+npm run lint      # Biome: lint and formatting check
+npm run format    # Biome: rewrite files in the house style
 ```
 
-Note that `node --test test/` does **not** work. Node reads the `test` argument
-as a module specifier and fails with `MODULE_NOT_FOUND`. Run it from the repo
-root with no path.
+The app has no dependencies. Biome is a development tool that `npx` fetches on
+first use, at the version pinned in `package.json`.
 
 ## Tech
 

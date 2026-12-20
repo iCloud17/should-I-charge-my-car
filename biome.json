@@ -1,0 +1,45 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!.github", "!data", "!vendor"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all" } },
+  "assist": { "actions": { "source": { "organizeImports": "off" } } },
+  "linter": {
+    "rules": {
+      "complexity": { "useMathMinMax": "off" },
+      "style": { "noDescendingSpecificity": "off" },
+      "suspicious": { "noDuplicateProperties": "off" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": { "rules": { "complexity": { "noImportantStyles": "off" } } }
+    },
+    {
+      "includes": ["**/*.html", "icons/**"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noNoninteractiveElementToInteractiveRole": "off",
+            "noNoninteractiveTabindex": "off",
+            "noSvgWithoutTitle": "off",
+            "useAnchorContent": "off",
+            "useSemanticElements": "off"
+          },
+          "correctness": { "noInnerDeclarations": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "complexity": { "noAdjacentSpacesInRegex": "off" },
+          "suspicious": { "noAssignInExpressions": "off", "noTemplateCurlyInString": "off" }
+        }
+      }
+    }
+  ]
+}
