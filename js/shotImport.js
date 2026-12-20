@@ -46,8 +46,7 @@ async function pick() {
   if (ticketValid(ticket)) $("shotFile").click();
 }
 
-function planText(text) {
-  const read = readPriceText(text);
+function planFrom(read) {
   return (currency) => planPriceFill(read, currency);
 }
 
@@ -65,7 +64,13 @@ async function readImage(blob, returnFocus) {
     });
     if (!isCurrent(handle)) return; // cancelled while it was being read
     track("shot-read");
-    showPreview(handle, { source: SCREENSHOT, planFor: planText(text), raw: text.trim() || "(no text found)" });
+    const read = readPriceText(text);
+    if (read.tooLong) {
+      closePreview();
+      say("This screenshot has too much text to be a charger's price. Crop it to the price, or enter the price by hand.");
+      return;
+    }
+    showPreview(handle, { source: SCREENSHOT, planFor: planFrom(read), raw: text.trim() || "(no text found)" });
     offerKeepReader(readerCached);
   } catch {
     if (!isCurrent(handle)) return;
@@ -103,9 +108,15 @@ async function keepReader() {
 }
 
 function readText(text, returnFocus) {
+  const read = readPriceText(text);
+  if (read.tooLong) {
+    closePreview();
+    say("That's too much text to be a charger's price. Copy just the price part, or enter the price by hand.");
+    return;
+  }
   const handle = openPreview({ heading: SCREENSHOT.heading, returnFocus });
   track("shot-text");
-  showPreview(handle, { source: SCREENSHOT, planFor: planText(text), raw: text.trim() || "(no text found)" });
+  showPreview(handle, { source: SCREENSHOT, planFor: planFrom(read), raw: text.trim() || "(no text found)" });
 }
 
 // Each await may be overtaken by a newer paste, a Cancel or a New charger;
