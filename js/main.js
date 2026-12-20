@@ -104,6 +104,7 @@ import {
 } from "./editorRows.js";
 import { createDropdown } from "./dropdown.js";
 import { setupUpdateWatch } from "./updateWatch.js";
+import { filterCars } from "./carSearch.js";
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -1723,26 +1724,6 @@ function setCustomCar() {
 }
 
 // --- Searchable car picker (typeahead over the bundled dataset) ---
-// Case and punctuation are ignored and "+" reads as "plus", so "450h+" finds "450h Plus".
-function normalizeText(s) {
-  return String(s)
-    .toLowerCase()
-    .replace(/\+/g, " plus ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function filterCars(query) {
-  const q = normalizeText(query);
-  const all = getCars(); // already sorted by make, model, newest year
-  if (!q) return all;
-  const tokens = q.split(/\s+/);
-  return all.filter((c) => {
-    const label = normalizeText(`${c.year} ${c.make} ${c.model}`);
-    return tokens.every((t) => label.includes(t));
-  });
-}
-
 // A combobox, not a menu: focus stays in the text field, so the active row is
 // tracked by hand and published as aria-activedescendant (unlike dropdown.js).
 const carOptionId = (i) => `carOption-${i}`;
@@ -1799,7 +1780,7 @@ function renderCarResults(query) {
   custom.textContent = "\u270F\uFE0F My own car (enter numbers)";
   ul.appendChild(custom);
 
-  const results = filterCars(query);
+  const results = filterCars(getCars(), query);
   results.forEach((car, i) => {
     const li = document.createElement("li");
     li.className = "combo__item";
