@@ -1,56 +1,34 @@
-// ui.js - the presentation layer's small helpers: DOM lookup, formatting, and
-// the pure interaction rules behind the widgets (which arrow key moves where,
-// what Enter does).
-//
-// No charging math and no persistence: those are calc.js and storage.js, and
-// nothing here should grow an opinion about break-even, fees or verdicts.
-//
-// Several of these touch no DOM at all - parseNum, money, formatDuration,
-// nextOptionIndex, enterAction. That's deliberate, not a sign they're in the
-// wrong file: they are rules about what the user sees and what a keystroke
-// does, written as a value in and a value out so the whole module can be tested
-// under node with no document.
+// ui.js - presentation helpers: DOM lookup, formatting, and the pure rules
+// behind the widgets' keys. No charging math or persistence (calc.js, storage.js).
+// Most take a value and return one so they test under node with no document.
 
 export const $ = (id) => document.getElementById(id);
 
-// Yen, won and rupee prices are written with thousands commas and a decimal
-// point, so in those currencies "1,500" is fifteen hundred, not 1.5. Pass the
+// In yen, won and rupee prices "1,500" is fifteen hundred, not 1.5. Pass the
 // currency for money only: a battery size or a tax is not written that way.
 const COMMA_GROUPS = new Set(["\u00A5", "\u20A9", "\u20B9"]);
 
 export function parseNum(value, currency) {
   if (value == null) return NaN;
-  // Forgive a leading currency symbol / whitespace, but do NOT guess through
-  // stray characters: "$3,89" and "1.000,50" are fine, "12x3" and "3.8.9" are
-  // not a number and return NaN (so the field clears rather than silently
-  // becoming 123 / 3.8).
+  // Forgive a leading currency symbol, but not stray characters: "12x3" is NaN
+  // so the field clears rather than silently becoming 123.
   let s = String(value)
     .trim()
     .replace(/^(?:[\s$€£¥₹₩₽]|[RAC]\$|Fr\.?|kr)+/, "");
-  if (!/^-?[\d.,]+$/.test(s)) return NaN; // digits + separators only
+  if (!/^-?[\d.,]+$/.test(s)) return NaN;
   if (COMMA_GROUPS.has(currency) && /^[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}$/.test(s)) s = s.replace(/,/g, "");
-  // Whichever separator appears last is the decimal point; the other is a
-  // thousands grouping. This lets decimal-comma locales enter prices.
+  // The last separator is the decimal point, so decimal-comma locales work.
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
   if (lastComma > lastDot) s = s.replace(/\./g, "").replace(/,/g, ".");
   else s = s.replace(/,/g, "");
-  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(s)) return NaN; // exactly one decimal point
+  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(s)) return NaN;
   const n = parseFloat(s);
-  return Number.isFinite(n) && n >= 0 ? n : NaN; // positive-only (0 and above)
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
 
-// What a number field holds once it is committed (blur or Enter): the number
-// typed, with a decimal comma made a dot, rounded to `digits` decimals and
-// trailing zeros dropped. Empty when it is no number at all, so junk never
-// stays in the field.
-//
-// Prices, rates, fees and tax (EXACT_NUMBER_FIELDS) commit at up to
-// PRICE_DIGITS decimals, the same as they are painted. Committing every field
-// at 2 turned a typed $3.899 gas price into $3.90, a 0.257/kWh rate into 0.26
-// and 8.875% tax into 8.88%, and that is enough to flip a close verdict. A
-// fourth decimal moves a price by at most 0.0005, far inside the 5% toss-up
-// band, so 3 is as many as any box keeps.
+// Prices, rates, fees and tax commit at PRICE_DIGITS, as painted: rounding $3.899
+// to $3.90 can flip a close verdict, while a 4th decimal is far inside the 5% toss-up band.
 export const EXACT_NUMBER_FIELDS =
   "#gasPrice, #yourRate, #sessionFee, #minCost, #maxCost, .tou-rate, .dur-rate, .tf-rate, .tax-pct";
 export const PRICE_DIGITS = 3;
@@ -64,8 +42,7 @@ export function committedNumText(value, digits, currency) {
 export function money(value, currency = "$", digits = 2) {
   if (!Number.isFinite(value)) return "-";
   const fixed = value.toFixed(digits);
-  // toFixed switches to exponential for |value| >= 1e21; fall back to a plain
-  // grouped number so the UI never shows "$1e+60".
+  // toFixed goes exponential at 1e21; never show "$1e+60".
   if (fixed.includes("e") || fixed.includes("E")) {
     return `${currency}${Math.round(value).toLocaleString("en-US")}`;
   }
@@ -90,11 +67,7 @@ export function formatDuration(minutes) {
   return `${h} hr ${m} min`;
 }
 
-// Arrow-key movement for a listbox, as a value in and a value out so it can be
-// tested without a DOM. `current` is the active option's index, or -1 for
-// "nothing active yet", which is the state a combobox sits in while the caret is
-// still in the text field. Both ends wrap, so the last car in a 441-row list is
-// one ArrowUp away instead of 440 ArrowDowns.
+// `current` is -1 while the caret is still in the text field. Both ends wrap.
 export function nextOptionIndex(current, count, key) {
   if (!Number.isInteger(count) || count <= 0) return -1;
   const at = Number.isInteger(current) && current >= 0 && current < count ? current : -1;
@@ -103,19 +76,14 @@ export function nextOptionIndex(current, count, key) {
   return at;
 }
 
-// What Enter does in that same listbox, again as values in and a value out so
-// the rule can be tested without a DOM. "commit" takes the active option.
-// "close" dismisses a list the user can see but has nothing active in, which is
-// every soft keyboard: phones send no arrow keys, so activeIndex never leaves
-// -1 and Enter would otherwise be a dead key over an open list. "ignore" hands
-// the key back to the page when the list is not showing.
+// "close" is for soft keyboards: phones send no arrow keys, so nothing is ever
+// active and Enter would otherwise be dead over an open list.
 export function enterAction(expanded, activeIndex) {
   if (!expanded) return "ignore";
   return Number.isInteger(activeIndex) && activeIndex >= 0 ? "commit" : "close";
 }
 
-// An aria-describedby value with `id` added after the ids it already lists,
-// which `current` holds space separated (null when the attribute is absent).
+// `current` is the attribute's space-separated ids, or null when it is absent.
 export function describedByWith(current, id) {
   return [current, id].filter(Boolean).join(" ");
 }

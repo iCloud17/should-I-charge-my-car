@@ -1,4 +1,4 @@
-// units.js - convert AT THE EDGES, compute in canonical units.
+// units.js - convert at the edges, compute in canonical units.
 // Canonical: distance = miles, energy = kWh, volume = gallons,
 // fuel economy = MPG, EV efficiency = mi/kWh, gas price = $/gallon.
 
@@ -17,14 +17,13 @@ export function mpgFromL100km(l100km) {
 export function l100kmFromMpg(mpg) {
   return mpg > 0 ? 235.214583 / mpg : NaN;
 }
-// UK imperial-gallon MPG <-> canonical US MPG.
 export function impMpgFromUsMpg(mpgUs) {
   return mpgUs > 0 ? mpgUs * IMP_PER_US_MPG : NaN;
 }
 export function usMpgFromImpMpg(mpgImp) {
   return mpgImp > 0 ? mpgImp / IMP_PER_US_MPG : NaN;
 }
-// km/L (distance per litre) <-> canonical US MPG. Used by India / Japan / Korea.
+// km/L is used in India, Japan and Korea.
 export function kmPerLFromMpg(mpgUs) {
   return mpgUs > 0 ? (mpgUs * KM_PER_MILE) / LITERS_PER_GALLON : NaN;
 }
@@ -40,8 +39,7 @@ export function miPerKwhFromKwh100km(kwh100km) {
 export function kwh100kmFromMiPerKwh(miPerKwh) {
   return miPerKwh > 0 ? 62.137119 / miPerKwh : NaN;
 }
-// km/kWh (distance per kWh) <-> canonical mi/kWh. Japan's denpi is km/kWh; it
-// pairs with km/L's distance-per-unit framing.
+// km/kWh is Japan's denpi, pairing with km/L.
 export function kmPerKwhFromMiPerKwh(mi) {
   return mi > 0 ? mi * KM_PER_MILE : NaN;
 }
@@ -78,7 +76,6 @@ export function distanceText(km, system) {
   return m < 1000 ? `${m} m` : `${Math.round(km * 10) / 10} km`;
 }
 
-// Unit labels for the current system.
 export function labels(system) {
   if (system === "metric") {
     return { fuelEconomy: "L/100km", evEfficiency: "kWh/100km", gasVolume: "liter", distance: "km" };
@@ -94,8 +91,6 @@ export function labels(system) {
   return { fuelEconomy: "MPG", evEfficiency: "mi/kWh", gasVolume: "gallon", distance: "mi" };
 }
 
-// Convert a canonical car record's fuel-economy / efficiency values into the
-// numbers to SHOW in the current unit system's input fields.
 export function economyForDisplay(mpg, system) {
   if (system === "metric") return l100kmFromMpg(mpg);
   if (system === "kmL") return kmPerLFromMpg(mpg);
@@ -108,7 +103,6 @@ export function efficiencyForDisplay(miPerKwh, system) {
   return miPerKwh;
 }
 
-// Convert user-entered display values back to canonical for the math.
 export function economyToCanonical(value, system) {
   if (system === "metric") return mpgFromL100km(value);
   if (system === "kmL") return mpgFromKmPerL(value);
@@ -130,11 +124,9 @@ export function gasPriceForDisplay(perGallon, system) {
   return system === "imperial" ? perGallon : perLiterFromPerGallon(perGallon);
 }
 
-// The battery box shows the car's usable battery size, the number owners know.
-// Underneath, every stored number, the car list and calc.js keep what a
-// charger delivers for a full charge (the list builds it from EPA figures
-// measured at the wall), so only the box converts. About 12% is lost as heat
-// on the way in, so the battery keeps 0.88 of what the charger delivers.
+// The battery box shows usable battery size, the number owners know. Storage,
+// the car list and calc.js all hold charger energy (EPA wall figures), so only
+// the box converts. About 12% is lost as heat on the way in.
 export const CHARGE_EFFICIENCY = 0.88;
 export function batteryForDisplay(chargerKwh) {
   if (!Number.isFinite(chargerKwh)) return chargerKwh;
@@ -146,29 +138,17 @@ export function batteryToCanonical(batteryKwh) {
 }
 
 // --- One-time fix for battery sizes typed before the box converted ----------
-//
-// Before December 2026 the app stored what the box showed: a list car's
-// number (already what a charger delivers) or a battery size someone typed
-// (not). Now every stored number means what a charger delivers, so each
-// battery size typed back then needs the loss added, once. The box then shows
-// exactly what was typed, and nobody has to do anything.
-//
-// It runs against the numbers saved when this build arrived, never against
-// whatever is saved now. Checking "same as the list?" on every load instead
-// would break the next time the car list changes: a saved copy of an old list
-// number would stop matching and get the loss added on top of the one it
-// already has.
+// Typed sizes were stored as battery size, not charger energy, so each gets the
+// loss added once. Only numbers noted when this build arrived are checked: a
+// per-load check would add the loss again whenever the car list changes.
 
-// "" stands in for "no car picked": Adjust details works on that screen too,
-// so a battery size can be saved there with no carId.
+// carId "" is "no car picked": a battery size can be saved on that screen too.
 const isPair = (p) => Array.isArray(p) && typeof p[0] === "string" && Number.isFinite(p[1]) && p[1] > 0;
 
-// The same number on the same car. Stored numbers come back bit for bit, so
-// this only has to absorb float noise.
+// Stored numbers come back bit for bit; the tolerance only absorbs float noise.
 const samePair = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 1e-9;
 
-// Every battery number saved anywhere, as [carId, kWh] pairs: the per-model
-// overrides, the on-screen mirror, and every saved car.
+// Per-model overrides, the on-screen mirror, and every saved car.
 export function batteryPairs(prefs, carsState) {
   const overrides = prefs?.carOverrides && typeof prefs.carOverrides === "object" ? prefs.carOverrides : {};
   const saved = Array.isArray(carsState?.cars) ? carsState.cars : [];
@@ -183,18 +163,14 @@ export function batteryPairs(prefs, carsState) {
   return out;
 }
 
-// A list number sits within 0.01 kWh of its car's row (the list has one
-// decimal). Anything else was typed: a custom car, a car the list has since
-// dropped, or a number that differs from the row.
+// A list number sits within 0.01 kWh of its row (one decimal); anything else was typed.
 const wasTyped = ([carId, kwh], getCar) => {
   const row = getCar(carId);
   return !(row && row.batteryKwh > 0 && Math.abs(kwh - row.batteryKwh) <= 0.01);
 };
 
-// Adds the loss to every saved copy of a typed number noted on arrival. Only
-// exact copies change, so a number typed after the update, which already went
-// through batteryToCanonical, is never touched. Pure: returns new prefs and
-// saved-cars state, and which of the two changed.
+// Only exact copies of a noted typed number change, so a number typed after the
+// update (already converted) is never touched twice.
 export function fixTypedBatteries(prefs, carsState, arrived, getCar) {
   const typed = (Array.isArray(arrived) ? arrived : []).filter((p) => isPair(p) && wasTyped(p, getCar));
   let hit = false;
@@ -225,10 +201,8 @@ export function fixTypedBatteries(prefs, carsState, arrived, getCar) {
 }
 
 // --- Reading a display field back -------------------------------------------
-// The canonical value behind a field, given `painted` ({ text, value }) as it
-// was last written. A field still holding exactly that text has not been
-// edited, so the value that produced it is handed back rather than re-derived
-// from a rounded string: a units change is not a user edit.
+// A field still showing the painted text was not edited, so return the exact
+// value behind it rather than re-parsing a rounded string.
 export function canonicalFromField(shown, painted, convert) {
   if (painted && Number.isFinite(painted.value) && shown === painted.text) return painted.value;
   return convert(shown);
