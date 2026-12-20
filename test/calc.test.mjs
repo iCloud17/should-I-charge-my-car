@@ -78,6 +78,16 @@ test("cheapestPeriod finds the lowest rate with a wrap-aware window", () => {
   assert.equal(cheap.end, 0); // wraps back to the first period
 });
 
+// A new period row starts at midnight, so two rows can share a start, and the cheaper-window hint must name a rate some minute of the day actually pays.
+test("the cheapest window is a rate the charger really bills when two periods start at the same time", () => {
+  const sched = [{ start: 0, rate: 0.10 }, { start: 960, rate: 0.40 }, { start: 0, rate: 0.50 }];
+  const billed = new Set(Array.from({ length: 1440 }, (_, minute) => rateAtTime(sched, minute)));
+  const cheap = cheapestPeriod(sched);
+  assert.ok(billed.has(cheap.rate), `the hint names $${cheap.rate}/kWh, which no minute of the day is billed at`);
+  assert.equal(cheap.rate, 0.40, "the cheapest window is not the cheapest rate that is billed");
+  assert.equal(rateAtTime(sched, cheap.start), cheap.rate, "the window's own start is billed at another rate");
+});
+
 test("rateAtElapsed steps up by charging duration", () => {
   const tiers = [{ start: 0, rate: 0.30 }, { start: 60, rate: 0.50 }];
   assert.equal(rateAtElapsed(tiers, 0), 0.30);

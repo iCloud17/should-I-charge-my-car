@@ -57,10 +57,16 @@ export function verdict(pricePerKwh, breakeven, marginPct = 0.05) {
  * midnight (0..1439). A period runs until the next period's start; the last
  * period wraps past midnight back to the first.
  */
+// The periods that actually bill, by start: of two rows with the same start the
+// later one wins, so both lookups below agree on which rate a minute pays.
+function billedPeriods(schedule) {
+  const byStart = new Map();
+  for (const p of schedule || []) if (Number.isFinite(p.start) && Number.isFinite(p.rate)) byStart.set(p.start, p);
+  return [...byStart.values()].sort((a, b) => a.start - b.start);
+}
+
 export function rateAtTime(schedule, minute) {
-  const s = (schedule || [])
-    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.rate))
-    .sort((a, b) => a.start - b.start);
+  const s = billedPeriods(schedule);
   if (!s.length) return NaN;
   let current = s[s.length - 1]; // before the first start → previous day's last period
   for (const p of s) {
@@ -72,9 +78,7 @@ export function rateAtTime(schedule, minute) {
 
 /** The cheapest period in a schedule, with its wrap-aware window [start, end). */
 export function cheapestPeriod(schedule) {
-  const s = (schedule || [])
-    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.rate))
-    .sort((a, b) => a.start - b.start);
+  const s = billedPeriods(schedule);
   if (!s.length) return null;
   let bestIdx = 0;
   for (let i = 1; i < s.length; i++) if (s[i].rate < s[bestIdx].rate) bestIdx = i;
