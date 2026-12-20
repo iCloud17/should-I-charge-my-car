@@ -588,7 +588,7 @@ test("parking while connected is station time from the start", () => {
 
 // "After charging stops" says when a fee starts, even on a line that also says "while plugged in", so it must not be billed from the moment you plug in.
 test("a parking fee that starts after charging stops is left out, whatever else the line says", () => {
-  for (const fee of ["Parking while plugged in after charging stops €3/hr"]) {
+  for (const fee of ["Parking while plugged in after charging stops €3/hr", "Idle fee while connected €3/hr", "Idle fee while plugged in €3/hr"]) {
     const plan = planFor(`Energy €0.29/kWh\n${fee}`, "€");
     assert.equal(plan.fill?.timeTiers, undefined, `"${fee}" was billed as station time from the start`);
     assert.ok(plan.shown.some((x) => x.kind === "idle"), `"${fee}" was not shown as an after-charging fee`);
