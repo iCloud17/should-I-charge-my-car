@@ -52,6 +52,8 @@ export const DEFAULT_PREFS = {
   sessionFee: 0, // volatile - NOT persisted, it changes at every stop
   // The least a session costs ("Minimum cost $3.49 / session"); 0 is none.
   minCost: 0, // volatile, like sessionFee
+  // The most a session costs ("Maximum cost $10.25 / session"); 0 is none.
+  maxCost: 0, // volatile, like sessionFee
   // Volatile for the same reason, and they sit next to sessionFee because they
   // belong to the same category: this stop, not this user. Every visit opens at
   // empty-to-full, which is a question rather than an answer.
@@ -462,6 +464,7 @@ export function persistableFrom(prefs, m) {
     batteryKwh: typedNumber("batteryKwh", m.batteryKwh),
     sessionFee: m.sessionFee,
     minCost: Number.isFinite(m.minCost) ? m.minCost : 0,
+    maxCost: Number.isFinite(m.maxCost) ? m.maxCost : 0,
     powerKw: m.powerKw,
     startPct: m.startPct,
     targetPct: m.targetPct,
@@ -518,12 +521,12 @@ export function resetPrefs() {
 // added to the defaults has to be put on one side before the suite goes green.
 //
 // CHARGER_KEYS describe the charger the user is standing at, and "New charger"
-// clears them: its rate, its service fee, its minimum cost and its speed,
-// which goes back to Level 2's 6.6. The rest of the charger never reaches
-// prefs: the pricing mode, the schedule, tier, fee and tax rows, and the
-// "Charge for" slider. main.js keeps those in module variables and the DOM,
-// and clears them beside clearCharger.
-export const CHARGER_KEYS = ["yourRate", "sessionFee", "minCost", "powerKw"];
+// clears them: its rate, its service fee, its minimum and maximum cost and
+// its speed, which goes back to Level 2's 6.6. The rest of the charger never
+// reaches prefs: the pricing mode, the schedule, tier, fee and tax rows, and
+// the "Charge for" slider. main.js keeps those in module variables and the
+// DOM, and clears them beside clearCharger.
+export const CHARGER_KEYS = ["yourRate", "sessionFee", "minCost", "maxCost", "powerKw"];
 
 // Where the battery is and how full it should get at this stop. New charger
 // keeps them: moving to the charger next door does not change the battery.

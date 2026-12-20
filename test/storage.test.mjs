@@ -1075,7 +1075,7 @@ function setupAtACharger() {
     carOverrides: { "honda-clarity": { mpg: 42 } },
     mpg: 42, miPerKwh: 3.1, batteryKwh: 17, gasPrice: 3.899,
     units: "uk", currency: "£", powerKw: 3.3, themeMode: "dark",
-    yourRate: 0.48, sessionFee: 1.5, minCost: 3.49, startPct: 20, targetPct: 90,
+    yourRate: 0.48, sessionFee: 1.5, minCost: 3.49, maxCost: 10.25, startPct: 20, targetPct: 90,
   };
 }
 
@@ -1219,11 +1219,11 @@ test("the speed is the charger's: New charger puts it back at 6.6 and its undo b
   assert.equal(restoreCharger(cleared, atLevel1).powerKw, 1.4, "Undo did not bring back Level 1");
 });
 
-// A main.js cached from before the Minimum cost box reads no minCost; a cleared charger must still read as empty.
-test("a render without a minimum leaves a cleared charger empty", () => {
-  const { minCost, ...oldInputs } = { ...clearCharger(setupAtACharger()), sessionFee: 0, yourRate: NaN, powerKw: 6.6 };
-  assert.equal(minCost, 0, "the setup should clear the minimum before the render");
+// A main.js cached from before the limit boxes reads no minCost or maxCost; a cleared charger must still read as empty.
+test("a render without the limits leaves a cleared charger empty", () => {
+  const { minCost, maxCost, ...oldInputs } = { ...clearCharger(setupAtACharger()), sessionFee: 0, yourRate: NaN, powerKw: 6.6 };
+  assert.deepEqual([minCost, maxCost], [0, 0], "the setup should clear both limits before the render");
   const p = persistableFrom(clearCharger(setupAtACharger()), oldInputs);
-  assert.equal(p.minCost, 0, "a missing minimum is none, not a value off the default");
+  assert.deepEqual([p.minCost, p.maxCost], [0, 0], "a missing limit is none, not a value off the default");
   assert.equal(hasChargerInput(p, NOTHING_ELSE), false, "New charger's Undo would be dropped at once if the empty charger counted as input");
 });

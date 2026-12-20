@@ -1178,17 +1178,18 @@ test("the details name a total set by the minimum", () => {
   assert.equal(view.total.text, "$3.25 (minimum)", "the user should see why the total is more than the charge");
 });
 
-// The Minimum cost box is the minimum the result bills, beside a filled price's maximum.
-test("the Minimum cost box joins a filled price's maximum", () => {
-  assert.deepEqual(chargerLimits(3.49, { max: 10.25 }), { min: 3.49, max: 10.25 }, "a typed minimum and a filled maximum should both bind");
-  assert.deepEqual(chargerLimits(3.49, null), { min: 3.49, max: null }, "a minimum typed with no price filled should still bind");
-  assert.equal(chargerLimits(0, null), null, "a box at 0 with nothing filled is no limit at all");
+// The Minimum and Maximum cost boxes are the limits the result bills.
+test("the Minimum and Maximum cost boxes are the limits billed", () => {
+  assert.deepEqual(chargerLimits(3.49, 10.25, null), { min: 3.49, max: 10.25 }, "a minimum and a maximum in the boxes should both bind");
+  assert.deepEqual(chargerLimits(0, 10.25, null), { min: null, max: 10.25 }, "a maximum alone should bind");
+  assert.equal(chargerLimits(0, 0, null), null, "both boxes at 0 with nothing unread is no limit at all");
 });
 
-// A minimum typed in answers one the screenshot showed but we couldn't read; an unread maximum stays.
-test("the Minimum cost box answers an unread minimum only", () => {
-  assert.deepEqual(chargerLimits(3.49, { max: null, unread: ["floor", "cap"] }), { min: 3.49, max: null, unread: ["cap"] }, "the typed minimum settles the minimum, not the maximum");
-  assert.deepEqual(chargerLimits(0, { max: null, unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the box empty the result should still ask about the minimum");
+// A box with an amount answers the unread limit of its own kind, and only that one.
+test("a limit box answers an unread limit of its kind only", () => {
+  assert.deepEqual(chargerLimits(3.49, 0, { unread: ["floor", "cap"] }), { min: 3.49, max: null, unread: ["cap"] }, "a typed minimum settles the minimum, not the maximum");
+  assert.deepEqual(chargerLimits(0, 10.25, { unread: ["floor", "cap"] }), { min: null, max: 10.25, unread: ["floor"] }, "a typed maximum settles the maximum, not the minimum");
+  assert.deepEqual(chargerLimits(0, 0, { unread: ["floor"] }), { min: null, max: null, unread: ["floor"] }, "with the boxes empty the result should still ask about the minimum");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------

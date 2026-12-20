@@ -119,8 +119,8 @@ export function closePreview({ restoreFocus = true } = {}) {
 }
 
 // The parts of the charger the user has filled that this plan leaves alone.
-// `limits` are the ones Apply would keep (limitsFor): a minimum among them
-// replaces the Minimum cost box.
+// `limits` are the ones Apply would keep (limitsFor): a minimum or maximum
+// among them replaces its box under Fees.
 function keptParts(fill, limits) {
   const typed = (sel) => [...document.querySelectorAll(sel)].some((el) => el.value.trim() !== "");
   const above0 = (id) => Number(String($(id)?.value ?? "").replace(",", ".")) > 0;
@@ -130,6 +130,7 @@ function keptParts(fill, limits) {
     !fill.rateMode && energyTyped && "energy rate",
     fill.sessionFee === undefined && above0("sessionFee") && "service fee",
     fill.minCost === undefined && !(limits?.min > 0) && above0("minCost") && "minimum cost",
+    fill.maxCost === undefined && !(limits?.max > 0) && above0("maxCost") && "maximum cost",
     !fill.timeTiers && typed("#timeFeeRows .tf-rate") && "station time",
     !fill.taxes && typed("#taxRows .tax-pct") && "taxes",
   ].filter(Boolean);

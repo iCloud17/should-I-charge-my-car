@@ -408,6 +408,18 @@
           </div>
           <div class="field">
             <div class="field-label-row">
+              <label for="maxCost">Maximum cost</label>
+              <button type="button" id="maxCostInfoBtn" class="info-btn" aria-label="What is the maximum cost?" aria-expanded="false">i</button>
+              <p class="hint info-note" id="maxCostInfoNote" hidden>The most one session costs, if the charger lists it (e.g. Maximum cost 10.25 per session). A charge that comes to more costs this instead. The service fee counts toward it. Leave out a maximum for a stretch of hours or a day (e.g. 25 per 5 hours), which this box can&rsquo;t hold. Leave it at 0 if the charger lists none.</p>
+            </div>
+            <div class="input-money has-suffix">
+              <span class="input-money__sym" id="curSym5">$</span>
+              <input id="maxCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <span class="input-money__suffix">/session</span>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
               <label>Station time rate while connected</label>
               <button type="button" id="timeFeeInfoBtn" class="info-btn" aria-label="What is the station time rate?" aria-expanded="false">i</button>
               <p class="hint info-note" id="timeFeeInfoNote" hidden>An hourly fee for staying plugged in, on top of the energy cost. Example: free for the first 4 hr, then 5 per hour. If the charger bills by the minute, enter the per-minute price times 60. If that&rsquo;s all it charges, set the energy rate to 0.</p>

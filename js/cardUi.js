@@ -211,15 +211,15 @@ function breakEvenSub(m, session, full, rateMode) {
   return `Break-even price. ${longer} and ${price} for a yes/no.`;
 }
 
-// The charger's minimum and maximum per session, as the result uses them. The
-// minimum is the one under Fees, typed or put there by a filled price; the
-// maximum, and a limit we couldn't read, come from the filled price's notes.
-// A minimum under Fees answers a minimum we couldn't read. Null when there
-// are none.
-export function chargerLimits(minCost, noted) {
+// The charger's minimum and maximum per session, as the result uses them:
+// the Minimum cost and Maximum cost boxes under Fees, typed or put there by a
+// filled price, and any limit the filled price showed but we couldn't read
+// (`noted.unread`). A box with an amount answers an unread limit of its kind.
+// Null when there are none.
+export function chargerLimits(minCost, maxCost, noted) {
   const min = minCost > 0 ? minCost : null;
-  const max = noted?.max > 0 ? noted.max : null;
-  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min));
+  const max = maxCost > 0 ? maxCost : null;
+  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
   if (min === null && max === null && !unread.length) return null;
   return { min, max, ...(unread.length ? { unread } : {}) };
 }
