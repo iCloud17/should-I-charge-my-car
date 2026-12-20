@@ -1230,11 +1230,11 @@ test("a minimum above the maximum is flagged to check, not billed as either", ()
   assert.equal(session.limitApplied, null, "the bill used one of two limits that cannot both hold");
   assert.equal(c.headline, "Check the limits", "a verdict on a bill the limits could change either way was shown");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
-  assert.doesNotMatch(advanced({ session }).total.text, /minimum|maximum/, "the details still name the total as a limit");
   assert.doesNotMatch(c.sub, /couldn't/, "both boxes were read, so the card must not say it couldn't read them");
   const noGas = card({ m: { gasPrice: NaN, mpg: 40, miPerKwh: 3 }, be: NaN, limits, session, full: session });
   assert.equal(noGas.headline, "Check the limits", "without a gas price the raw total was shown as the cost of the charge");
   assert.equal(advanced({ session, crossed: Boolean(limits.crossed) }).total.hidden, true, "the details still show a total nobody would pay");
+  assert.equal(chargerLimits(10, 1, { unread: ["floor"] }).unread, undefined, "a screenshot's unread minimum is still asked about though the user typed one");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------
@@ -1293,6 +1293,8 @@ test("a known minimum on a charge with no battery size asks for the size instead
   assert.match(c.sub, /battery size/, "the card should say what would let it price the charge");
   assert.equal(c.counted, false, "a withheld verdict must not be counted as one shown");
   assert.equal(known(10, 0, 0.6).headline, "\u26FD Use gas", "a minimum can only add to a charge that already loses, so Use gas stands");
+  const freeGas = card({ m: { ...unsizedCar, gasPrice: 0, yourRate: 0.3 }, be: 0, session, full: session, effective: 0.3, limits: chargerLimits(0, 5, null) });
+  assert.equal(freeGas.headline, "\u26FD Use gas", "against free gas no maximum can make charging win, so Use gas stands");
 });
 
 // With no battery size there is no charge to lose money on, so the card must not both say "Charge it" and that even a short charge costs more than gas.

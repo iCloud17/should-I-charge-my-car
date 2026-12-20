@@ -221,7 +221,8 @@ export function chargerLimits(minCost, maxCost, noted) {
   const crossed = minCost > 0 && maxCost > 0 && minCost > maxCost;
   const min = minCost > 0 && !crossed ? minCost : null;
   const max = maxCost > 0 && !crossed ? maxCost : null;
-  const unread = [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
+  // Crossed boxes are the limits the user means, so nothing is left unread.
+  const unread = crossed ? [] : [].concat(noted?.unread ?? []).filter((kind) => !(kind === "floor" && min) && !(kind === "cap" && max));
   if (min === null && max === null && !unread.length && !crossed) return null;
   return { min, max, ...(unread.length ? { unread } : {}), ...(crossed ? { crossed } : {}) };
 }
@@ -327,8 +328,9 @@ function unreadLimitCard(kind, v, { m, be, cur, session, drawKw }) {
 // A known minimum or maximum binds a total, and a charge with no size has none,
 // so where the limit could turn the verdict (a minimum can only add, a maximum
 // only take away) the card asks for the size instead. Null otherwise.
-function unsizedLimitCard(limits, v, { m, cur, session, drawKw }) {
-  if (session.kwhFromCharger > 0) return null;
+function unsizedLimitCard(limits, v, { m, be, cur, session, drawKw }) {
+  // Against free gas charging can't win whatever the limits, as unreadLimitAt says.
+  if (session.kwhFromCharger > 0 || !(be > 0)) return null;
   const kind = limits?.min > 0 && v !== "gas" ? "min" : limits?.max > 0 && v !== "worth" ? "max" : null;
   if (!kind) return null;
   const amount = kind === "min" ? limits.min : limits.max;
