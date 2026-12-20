@@ -106,7 +106,7 @@ function stopRunning() {
 
 const stillMine = (run) => run === running && ticketValid(run.ticket);
 
-// --- What the block shows: a question, the list, or an error ----------------
+// --- What the sheet shows: a question, the list, or an error ----------------
 
 // Where focus goes when what it was on is hidden: the Find button, or the
 // screenshot button when Find is off.
@@ -116,11 +116,24 @@ const focusLost = () =>
   document.activeElement === document.body ||
   Boolean(document.activeElement.closest("[hidden]"));
 
+// Any part opens the sheet; none closes it.
 function showPart(part) {
-  const hadFocus = $("nearPanel").contains(document.activeElement);
+  const sheet = $("nearSheet");
+  const hadFocus = sheet.contains(document.activeElement);
   $("nearAsk").hidden = part !== "ask";
   $("nearList").hidden = part !== "list";
   $("nearError").hidden = part !== "error";
+  $("nearListHead").textContent = part === "list" ? "Chargers near you" : "Charger price";
+  const open = sheet.hasAttribute("open");
+  // Without <dialog> (before Firefox 98, Safari 15.4) the open attribute still
+  // shows it, as a plain panel rather than a modal.
+  if (part && !open) {
+    if (typeof sheet.showModal === "function") sheet.showModal();
+    else sheet.setAttribute("open", "");
+  } else if (!part && open) {
+    if (typeof sheet.close === "function") sheet.close();
+    else sheet.removeAttribute("open");
+  }
   refreshPanel();
   // Focus on something just hidden would fall to the page; keep it nearby.
   if (hadFocus && focusLost()) home()?.focus();
@@ -128,8 +141,6 @@ function showPart(part) {
 
 function refreshPanel() {
   $("nearStopBtn").hidden = !anyConsent();
-  $("nearPanel").hidden =
-    $("nearAsk").hidden && $("nearList").hidden && $("nearError").hidden && $("nearStopBtn").hidden;
 }
 
 function ask(text, yesLabel, onYes) {
@@ -147,7 +158,7 @@ function ask(text, yesLabel, onYes) {
 function fail(text, actions = []) {
   say("");
   const ours =
-    focusLost() || document.activeElement === $("nearFindBtn") || $("nearPanel").contains(document.activeElement);
+    focusLost() || document.activeElement === $("nearFindBtn") || $("nearSheet").contains(document.activeElement);
   $("nearErrorText").textContent = text;
   $("nearErrorActions").replaceChildren(
     ...actions.map(({ label, run }) => {
@@ -554,7 +565,8 @@ export function initNearImport(options) {
   const ids = [
     "nearFindBtn",
     "nearFindNote",
-    "nearPanel",
+    "nearSheet",
+    "nearSheetClose",
     "nearAsk",
     "nearAskText",
     "nearAskYes",
@@ -580,11 +592,18 @@ export function initNearImport(options) {
     showPart(null);
     yes?.();
   });
-  $("nearAskNo").addEventListener("click", () => {
+  const cancel = () => {
     asking = null;
     retry = null;
     showPart(null);
     home()?.focus();
+  };
+  $("nearAskNo").addEventListener("click", cancel);
+  $("nearSheetClose").addEventListener("click", cancel);
+  // Escape and Back. Not the close event, which a pick's own close fires too.
+  $("nearSheet").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    cancel();
   });
   $("nearStopBtn").addEventListener("click", stop);
   // New charger: the next stop. A list or a lookup from the last one goes.

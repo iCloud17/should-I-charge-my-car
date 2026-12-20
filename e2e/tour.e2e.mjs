@@ -174,6 +174,42 @@ test("a pasted station link fills the rate and can be undone", async () => {
   assert.equal(await val(page, "yourRate"), "0.4", "undo puts the typed rate back");
 });
 
+// Nearby chargers are picked from a sheet over the page that closes back to the Find button.
+test("nearby chargers are picked from a sheet over the page", async () => {
+  const { ctx, page } = await app.open();
+  await ctx.grantPermissions(["geolocation"]);
+  await ctx.setGeolocation({ latitude: 37.41, longitude: -122 });
+  const list = { station_list: { stations: [{ device_id: 1, name1: "SITE", name2: "A", lat: 37.4101, lon: -122 }] } };
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify(route.request().url().includes("station/info") ? station() : list),
+    }),
+  );
+  const row = page.locator("#nearSites .near__row");
+  const sheetOpen = () => page.$eval("#nearSheet", (d) => d.matches(":modal"));
+
+  await page.click("#nearFindBtn");
+  assert.equal(await sheetOpen(), true, "the location question opens in the sheet");
+  await page.click("#nearAskYes");
+  await row.waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(await sheetOpen(), true, "the chargers are listed in the sheet, over the page");
+  await page.click("#nearSheetClose");
+  assert.equal(await sheetOpen(), false, "the close button closes the sheet");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "nearFindBtn", "focus goes back to Find");
+
+  await page.click("#nearFindBtn");
+  await row.waitFor({ state: "visible", timeout: 8000 });
+  await page.keyboard.press("Escape");
+  assert.equal(await sheetOpen(), false, "Escape closes the sheet");
+
+  await page.click("#nearFindBtn");
+  await row.click();
+  await page.locator("#shotPanel").waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(await sheetOpen(), false, "picking a charger closes the sheet and shows its price in the page");
+});
+
 // Time-of-day pricing uses the period the clock is in.
 test("time-of-day pricing gives a verdict", async () => {
   const { page } = await app.open();
