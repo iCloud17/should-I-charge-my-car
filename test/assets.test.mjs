@@ -1,5 +1,5 @@
 // assets.test.mjs - pins the two hand-maintained asset lists (service-worker.js
-// ASSETS and main.js UPDATE_FINGERPRINT_ASSETS) to main.js's import graph.
+// ASSETS and updateWatch.js REFRESH_FILES) to main.js's import graph.
 // Run with:  node --test
 // No framework, no dependencies (uses the built-in node:test runner).
 // Source scans, not behavior tests: neither file can be imported here.
@@ -597,7 +597,7 @@ test("every listed asset resolves on disk", () => {
   // so one typo in a non-JS path silently turns offline mode off.
   const lists = {
     "service-worker.js ASSETS": listedIn(read("../service-worker.js"), "ASSETS"),
-    "main.js UPDATE_FINGERPRINT_ASSETS": listedIn(read("../js/main.js"), "UPDATE_FINGERPRINT_ASSETS"),
+    "updateWatch.js REFRESH_FILES": listedIn(read("../js/updateWatch.js"), "REFRESH_FILES"),
   };
   for (const [name, paths] of Object.entries(lists)) {
     assert.ok(paths.length >= 12, `${name} came back with ${paths.length} entries: the list scan broke`);
@@ -607,12 +607,12 @@ test("every listed asset resolves on disk", () => {
   }
 });
 
-test("the update check fingerprints every module main.js reaches", () => {
-  const listed = listedIn(read("../js/main.js"), "UPDATE_FINGERPRINT_ASSETS");
+test("Refresh refetches every module main.js reaches", () => {
+  const listed = listedIn(read("../js/updateWatch.js"), "REFRESH_FILES");
   assert.deepEqual(
     modulesIn(listed),
     moduleGraph(),
-    "a module missing here means a release that only changed it raises no refresh toast",
+    "a module missing here means Refresh can rebuild the page from the browser's stale copy of it",
   );
 });
 
@@ -626,18 +626,19 @@ test("the service worker caches every module main.js reaches", () => {
 });
 
 // ASSETS alone carries the install shell: the navigation target, the PWA
-// manifest and the icon. None is fetched as text, so none can be fingerprinted.
+// manifest and the icon. A reload refetches the page itself, and the other two
+// never change what runs.
 const SHELL_ONLY = ["./", "./manifest.json", "./icons/icon.svg"];
 
 test("the two lists agree with each other about everything but the shell", () => {
   // Non-JS entries are pinned here or nowhere: the module graph cannot reach a
   // stylesheet or a dataset, so dropping one from either list went unnoticed.
-  const fingerprint = listedIn(read("../js/main.js"), "UPDATE_FINGERPRINT_ASSETS");
+  const refreshed = listedIn(read("../js/updateWatch.js"), "REFRESH_FILES");
   const cached = listedIn(read("../service-worker.js"), "ASSETS");
   assert.deepEqual(
     cached.filter((u) => !SHELL_ONLY.includes(u)).sort(),
-    [...fingerprint].sort(),
-    "an asset is cached offline but never fingerprinted, or fingerprinted but not cached",
+    [...refreshed].sort(),
+    "an asset is cached offline but not refetched by Refresh, or refetched but not cached",
   );
 });
 
@@ -663,9 +664,8 @@ function updateWatchOn(src, built, answers) {
     },
   });
   const lift = new Function(
-    "BUILD_COMMIT",
-    "fetchVersionSignature",
-    "UPDATE_FINGERPRINT_ASSETS",
+    "liveCommit",
+    "REFRESH_FILES",
     "UPDATE_CHECK_INTERVAL_MS",
     "document",
     "navigator",
@@ -677,7 +677,6 @@ function updateWatchOn(src, built, answers) {
     `${bodyOf(src, "setupUpdateWatch")}\n}\nreturn setupUpdateWatch;`,
   );
   lift(
-    built,
     async () => answers[Math.min(asked++, answers.length - 1)],
     ["./index.html", "./js/main.js"],
     60 * 60 * 1000,
@@ -704,7 +703,7 @@ function updateWatchOn(src, built, answers) {
       return Promise.resolve({ ok: true });
     },
     { now: () => clock },
-  )();
+  )(built);
   const settle = () => new Promise((r) => setImmediate(r));
   return {
     toasts,
@@ -723,14 +722,14 @@ function updateWatchOn(src, built, answers) {
 // A tab started from a cached copy of the last release is offered the new one
 // on its very first check, not taught that the new one is what it runs.
 test("a tab running an older release is offered the live one straight away", async () => {
-  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  const tab = updateWatchOn(read("../js/updateWatch.js"), "aaa111", ["bbb222"]);
   await tab.settle();
   assert.equal(tab.toasts.length, 1, "a tab running aaa111 while bbb222 is live raised no refresh toast");
 });
 
 // The release the tab runs is not news, and the next one still is.
 test("a tab running the live release stays quiet until the next one ships", async () => {
-  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:aaa111", "v:bbb222"]);
+  const tab = updateWatchOn(read("../js/updateWatch.js"), "aaa111", ["aaa111", "bbb222"]);
   await tab.settle();
   assert.equal(tab.toasts.length, 0, "a tab offered the very release it is running");
   await tab.checkAgain();
@@ -740,7 +739,7 @@ test("a tab running the live release stays quiet until the next one ships", asyn
 // An unstamped build (a local run) cannot know its commit, so the first answer
 // still stands in for it.
 test("an unstamped build takes its first answer as the release it runs", async () => {
-  const tab = updateWatchOn(read("../js/main.js"), "dev", ["v:bbb222", "v:bbb222", "v:ccc333"]);
+  const tab = updateWatchOn(read("../js/updateWatch.js"), "dev", ["bbb222", "bbb222", "ccc333"]);
   await tab.settle();
   await tab.checkAgain();
   assert.equal(tab.toasts.length, 0, "an unstamped build offered the release it first read");
@@ -751,7 +750,7 @@ test("an unstamped build takes its first answer as the release it runs", async (
 // Refresh has to get past the browser's 10-minute copy of each file, or the
 // reload rebuilds the old release and the toast comes straight back.
 test("Refresh fetches every app file fresh before it reloads", async () => {
-  const tab = updateWatchOn(read("../js/main.js"), "aaa111", ["v:bbb222"]);
+  const tab = updateWatchOn(read("../js/updateWatch.js"), "aaa111", ["bbb222"]);
   await tab.settle();
   tab.refreshButton().on.click();
   assert.deepEqual(
@@ -793,6 +792,11 @@ test("the deploy stamps main.js with the commit it ships", { skip: process.platf
       stamped,
       main.replace('const BUILD_COMMIT = "dev";', `const BUILD_COMMIT = "${sha}";`),
       "the deploy step left main.js unstamped or changed more than its BUILD_COMMIT line",
+    );
+    assert.match(
+      stripComments(main),
+      /setupUpdateWatch\(BUILD_COMMIT\)/,
+      "main.js no longer hands its stamped commit to the update watch",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -36,6 +36,7 @@ const ASSETS = [
   "./js/analytics.js",
   "./js/editorRows.js",
   "./js/dropdown.js",
+  "./js/updateWatch.js",
   "./js/shotImport.js",
   "./js/pricePreview.js",
   "./js/currency.js",
@@ -129,7 +130,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // pass through cross-origin
   // Update-check pings bypass the worker entirely so they always hit the
-  // network fresh and never land in the cache. See setupUpdateWatch() in main.js.
+  // network fresh and never land in the cache. See js/updateWatch.js.
   if (url.searchParams.has("__vcheck")) return;
   event.respondWith(networkFirst(request));
 });

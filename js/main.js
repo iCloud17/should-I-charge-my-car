@@ -103,6 +103,7 @@ import {
   readTaxRate,
 } from "./editorRows.js";
 import { createDropdown } from "./dropdown.js";
+import { setupUpdateWatch } from "./updateWatch.js";
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -2376,164 +2377,9 @@ function boot() {
   render();
 }
 
-// --- PWA update watch -------------------------------------------------------
-// Offers a "Refresh" toast when a newer deploy is live; never reloads on its own.
-// A new version shows in version.json (commit SHA stamped by the deploy) or,
-// without it, in a hash of the core assets. ?__vcheck=1 sends each request past
-// the service worker to the network (see service-worker.js).
-// Commits are compared with BUILD_COMMIT, the build this tab runs, because a tab
-// on an old cached main.js would take the server's commit as its own. "dev"
-// (a local run) compares with the first read instead.
+// The deploy stamps its commit here (see deploy.yml); updateWatch.js compares
+// it with the live one.
 const BUILD_COMMIT = "dev";
-const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000; // re-check every 15 min while open
-// Every module main.js reaches belongs here, or a release that only touched the
-// missing one raises no toast. test/assets.test.mjs pins this list.
-const UPDATE_FINGERPRINT_ASSETS = [
-  "./index.html",
-  "./css/styles.css",
-  "./js/main.js",
-  "./js/calc.js",
-  "./js/units.js",
-  "./js/storage.js",
-  "./js/cars.js",
-  "./js/myCars.js",
-  "./js/myCarsUi.js",
-  "./js/ui.js",
-  "./js/cardUi.js",
-  "./js/theme.js",
-  "./js/analytics.js",
-  "./js/editorRows.js",
-  "./js/dropdown.js",
-  "./js/shotImport.js",
-  "./js/pricePreview.js",
-  "./js/currency.js",
-  "./js/priceText.js",
-  "./js/screenshotOcr.js",
-  "./js/nearImport.js",
-  "./js/stationPrice.js",
-  "./js/consent.js",
-  "./js/providers/chargepoint.js",
-  "./vendor/tesseract/tesseract.esm.min.js",
-  "./data/phevs.json",
-];
-
-function hashText(text) {
-  // djb2: only answers "did the bytes change", not a security hash.
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-
-async function fetchVersionSignature() {
-  try {
-    const res = await fetch("./version.json?__vcheck=1", { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && typeof data.commit === "string" && data.commit && data.commit !== "dev") {
-        return `v:${data.commit}`;
-      }
-    }
-  } catch {
-    /* fall through to the asset fingerprint */
-  }
-
-  // Any failed fetch (e.g. offline) returns null: hashing a partial set would
-  // fake a new version.
-  try {
-    const texts = await Promise.all(
-      UPDATE_FINGERPRINT_ASSETS.map((u) =>
-        fetch(`${u}?__vcheck=1`, { cache: "no-store" }).then((r) => {
-          if (!r.ok) throw new Error("asset unavailable");
-          return r.text();
-        }),
-      ),
-    );
-    return `h:${hashText(texts.join("\u0000"))}`;
-  } catch {
-    return null;
-  }
-}
-
-function setupUpdateWatch() {
-  const running = BUILD_COMMIT !== "dev" ? `v:${BUILD_COMMIT}` : null;
-  let baseline = null; // first signature read, for whatever `running` cannot answer
-  let toastVisible = false; // a refresh toast is currently on screen
-  let dismissed = false; // user dismissed - stay quiet for the rest of the session
-  let lastCheck = 0;
-
-  function showUpdateToast() {
-    if (toastVisible) return;
-    toastVisible = true;
-
-    const toast = document.createElement("div");
-    toast.className = "toast";
-    toast.setAttribute("role", "status");
-    toast.setAttribute("aria-live", "polite");
-
-    const text = document.createElement("span");
-    text.className = "toast__text";
-    text.textContent = "A new version is available.";
-
-    const refresh = document.createElement("button");
-    refresh.type = "button";
-    refresh.className = "toast__action";
-    refresh.textContent = "Refresh";
-    // GitHub Pages lets browsers keep files for 10 minutes, so a plain reload
-    // soon after a deploy can rebuild the old app. Refetch each file past that
-    // cache first (refreshing the service worker's copy too), for at most 4 s.
-    // Waiting for headers is enough: Chrome, Firefox and WebKit were tested, and
-    // none brought back the old copy of a download the reload cut short.
-    refresh.addEventListener("click", () => {
-      refresh.disabled = true;
-      const refetched = UPDATE_FINGERPRINT_ASSETS.map((u) => fetch(u, { cache: "reload" }).catch(() => {}));
-      const giveUp = new Promise((done) => setTimeout(done, 4000));
-      Promise.race([Promise.all(refetched), giveUp]).then(() => window.location.reload());
-    });
-
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "toast__dismiss";
-    close.setAttribute("aria-label", "Dismiss");
-    close.textContent = "\u2715";
-    close.addEventListener("click", () => {
-      dismissed = true;
-      toastVisible = false;
-      toast.remove();
-    });
-
-    toast.append(text, refresh, close);
-    document.body.appendChild(toast);
-  }
-
-  async function check() {
-    // One toast until the user acts, silence once dismissed, so many deploys a
-    // day never stack toasts.
-    if (dismissed || toastVisible) return;
-    if (navigator.onLine === false) return; // offline: nothing to check, try again later
-    const now = Date.now();
-    if (now - lastCheck < 60 * 1000) return; // debounce focus/interval bursts
-    lastCheck = now;
-
-    const sig = await fetchVersionSignature();
-    if (!sig) return; // no reliable answer (e.g. dropped offline mid-check): skip, keep baseline
-    // An asset hash (no version.json this time) cannot match a commit, so it uses the first read.
-    if (running && sig.startsWith("v:")) {
-      if (sig !== running) showUpdateToast();
-      return;
-    }
-    if (baseline === null) {
-      baseline = sig;
-      return;
-    }
-    if (sig !== baseline) showUpdateToast(); // anything newer -> offer refresh
-  }
-
-  check(); // establish the baseline for this session
-  setInterval(check, UPDATE_CHECK_INTERVAL_MS);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") check(); // catch updates on resume
-  });
-}
 
 async function init() {
   await loadCars();
@@ -2580,7 +2426,7 @@ async function init() {
           .catch(() => {});
     } else {
       navigator.serviceWorker.register("./service-worker.js").catch(() => {});
-      setupUpdateWatch();
+      setupUpdateWatch(BUILD_COMMIT);
     }
   }
 
