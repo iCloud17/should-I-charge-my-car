@@ -200,11 +200,11 @@
             <div class="field-row">
               <div class="field">
                 <label for="mpg" id="mpgLabel">Gas MPG</label>
-                <input id="mpg" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+                <input id="mpg" type="text" inputmode="decimal" autocomplete="off" value="" />
               </div>
               <div class="field">
                 <label for="miPerKwh" id="effLabel">Electric mi/kWh</label>
-                <input id="miPerKwh" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+                <input id="miPerKwh" type="text" inputmode="decimal" autocomplete="off" value="" />
               </div>
             </div>
             <div class="field">
@@ -213,7 +213,7 @@
                 <button type="button" id="batteryInfoBtn" class="info-btn" aria-label="What battery size should I use?" aria-expanded="false">i</button>
                 <p class="hint info-note" id="batteryInfoNote" hidden>Your car&rsquo;s <em>usable</em> capacity, the part you actually charge, not the full pack size a maker advertises. For a car from the list, it&rsquo;s estimated from the EPA&rsquo;s electric range, so it&rsquo;s approximate and can vary by year.</p>
               </div>
-              <input id="batteryKwh" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" />
+              <input id="batteryKwh" type="text" inputmode="decimal" autocomplete="off" value="" />
             </div>
             <p class="hint">Filled in for cars from the list. Only change these if you track your own real-world numbers. The gas and electric figures set the break-even, and battery size sets the charge time and total.</p>
           </div>
@@ -228,7 +228,7 @@
         <h2 class="card__title"><label for="gasPrice" id="gasPriceLabel">Gas price ($/gallon)</label></h2>
         <div class="input-money">
           <span class="input-money__sym" id="curSym1">$</span>
-          <input id="gasPrice" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 3.89" />
+          <input id="gasPrice" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 3.89" />
         </div>
       </div>
     </section>
@@ -339,7 +339,7 @@
           <label for="yourRate" id="yourRateLabel">Energy rate ($/kWh)</label>
           <div class="input-money">
             <span class="input-money__sym" id="curSym2">$</span>
-            <input id="yourRate" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 0.30" />
+            <input id="yourRate" type="text" inputmode="decimal" autocomplete="off" value="" placeholder="e.g. 0.30" />
           </div>
         </div>
         <div id="touEditor" hidden>
@@ -373,7 +373,7 @@
                 <button type="button" class="preset is-active" data-kw="6.6" aria-pressed="true"><span class="preset__name">Level 2</span><span class="preset__kw">6.6 kW</span></button>
               </div>
               <div class="input-money has-suffix speed__kw">
-                <input id="powerKw" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="6.6" aria-describedby="powerKwUnit" />
+                <input id="powerKw" type="text" inputmode="decimal" autocomplete="off" value="6.6" aria-describedby="powerKwUnit" />
                 <span class="input-money__suffix" id="powerKwUnit">kW</span>
               </div>
             </div>
@@ -390,7 +390,7 @@
             <label for="sessionFee">Service fee</label>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym3">$</span>
-              <input id="sessionFee" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="sessionFee" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
@@ -402,7 +402,7 @@
             </div>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym4">$</span>
-              <input id="minCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="minCost" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
@@ -414,7 +414,7 @@
             </div>
             <div class="input-money has-suffix">
               <span class="input-money__sym" id="curSym5">$</span>
-              <input id="maxCost" type="text" min="0" step="any" inputmode="decimal" autocomplete="off" value="0" />
+              <input id="maxCost" type="text" inputmode="decimal" autocomplete="off" value="0" />
               <span class="input-money__suffix">/session</span>
             </div>
           </div>
