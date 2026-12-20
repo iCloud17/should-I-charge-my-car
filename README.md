@@ -78,6 +78,9 @@ npx playwright-core install --only-shell chromium # once, for the browser tests
 npm run e2e                                       # browser tests (e2e/), in headless Chromium
 ```
 
+Pull requests run all of these in CI (`.github/workflows/check.yml`), and a
+push to `main` deploys only after they pass.
+
 ## Tech
 
 Vanilla HTML, CSS, and JavaScript (ES modules). No framework, no build, no backend. Installable offline PWA, hostable free on GitHub Pages.
