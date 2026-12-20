@@ -336,7 +336,8 @@ body {
   gap: 8px;
   margin-bottom: 6px;
 }
-.field-label-row label {
+.field-label-row label,
+.field-label-row .field-label {
   margin: 0;
 }
 /* Inside a two-column row the label-row's bottom margin would push its input
@@ -679,7 +680,8 @@ body {
   margin-top: 0;
 }
 
-label {
+label,
+.field-label {
   font-size: 14px;
   font-weight: 600;
   color: var(--muted);

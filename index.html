@@ -420,20 +420,20 @@
           </div>
           <div class="field">
             <div class="field-label-row">
-              <label>Station time rate while connected</label>
+              <span class="field-label" id="timeFeeLabel">Station time rate while connected</span>
               <button type="button" id="timeFeeInfoBtn" class="info-btn" aria-label="What is the station time rate?" aria-expanded="false">i</button>
               <p class="hint info-note" id="timeFeeInfoNote" hidden>An hourly fee for staying plugged in, on top of the energy cost. Example: free for the first 4 hr, then 5 per hour. If the charger bills by the minute, enter the per-minute price times 60. If that&rsquo;s all it charges, set the energy rate to 0.</p>
             </div>
-            <div id="timeFeeRows" class="tou-rows"></div>
+            <div id="timeFeeRows" class="tou-rows" role="group" aria-labelledby="timeFeeLabel"></div>
             <button type="button" id="timeFeeAdd" class="link tou-add"><span class="tou-add__plus">+</span> Add rate</button>
           </div>
           <div class="field">
             <div class="field-label-row">
-              <label>Taxes</label>
+              <span class="field-label" id="taxLabel">Taxes</span>
               <button type="button" id="taxInfoBtn" class="info-btn" aria-label="How are taxes applied?" aria-expanded="false">i</button>
               <p class="hint info-note" id="taxInfoNote" hidden>A percentage added to the whole bill. Add one row per line on the charger&rsquo;s screen (e.g. state 6.25%, city 1%); we total them. Skip this if the price already includes tax, as it usually does where there&rsquo;s VAT.</p>
             </div>
-            <div id="taxRows" class="tou-rows"></div>
+            <div id="taxRows" class="tou-rows" role="group" aria-labelledby="taxLabel"></div>
             <button type="button" id="taxAdd" class="link tou-add"><span class="tou-add__plus">+</span> Add tax</button>
           </div>
         </div>
