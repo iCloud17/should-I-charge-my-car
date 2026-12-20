@@ -14,6 +14,7 @@
 import { $ } from "./ui.js";
 import { initPricePreview, openPreview, isCurrent, closePreview, showPreview, say, takeTicket, ticketValid, takeText, onSwitch, switchTo, PREVIEW_FEATURES } from "./pricePreview.js";
 import { PROVIDERS, providerById, stationFromLink, nearbyProviders, planStationPrice, describeStationPlan } from "./stationPrice.js";
+import { distanceText } from "./units.js";
 import { CONSENT_KEY, hasConsent, giveConsent, revokeConsent, rememberedChoices, rememberChoices, clearAll } from "./consent.js";
 
 // Finding chargers around the user needs the station-list request to work
@@ -36,8 +37,10 @@ let opts = null;
 // good for this one search, and for nothing after it.
 let running = null;
 let retry = null; // what [Try again] does; it goes through the same checks again
-// The list on screen: { groups, notes, authorized }. `authorized` carries a
-// yes the browser wouldn't store to a pick from this list, and no further.
+// The list on screen: { groups, notes, rough, authorized }. `rough` is the
+// location's accuracy in meters when too rough to trust the order, or null.
+// `authorized` carries a yes the browser wouldn't store to a pick from this
+// list, and no further.
 let shown = null;
 // The preview a lookup of ours filled, { handle, kind }, so a new search,
 // Stop or a revoke can close it; a screenshot's preview is never ours to
@@ -243,8 +246,7 @@ async function listNearby(here, accuracy, run) {
   }
   const notes = ["Match the name on your charger."];
   if (partial) notes.push("Some chargers may be missing: a server didn't answer.");
-  if (accuracy > ROUGH_FIX_M) notes.push(`Your location is only known to about ${accuracy >= 1000 ? `${Math.round(accuracy / 100) / 10} km` : `${Math.round(accuracy)} m`}, so the nearest may not be first.`);
-  shown = { groups: groupBySite(stations), notes, authorized: run.authorized };
+  shown = { groups: groupBySite(stations), notes, rough: accuracy > ROUGH_FIX_M ? accuracy : null, authorized: run.authorized };
   say("");
   showList(null);
 }
@@ -261,7 +263,13 @@ function groupBySite(stations) {
   return [...groups.values()];
 }
 
-const distanceText = (km) => (km === null ? "" : km < 1 ? `${Math.round(km * 1000 / 10) * 10} m` : `${Math.round(km * 10) / 10} km`);
+// In the units the rest of the app shows. A main.js from before it passed
+// them keeps the list in meters, as it was.
+const unitSystem = () => opts?.units?.() ?? "metric";
+const awayText = (km) => {
+  const text = distanceText(km, unitSystem());
+  return text && `${text} away`;
+};
 
 function rowFor(station) {
   const btn = document.createElement("button");
@@ -278,11 +286,11 @@ function rowFor(station) {
   meta.textContent = [
     station.powerKw ? `${Math.round(station.powerKw * 10) / 10} kW` : "",
     station.dc === true ? "DC fast" : station.dc === false ? "AC" : "",
-    distanceText(station.km),
+    awayText(station.km),
     station.network || (PROVIDERS.length > 1 ? provider?.label ?? "" : ""),
   ].filter(Boolean).join(" \u00b7 ");
   btn.append(name, meta);
-  // Read as "D - TWIN CREEKS, 6.6 kW · AC · 60 m", not the two lines run together.
+  // Read as "D - TWIN CREEKS, 6.6 kW · AC · 200 ft away", not the two lines run together.
   btn.setAttribute("aria-label", [name.textContent, meta.textContent].filter(Boolean).join(", "));
   btn.addEventListener("click", () => pick(station, btn));
   return btn;
@@ -292,6 +300,14 @@ function rowFor(station) {
 // coming back from that charger's preview.
 function showList(focusRow) {
   if (!shown) return;
+  drawList();
+  showPart("list");
+  const row = focusRow && $("nearSites").querySelector(`[data-provider="${focusRow.provider}"][data-id="${focusRow.id}"]`);
+  (row ?? $("nearListHead")).focus();
+}
+
+// The list's sites and notes, in the units chosen now. Focus stays put.
+function drawList() {
   const list = shown.groups.map((g) => {
     const li = document.createElement("li");
     li.className = "near__site";
@@ -312,10 +328,8 @@ function showList(focusRow) {
     return li;
   });
   $("nearSites").replaceChildren(...list);
-  $("nearListNote").textContent = shown.notes.join(" ");
-  showPart("list");
-  const row = focusRow && $("nearSites").querySelector(`[data-provider="${focusRow.provider}"][data-id="${focusRow.id}"]`);
-  (row ?? $("nearListHead")).focus();
+  const rough = shown.rough && `Your location is only known to about ${distanceText(shown.rough / 1000, unitSystem())}, so the nearest may not be first.`;
+  $("nearListNote").textContent = [...shown.notes, rough].filter(Boolean).join(" ");
 }
 
 // A charger picked from the list, and [Try again] after its lookup: sent only
@@ -470,6 +484,11 @@ export function initNearImport(options) {
   $("shotImport").hidden = false;
   refreshPanel();
   return {
+    // A list on screen redraws its distances; a hidden one draws in the new
+    // units when it comes back.
+    unitsChanged() {
+      if (shown && !$("nearList").hidden) drawList();
+    },
     reset() {
       clearAll();
       endNear();

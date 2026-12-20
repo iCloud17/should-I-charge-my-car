@@ -15,6 +15,7 @@ import {
   miPerKwhFromKmPerKwh,
   efficiencyToCanonical,
   canonicalFromField,
+  distanceText,
   batteryForDisplay,
   batteryToCanonical,
   batteryPairs,
@@ -305,4 +306,29 @@ test("a battery size typed with no car picked is fixed too", () => {
   const noCar = { carId: null, mpg: 40, miPerKwh: 3, batteryKwh: 12, carOverrides: {} };
   const { prefs } = fixTypedBatteries(noCar, null, batteryPairs(noCar, null), rowOf);
   assert.equal(paintBattery(prefs.batteryKwh).text, "12", "the 12 typed with no car picked should still show 12");
+});
+
+// A US driver reads short distances in feet and longer ones in miles, the way US maps show them.
+test("distances read in feet, then miles, for the systems that drive in miles", () => {
+  assert.equal(distanceText(0.04, "imperial"), "150 ft", "40 m should read as feet, rounded to 50 ft");
+  assert.equal(distanceText(0.06, "imperial"), "200 ft", "60 m should read as 200 ft");
+  assert.equal(distanceText(0.15, "imperial"), "500 ft", "just under a tenth of a mile should still read as feet");
+  assert.equal(distanceText(0.65, "imperial"), "0.4 mi", "650 m should read as tenths of a mile");
+  assert.equal(distanceText(8, "uk"), "5 mi", "the UK drives in miles too");
+});
+
+// Metric drivers keep meters, then kilometers.
+test("distances read in meters, then kilometers, for metric systems", () => {
+  assert.equal(distanceText(0.064, "metric"), "60 m", "short distances should round to 10 m");
+  assert.equal(distanceText(0.65, "kmL"), "650 m", "km/L drivers use meters too");
+  assert.equal(distanceText(1.234, "metric"), "1.2 km", "a kilometer or more should read in tenths of a km");
+  assert.equal(distanceText(0.997, "metric"), "1 km", "a distance that rounds to 1000 m should read as 1 km, not 1000 m");
+});
+
+// A charger right next to you is still some way off, and a missing distance shows nothing.
+test("a tiny distance never reads as zero, and a missing one reads as nothing", () => {
+  assert.equal(distanceText(0, "imperial"), "50 ft", "standing at the charger should read as the smallest step, not 0 ft");
+  assert.equal(distanceText(0.001, "metric"), "10 m", "a meter away should read as the smallest step, not 0 m");
+  assert.equal(distanceText(null, "metric"), "", "a charger without a known spot should show no distance");
+  assert.equal(distanceText(NaN, "imperial"), "", "a broken distance should show nothing rather than NaN");
 });

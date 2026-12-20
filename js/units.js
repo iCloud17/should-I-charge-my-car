@@ -65,6 +65,18 @@ export function milesFromKm(km) {
 export function kmFromMiles(mi) {
   return mi * KM_PER_MILE;
 }
+// A distance to read, such as how far a charger is: feet then miles where the
+// system drives in miles, meters then km otherwise. Short ones round to 50 ft
+// or 10 m, as fine as a phone's location gets, and never read as zero.
+export function distanceText(km, system) {
+  if (!Number.isFinite(km) || km < 0) return "";
+  if (labels(system).distance === "mi") {
+    const ft = Math.max(50, Math.round((km * 1000) / 0.3048 / 50) * 50);
+    return ft < 528 ? `${ft} ft` : `${Math.round(milesFromKm(km) * 10) / 10} mi`;
+  }
+  const m = Math.max(10, Math.round(km * 100) * 10);
+  return m < 1000 ? `${m} m` : `${Math.round(km * 10) / 10} km`;
+}
 
 // Unit labels for the current system.
 export function labels(system) {
