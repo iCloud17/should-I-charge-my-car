@@ -55,6 +55,8 @@ const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 
 const LOCATION_DEADLINE_MS = 20000;
 // Beyond this, the nearest charger listed may not be the one the user is at.
 const ROUGH_FIX_M = 500;
+// "Look farther": for a charger not listed, or a location that's off.
+const WIDE_KM = 3.2;
 
 const OFFLINE = "You're offline. Type the price from the charger's screen, or read it from a screenshot.";
 
@@ -65,7 +67,7 @@ let opts = null;
 // good for this one search, and for nothing after it.
 let running = null;
 let retry = null; // what [Try again] does; it goes through the same checks again
-// The list on screen: { groups, notes, rough, authorized }. `rough` is the
+// The list on screen: { groups, notes, rough, authorized, wide }. `rough` is the
 // location's accuracy in meters when too rough to trust the order, or null.
 // `authorized` carries a yes the browser wouldn't store to a pick from this
 // list, and no further.
@@ -176,6 +178,8 @@ function fail(text, actions = []) {
 }
 
 const tryAgain = () => ({ label: "Try again", run: () => retry?.() });
+const fartherLabel = () => `Look within ${distanceText(WIDE_KM, unitSystem())}`;
+const farther = () => ({ label: fartherLabel(), run: () => find({ km: WIDE_KM }) });
 const otherChargers = () => (shown ? [{ label: "Other chargers", run: () => showList(null) }] : []);
 const OTHER_WAYS = "Type the price from the charger's screen, or read it from a screenshot.";
 
@@ -236,11 +240,11 @@ function consentText(networks) {
   );
 }
 
-// Find nearby price, and [Try again] after a search: asks first unless every
-// network named has the user's yes now.
-function find() {
+// Find nearby price, [Try again] after a search, and Look farther (`km`):
+// asks first unless every network named has the user's yes now.
+function find({ km } = {}) {
   switchTo("near");
-  retry = find;
+  retry = () => find({ km });
   // A new search: a charger's price still on screen from the last one goes,
   // so the list and an old Apply are never shown together.
   closeOurs();
@@ -252,16 +256,16 @@ function find() {
     return ask(consentText(networks), "Find chargers", () => {
       // A yes the browser wouldn't store still counts for this one tap.
       const kept = networks.map((p) => giveConsent(p.id)).every(Boolean);
-      locate({ authorized: !kept });
+      locate({ authorized: !kept, km });
     });
   }
-  locate();
+  locate({ km });
 }
 
 const allowedFor = (run, provider) => () => stillMine(run) && (run.authorized || hasConsent(provider.id));
 
 // Called straight from a tap, so the browser asks for location permission.
-function locate({ authorized = false } = {}) {
+function locate({ authorized = false, km } = {}) {
   const run = begin({ authorized });
   showPart(null);
   say("Finding where you are\u2026");
@@ -278,7 +282,7 @@ function locate({ authorized = false } = {}) {
   run.controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      if (settle()) listNearby({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy, run);
+      if (settle()) listNearby({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy, run, km);
     },
     (error) => {
       if (!settle()) return;
@@ -292,7 +296,7 @@ function locate({ authorized = false } = {}) {
   );
 }
 
-async function listNearby(here, accuracy, run) {
+async function listNearby(here, accuracy, run, km) {
   const covering = nearbyProviders(here);
   if (!covering.length) {
     // In a network's area with its servers switched off: not "only in".
@@ -315,7 +319,9 @@ async function listNearby(here, accuracy, run) {
   }
   say("Looking for chargers near you\u2026");
   const answers = await Promise.allSettled(
-    networks.map((p) => p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p) })),
+    networks.map((p) =>
+      p.nearby(here, { signal: run.controller.signal, allowed: allowedFor(run, p), ...(km && { km }) }),
+    ),
   );
   if (!stillMine(run)) return;
   running = null;
@@ -331,7 +337,7 @@ async function listNearby(here, accuracy, run) {
       partial
         ? "No chargers came back, and a server didn't answer, so some may be missing. Try again in a moment."
         : `No chargers were found ${where}. Try again from the charger, or ${OTHER_WAYS.toLowerCase()}`,
-      [tryAgain()],
+      km ? [tryAgain()] : [farther(), tryAgain()],
     );
   }
   const notes = ["Match the name on your charger."];
@@ -341,6 +347,7 @@ async function listNearby(here, accuracy, run) {
     notes,
     rough: accuracy > ROUGH_FIX_M ? accuracy : null,
     authorized: run.authorized,
+    wide: Boolean(km),
   };
   say("");
   showList(null);
@@ -428,6 +435,8 @@ function drawList() {
     return li;
   });
   $("nearSites").replaceChildren(...list);
+  $("nearFarther").hidden = shown.wide;
+  $("nearFartherBtn").textContent = fartherLabel();
   const rough =
     shown.rough &&
     `Your location is only known to about ${distanceText(shown.rough / 1000, unitSystem())}, so the nearest may not be first.`;
@@ -575,6 +584,8 @@ export function initNearImport(options) {
     "nearListHead",
     "nearListNote",
     "nearSites",
+    "nearFarther",
+    "nearFartherBtn",
     "nearError",
     "nearErrorText",
     "nearErrorActions",
@@ -585,7 +596,8 @@ export function initNearImport(options) {
   if (!(PREVIEW_FEATURES >= 2) || ids.some((id) => !$(id))) return null;
   opts = options;
   const preview = initPricePreview(options);
-  $("nearFindBtn").addEventListener("click", find);
+  $("nearFindBtn").addEventListener("click", () => find());
+  $("nearFartherBtn").addEventListener("click", () => find({ km: WIDE_KM }));
   $("nearAskYes").addEventListener("click", () => {
     const yes = asking;
     asking = null;

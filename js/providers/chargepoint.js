@@ -232,18 +232,24 @@ async function request(fetchImpl, url, init, signal, deadlineMs) {
   }
 }
 
-// How far around the user to look. They are standing at the charger to read
-// its price, so half a mile covers a big garage or lot without listing the
-// chargers down the road.
+// How far around the user to look unless asked for more. They are standing at
+// the charger to read its price, so half a mile covers a big garage or lot
+// without listing the chargers down the road.
 const NEARBY_KM = 0.8;
 
-// The chargers within NEARBY_KM of `here`, nearest first. Each server asked
+// The chargers within `km` of `here`, nearest first. Each server asked
 // may fail, as long as one answers; `partial` says one didn't, so the list can
 // say some chargers may be missing. A busy server is never asked again on its
 // own. `km` is how far the search reached, for a list that comes back empty.
 export async function nearby(
   here,
-  { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS, allowed = () => true } = {},
+  {
+    fetch: fetchImpl = globalThis.fetch,
+    signal,
+    deadlineMs = HOST_DEADLINE_MS,
+    allowed = () => true,
+    km = NEARBY_KM,
+  } = {},
 ) {
   const hosts = hostsFor(here);
   if (!hosts.length) return { stations: [], partial: false, km: 0 };
@@ -253,7 +259,7 @@ export async function nearby(
     hosts.map(async (host) => {
       const answer = await request(
         fetchImpl,
-        listUrl(host, here, NEARBY_KM),
+        listUrl(host, here, km),
         { method: "POST", headers: { "content-type": "application/json" } },
         signal,
         deadlineMs,
@@ -269,14 +275,14 @@ export async function nearby(
   const busy = failed.find((e) => e?.kind === "busy");
   if (!lists.length) throw busy ?? failed[0];
   const seen = new Set();
-  // The request asks for a square, whose corners reach past NEARBY_KM. A
+  // The request asks for a square, whose corners reach past `km`. A
   // charger with no position is kept: it was inside the square.
   const stations = lists
     .flat()
-    .filter((s) => (s.km == null || s.km <= NEARBY_KM) && !seen.has(s.id) && seen.add(s.id))
+    .filter((s) => (s.km == null || s.km <= km) && !seen.has(s.id) && seen.add(s.id))
     .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
   if (!stations.length && busy) throw busy;
-  return { stations, partial: failed.length > 0, km: NEARBY_KM };
+  return { stations, partial: failed.length > 0, km };
 }
 
 // One station's details, prices included, checked to be the station asked

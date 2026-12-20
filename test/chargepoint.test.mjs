@@ -472,6 +472,20 @@ test("the station's speed facts are read from its ports", () => {
 
 // --- Round 9: what is sent again ---------------------------------------------------
 
+// Look farther asks for a wider reach, and chargers out to it are listed.
+test("a nearby search asked to look farther lists chargers out to that reach", async () => {
+  const body = LIST([1, 2]);
+  body.station_list.stations[1].lat = SUNNYVALE.lat + 0.0076; // about 850 m north
+  const { fetch } = net(() => ({ body }));
+  const found = await cp.nearby(SUNNYVALE, { fetch, km: 3.2 });
+  assert.deepEqual(
+    found.stations.map((s) => s.id),
+    ["1", "2"],
+    "a charger past half a mile must be listed when looking farther",
+  );
+  assert.equal(found.km, 3.2, "the reach reported should be the one asked for");
+});
+
 // A busy server beside an empty one is the answer, and no server is asked twice.
 test("a busy server beside an empty one is reported busy, each asked once", async () => {
   const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 429, body: {} } : { body: LIST([]) }));
