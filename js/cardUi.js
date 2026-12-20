@@ -8,7 +8,7 @@
 // here takes values and returns values, touches no DOM, and is exercised in
 // test/cardUi.test.mjs.
 
-import { verdict, rateAtTime, cheapestPeriod, chargeCurve } from "./calc.js";
+import { verdict, rateAtTime, rateAtElapsed, cheapestPeriod, chargeCurve } from "./calc.js";
 import { money, formatDuration } from "./ui.js";
 import { gasPriceForDisplay, kmFromMiles, labels } from "./units.js";
 import { presetMatchesKw } from "./cars.js";
@@ -679,10 +679,12 @@ export function speedSummary(fieldKw, presets) {
 // decided on one rounding of the full charge, so a finished charge cannot read
 // as a partial one. The track ends at the full charge, so there is nothing past
 // it to drag to. It spans at least a minute, so a full charge under half a
-// minute still gets a track, with the handle at its end.
-export function chargeForSlider(fullChargeMin, curMin, hasTimeFee) {
+// minute still gets a track, with the handle at its end. Stopping early only
+// skips a pricier rate when a later by-duration tier really costs more.
+export function chargeForSlider(fullChargeMin, curMin, hasTimeFee, durTiers = []) {
   const max = Math.max(1, Math.round(fullChargeMin));
   const value = curMin >= fullChargeMin ? max : Math.max(0, Math.min(max, Math.round(curMin)));
+  const pricierLater = (durTiers ?? []).some((t) => t.start > curMin && t.rate > rateAtElapsed(durTiers, curMin));
   return {
     max,
     value,
@@ -690,7 +692,9 @@ export function chargeForSlider(fullChargeMin, curMin, hasTimeFee) {
       ? "Full charge to your target."
       : hasTimeFee
         ? "Stopping early: less energy, but less time fee."
-        : "Stopping early: less energy, and you skip the pricier later rate.",
+        : pricierLater
+          ? "Stopping early: less energy, and you skip the pricier later rate."
+          : "Stopping early: less energy.",
   };
 }
 

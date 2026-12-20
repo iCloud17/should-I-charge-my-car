@@ -744,9 +744,17 @@ test("a full charge past the half minute rounds the same way at both ends", () =
 test("a charge stopped short says why, in the words of the pricing mode", () => {
   assert.equal(chargeForSlider(288.3, 287, true).note, "Stopping early: less energy, but less time fee.",
     "a minute short of the full charge is still stopping early");
-  assert.equal(chargeForSlider(288.3, 120, false).note,
+  assert.equal(chargeForSlider(288.3, 120, false, [{ start: 0, rate: 0.2 }, { start: 180, rate: 0.45 }]).note,
     "Stopping early: less energy, and you skip the pricier later rate.");
   assert.deepEqual([chargeForSlider(288.3, 0, true).value, chargeForSlider(288.3, 120, true).value], [0, 120]);
+});
+
+// A rate that drops later makes the longer charge cheaper per kWh, so stopping early must not claim to skip a pricier rate.
+test("stopping early only claims to skip a pricier rate when a later rate costs more", () => {
+  const falling = [{ start: 0, rate: 0.6 }, { start: 30, rate: 0.1 }];
+  assert.doesNotMatch(chargeForSlider(90, 20, false, falling).note, /pricier/, "a cheaper later rate was called pricier");
+  assert.doesNotMatch(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.3 }]).note, /pricier/, "a single rate has no pricier later one");
+  assert.match(chargeForSlider(90, 20, false, [{ start: 0, rate: 0.1 }, { start: 30, rate: 0.6 }]).note, /pricier later rate/, "a rate that rises after the stop is the one skipped");
 });
 
 test("a 10-minute full charge ends the track, with the handle at the end", () => {
