@@ -75,7 +75,7 @@ import {
   resetConfirmQuestion,
   resetDoneMessage,
 } from "./myCarsUi.js";
-import { $, parseNum, money, escapeHtml, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
+import { $, parseNum, money, nextOptionIndex, enterAction, describedByWith } from "./ui.js";
 import * as UI from "./ui.js";
 import {
   cardFor,
@@ -1688,7 +1688,9 @@ function undoNewCharger() {
   // Before the rows go back: on an empty editor this seeds two blank rows, and
   // replaceChildren throws those away.
   applyRateMode();
-  CHARGER_ROW_IDS.forEach((id, i) => $(id).replaceChildren(...taken.rows[i]));
+  CHARGER_ROW_IDS.forEach((id, i) => {
+    $(id).replaceChildren(...taken.rows[i]);
+  });
   paintChargerFields();
   render();
   // After render(), which empties the note now that the charger holds something.
@@ -1981,7 +1983,9 @@ function undoPriceFill() {
   capTouched = taken.capTouched;
   checkRateModeRadio();
   applyRateMode();
-  CHARGER_ROW_IDS.forEach((id, i) => $(id).replaceChildren(...taken.rows[i]));
+  CHARGER_ROW_IDS.forEach((id, i) => {
+    $(id).replaceChildren(...taken.rows[i]);
+  });
   paintChargerFields();
   render();
 }
@@ -3173,12 +3177,16 @@ async function init() {
       // down any existing registration + caches so every reload is fresh.
       navigator.serviceWorker
         .getRegistrations()
-        .then((rs) => rs.forEach((r) => r.unregister()))
+        .then((rs) => {
+          for (const r of rs) r.unregister();
+        })
         .catch(() => {});
       if (self.caches)
         caches
           .keys()
-          .then((ks) => ks.forEach((k) => caches.delete(k)))
+          .then((ks) => {
+            for (const k of ks) caches.delete(k);
+          })
           .catch(() => {});
     } else {
       navigator.serviceWorker.register("./service-worker.js").catch(() => {});

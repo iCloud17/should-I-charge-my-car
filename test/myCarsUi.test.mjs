@@ -1223,7 +1223,7 @@ test("the remove question names the car the CHIP names, not a car still on scree
   const asked = removeConfirmQuestion(chipLabelFor(state.cars, second.id, getCar));
   assert.equal(asked, "Remove Toyota Prius Prime 2?");
   assert.ok(
-    !asked.includes(chipLabelFor(state.cars, first.id, getCar) + "?"),
+    !asked.includes(`${chipLabelFor(state.cars, first.id, getCar)}?`),
     `the question names the car that is staying: ${asked}`,
   );
 });

@@ -135,6 +135,7 @@ export const MAX_CUSTOM_NAME_LEN = 64;
 // textContent and input values, where they render as nothing or as broken
 // layout. Stripped rather than rejected, so one stray byte costs a character
 // instead of the whole nickname.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g;
 
 // Lazy and guarded: at module scope this threw on older engines and took the whole app down with it.

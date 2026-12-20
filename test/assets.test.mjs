@@ -1129,7 +1129,7 @@ test("source guard: New charger's clear and its undo never reach boot()", () => 
   const rest = "function render() {\n  paint();\n}\nfunction boot() {\n  render();\n}\n";
   assert.equal(reaches(undo("  boot();") + rest, "undoNewCharger", "boot"), true);
   assert.equal(
-    reaches(undo("  repaint();") + "function repaint() {\n  boot();\n}\n" + rest, "undoNewCharger", "boot"),
+    reaches(`${undo("  repaint();")}function repaint() {\n  boot();\n}\n${rest}`, "undoNewCharger", "boot"),
     true,
   );
   assert.equal(reaches(undo("  requestAnimationFrame(boot);") + rest, "undoNewCharger", "boot"), true);

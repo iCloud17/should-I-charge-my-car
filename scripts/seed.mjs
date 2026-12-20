@@ -75,7 +75,7 @@ async function getCsv() {
 }
 
 function round(n, d) {
-  const f = Math.pow(10, d);
+  const f = 10 ** d;
   return Math.round(n * f) / f;
 }
 
@@ -148,7 +148,7 @@ async function main() {
     cars,
   };
 
-  fs.writeFileSync(OUT, JSON.stringify(output, null, 2) + "\n");
+  fs.writeFileSync(OUT, `${JSON.stringify(output, null, 2)}\n`);
   console.log(`Wrote ${cars.length} PHEVs to ${path.relative(ROOT, OUT)}`);
   console.log("Next: node scripts/patch-chargekw.mjs (adds chargeKw; the app caps charge speed with it)");
 }

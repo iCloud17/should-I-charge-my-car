@@ -57,7 +57,7 @@ function download(url) {
   return new Promise((resolve, reject) => {
     https
       .get(url, (res) => {
-        if (res.statusCode !== 200) return reject(new Error("HTTP " + res.statusCode));
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
         let data = "";
         res.setEncoding("utf8");
         res.on("data", (c) => (data += c));
@@ -115,7 +115,7 @@ async function main() {
     minYear +
     ". mpg=comb08 (gas), miPerKwh=100/combE, evRangeMi from EPA electric range, batteryKwh=energy from the wall for a full charge (EPA range x combE/100; EPA measures combE at the wall, so charging losses are included). chargeKw=effective AC charge power (kW) derived as batteryKwh/charge240 from EPA 240V charge hours; see scripts/patch-chargekw.mjs. Approximate (EPA-rounded time, estimated full charge), user-editable.";
 
-  fs.writeFileSync(DATA, JSON.stringify(j, null, 2) + "\n");
+  fs.writeFileSync(DATA, `${JSON.stringify(j, null, 2)}\n`);
   console.log(`chargeKw set on ${set}/${j.cars.length} cars (${miss} without EPA charge240 match)`);
 }
 

@@ -71,7 +71,9 @@ function loadWorker(cached) {
       });
       return answer;
     },
-    slowNetwork: () => timers.splice(0).forEach((fn) => fn && fn()),
+    slowNetwork: () => {
+      for (const fn of timers.splice(0)) fn?.();
+    },
     networkAnswers: (path, res) => pending.get(new URL(path, SCOPE).href).resolve(res),
     networkFails: (path) => pending.get(new URL(path, SCOPE).href).reject(new TypeError("Failed to fetch")),
   };

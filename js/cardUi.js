@@ -41,7 +41,7 @@ export function effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, 
 
 export function numText(n, d) {
   if (!Number.isFinite(n)) return "";
-  const f = Math.pow(10, d);
+  const f = 10 ** d;
   return String(Math.round(n * f) / f);
 }
 

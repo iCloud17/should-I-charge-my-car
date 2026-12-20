@@ -21,14 +21,14 @@ function pageFiles(dir = "") {
   for (const name of readdirSync(new URL(dir || "./", REPO))) {
     const rel = dir + name;
     if (name.startsWith(".") || SKIP_DIRS.has(name)) continue;
-    if (statSync(new URL(rel, REPO)).isDirectory()) out.push(...pageFiles(rel + "/"));
+    if (statSync(new URL(rel, REPO)).isDirectory()) out.push(...pageFiles(`${rel}/`));
     else if (name.endsWith(".html") && !isVerificationFile(name)) out.push(rel);
   }
   return out.sort();
 }
 
 // The path a page is served at: guides/x/index.html is /guides/x/.
-const urlPathOf = (file) => "/" + file.replace(/(^|\/)index\.html$/, "$1");
+const urlPathOf = (file) => `/${file.replace(/(^|\/)index\.html$/, "$1")}`;
 
 const withoutComments = (html) => html.replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`, "i"))?.[1];
@@ -61,7 +61,7 @@ function internalRefs(html) {
 // would cost a redirect hop because it has no trailing slash.
 function fileFor(pathname) {
   const path = decodeURIComponent(pathname);
-  if (path.endsWith("/")) return path.slice(1) + "index.html";
+  if (path.endsWith("/")) return `${path.slice(1)}index.html`;
   const last = path.split("/").pop();
   return last.includes(".") ? path.slice(1) : null;
 }

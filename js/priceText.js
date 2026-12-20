@@ -463,7 +463,7 @@ export function readPriceText(text) {
   const items = [];
   const unread = [];
   let buffer = [];
-  let lastTo = { energy: 0, time: 0 };
+  const lastTo = { energy: 0, time: 0 };
   let taxIncluded = false;
   let pendingFree = null; // a "first N free" line waiting for the price that follows it
   let freeAssumed = false;
@@ -620,7 +620,7 @@ export function readPriceText(text) {
           pendingFree = null;
           d = { thereafter: true };
         }
-        if (d && d.thereafter) item.duration = { from: lastTo[kind], to: Infinity };
+        if (d?.thereafter) item.duration = { from: lastTo[kind], to: Infinity };
         else if (d) item.duration = d;
         if (item.duration && Number.isFinite(item.duration.to)) lastTo[kind] = item.duration.to;
       }

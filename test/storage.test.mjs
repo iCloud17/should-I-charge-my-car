@@ -563,6 +563,7 @@ const SEGMENTER_MASKS = [
   [
     "an Intl.Segmenter that throws",
     () => {
+      // biome-ignore lint/complexity/useArrowFunction: the app calls it with new, and an arrow can't be constructed
       Intl.Segmenter = function () {
         throw new Error("no segmenter here");
       };

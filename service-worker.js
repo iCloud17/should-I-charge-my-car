@@ -78,7 +78,7 @@ function isAppShell(request) {
   const url = new URL(request.url);
   const scope = new URL(self.registration.scope);
   return (
-    url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html")
+    url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === `${scope.pathname}index.html`)
   );
 }
 
@@ -108,7 +108,7 @@ function networkFirst(request) {
     fetch(request)
       .then((res) => {
         clearTimeout(timer);
-        if (res && res.ok) {
+        if (res?.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(request, copy));
         }

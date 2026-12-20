@@ -101,6 +101,7 @@ export function infoUrl(host, deviceId) {
 const text = (v) =>
   typeof v === "string"
     ? v
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
         .replace(/[\u0000-\u001f\u007f]/g, " ")
         .replace(/\s+/g, " ")
         .trim()

@@ -76,6 +76,7 @@ export function rememberedChoices(provider, allowed) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
   const out = {};
   for (const [choice, option] of Object.entries(saved)) {
+    // biome-ignore lint/suspicious/noPrototypeBuiltins: Object.hasOwn needs Safari 15.4, and the app runs on 14
     const options = Object.prototype.hasOwnProperty.call(allowed, choice) ? allowed[choice] : null;
     if (typeof option === "string" && Array.isArray(options) && options.includes(option)) out[choice] = option;
   }

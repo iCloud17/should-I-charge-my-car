@@ -57,7 +57,7 @@ export const PRICE_DIGITS = 3;
 export function committedNumText(value, digits, currency) {
   const n = parseNum(value, currency);
   if (!Number.isFinite(n)) return "";
-  const f = Math.pow(10, digits);
+  const f = 10 ** digits;
   return String(Math.round(n * f) / f);
 }
 
