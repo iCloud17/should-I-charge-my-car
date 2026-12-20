@@ -592,7 +592,7 @@ export function cardFor(model) {
 }
 
 export function advancedFor(model) {
-  const { m, cur, units, session, effective, timeFee, drawKw } = model;
+  const { m, cur, units, session, effective, timeFee, drawKw, crossed = false } = model;
 
   const kwhIn = session.kwhIntoBattery;
   const hasKwh = Number.isFinite(kwhIn) && kwhIn > 0;
@@ -603,7 +603,8 @@ export function advancedFor(model) {
     ? { hidden: false, text: money(timeFee, cur) }
     : { hidden: true, text: null };
   const limitWord = session.limitApplied === "min" ? " (minimum)" : session.limitApplied === "max" ? " (maximum)" : "";
-  const totalRow = Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
+  // Crossed limit boxes leave no total anyone would pay (cardFor asks to fix them).
+  const totalRow = !crossed && Number.isFinite(effective) && session.kwhFromCharger > 0 && Number.isFinite(session.totalCost)
     ? { hidden: false, text: `${money(session.totalCost, cur)}${limitWord}` }
     : { hidden: true, text: null };
 

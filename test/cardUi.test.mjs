@@ -1234,6 +1234,7 @@ test("a minimum above the maximum is flagged to check, not billed as either", ()
   assert.doesNotMatch(c.sub, /couldn't/, "both boxes were read, so the card must not say it couldn't read them");
   const noGas = card({ m: { gasPrice: NaN, mpg: 40, miPerKwh: 3 }, be: NaN, limits, session, full: session });
   assert.equal(noGas.headline, "Check the limits", "without a gas price the raw total was shown as the cost of the charge");
+  assert.equal(advanced({ session, crossed: Boolean(limits.crossed) }).total.hidden, true, "the details still show a total nobody would pay");
 });
 
 // --- A minimum or maximum the user applied without (we couldn't read it) ------

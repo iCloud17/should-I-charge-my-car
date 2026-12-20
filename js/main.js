@@ -336,7 +336,7 @@ function render() {
     setText(priceNoteEl, priceNote);
   }
 
-  renderAdvanced(m, cur, session, effective, timeFee, drawKw);
+  renderAdvanced(m, cur, session, effective, timeFee, drawKw, Boolean(limits?.crossed));
   updatePresetActive();
   persistFrom(m, !clockRedraw);
   offerNewCharger();
@@ -1306,8 +1306,8 @@ function updateChargeSlider(show, fullChargeMin, curMin, curSoc, hasTimeFeeConte
   $("chargeForNote").textContent = view.note;
 }
 
-function renderAdvanced(m, cur, session, effective, timeFee, drawKw) {
-  const view = advancedFor({ m, cur, units: prefs.units, session, effective, timeFee, drawKw });
+function renderAdvanced(m, cur, session, effective, timeFee, drawKw, crossed) {
+  const view = advancedFor({ m, cur, units: prefs.units, session, effective, timeFee, drawKw, crossed });
   setText($("advKwhLabel"), view.rangeLabel.text);
   setText($("advKwh"), view.range.text);
   setText($("advTimeLabel"), view.timeLabel.text);
