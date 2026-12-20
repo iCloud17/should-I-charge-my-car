@@ -1049,12 +1049,11 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 #chargerTile > .shot:not([hidden]) { margin-bottom: 12px; }
 .shot__bar { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The ways in: side by side and the same width when both fit, stacked when not. */
-.shot__bar--main > .shot__btn, .shot__way { flex: 1 1 0; min-width: max-content; white-space: nowrap; }
-/* Find nearby price and its note share a column, so the note sits under its own button. */
-.shot__bar--main { align-items: flex-start; }
-.shot__way { display: flex; flex-direction: column; }
-.shot__way:not(:has(> :not([hidden]))) { display: none; }
-.shot__way > .shot__note { text-align: center; }
+.shot__bar--main > .shot__btn { flex: 1 1 0; min-width: max-content; white-space: nowrap; }
+/* A title, and under it what the way in covers: any app, or ChargePoint in the US and Canada. */
+.shot__btn--two { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 16px 8px 14px; text-align: left; }
+.shot__btn-title { display: flex; align-items: center; gap: 7px; }
+.shot__btn-sub { padding-left: 23px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .shot__btn { position: relative; gap: 7px; min-height: 44px; padding: 6px 14px 6px 12px; }
 .shot__btn::before { content: ""; position: absolute; inset: -5px -1px; }
 .shot__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1106,8 +1105,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .shot__actions { display: flex; gap: 10px; margin-top: 12px; }
 .shot__actions > .btn { padding: 10px; font-size: 14px; min-height: 44px; }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.shot__note { margin: 4px 0 0; }
-.shot__note[hidden], .near[hidden], .near > [hidden], .shot__choices[hidden], .price-missing[hidden] { display: none; }
+.near[hidden], .near > [hidden], .shot__choices[hidden], .price-missing[hidden] { display: none; }
 .shot__choices { margin: 0 0 8px; }
 .shot__choice > .shot__bar, .shot__choice { display: flex; flex-wrap: wrap; gap: 8px; }
 .shot__choice > .shot__sub { flex-basis: 100%; margin-top: 0; }
