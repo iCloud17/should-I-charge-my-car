@@ -203,6 +203,13 @@ test("the NEARBY switch hides Find only, and links still work", () => {
   assert.match(body, /takeText\(takeLink\);[\s\S]*addEventListener\("paste", onPaste, true\)/, "link lookups must be wired whatever NEARBY is");
 });
 
+// Picking other units redraws an open nearby list, so its distances never show in the old units.
+test("choosing units tells the nearby list, which redraws its distances", () => {
+  assert.match(bodyOf(read("../js/main.js"), "chooseUnit"), /nearApi\?\.unitsChanged\?\.\(\);/, "chooseUnit must tell the nearby list, and survive a cached nearImport.js that can't redraw");
+  assert.match(bodyOf(read("../js/nearImport.js"), "initNearImport"), /unitsChanged\(\) \{\s*if \(shown && !\$\("nearList"\)\.hidden\) drawList\(\);/, "an open list must redraw in place, without taking focus from the units menu");
+  assert.match(stripComments(read("../js/main.js")), /units: \(\) => prefs\.units,/, "the nearby list must read the units chosen now, not the ones at load");
+});
+
 // The preview builds buttons, never inputs, so the Charger tile holds only what New charger clears.
 test("the preview and the nearby list build no input fields", () => {
   for (const file of ["../js/pricePreview.js", "../js/nearImport.js"]) {

@@ -1779,6 +1779,7 @@ function chooseUnit(system) {
   applyUnitLabels(); // relabels #unitBtn and re-renders the menu
   writeDisplayValues();
   render();
+  nearApi?.unitsChanged?.();
 }
 
 // Re-render the units menu after the selection changes.
@@ -2825,6 +2826,7 @@ async function init() {
   // minimum overturns, so with one the feature stays hidden too.
   const priceOpts = {
     currency: () => prefs.currency,
+    units: () => prefs.units,
     currencies: () => CURRENCIES.map((c) => c.sym),
     apply: applyPriceFill,
     undo: undoPriceFill,
