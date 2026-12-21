@@ -333,8 +333,8 @@ test("Find nearby price starts hidden and announces its errors", () => {
     /<button[^>]*id="nearFindBtn"[^>]*hidden>/,
     "#nearFindBtn must start hidden until its module loads",
   );
-  assert.match(html, /<dialog class="dialog sheet" id="nearSheet"[^>]*>/, "the nearby parts must sit in their sheet");
-  assert.doesNotMatch(html, /<dialog[^>]*id="nearSheet"[^>]*\sopen[\s>]/, "the sheet must start closed");
+  assert.match(html, /<dialog class="dialog sheet" id="priceSheet"[^>]*>/, "the nearby parts must sit in their sheet");
+  assert.doesNotMatch(html, /<dialog[^>]*id="priceSheet"[^>]*\sopen[\s>]/, "the sheet must start closed");
   assert.match(html, /id="nearError" role="alert"/, "a lookup error must be announced");
 });
 

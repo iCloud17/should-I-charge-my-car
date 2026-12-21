@@ -17,11 +17,13 @@ import { $ } from "./ui.js";
 import { describePlan, limitAmounts, limitsFromAmounts } from "./priceText.js";
 import { track } from "./analytics.js";
 import { moneyText } from "./currency.js";
+import { syncSheet } from "./sheet.js";
 
 // What this preview can do. Each source imports it, so a copy cached from
 // before a feature existed fails to load beside the new source, which then
 // stays hidden, instead of running without the feature's questions.
-export const PREVIEW_FEATURES = 2;
+// 3: the preview shows in the price sheet.
+export const PREVIEW_FEATURES = 3;
 
 let opts = null;
 let api = null;
@@ -63,9 +65,13 @@ let ticketNow = 0;
 export const takeTicket = () => ++ticketNow;
 export const ticketValid = (ticket) => ticket === ticketNow;
 
+// In the sheet while it's open (the page behind it is out of reach), else
+// under the Charger buttons.
 export function say(text, { undo = false } = {}) {
-  $("shotStatusText").textContent = text;
-  $("shotUndoBtn").hidden = !undo;
+  const inSheet = $("priceSheet").hasAttribute("open");
+  $("sheetStatusText").textContent = inSheet ? text : "";
+  $("shotStatusText").textContent = inSheet ? "" : text;
+  $("shotUndoBtn").hidden = inSheet || !undo;
 }
 
 function list(id, lines) {
@@ -83,7 +89,7 @@ function list(id, lines) {
 // the panel closes or another preview opens.
 // `onClose` runs whenever this preview ends (Apply, Cancel, another preview,
 // Reset, New charger), so a lookup still running for it can stop; `onCancel`
-// is where Cancel goes before the source has said (a list to go back to).
+// is where the back arrow goes before the source has said (a list to go back to).
 export function openPreview({ thumbUrl = null, heading, returnFocus = null, onClose = null, onCancel = null }) {
   dropUndo();
   closePreview({ restoreFocus: false });
@@ -112,10 +118,12 @@ export function openPreview({ thumbUrl = null, heading, returnFocus = null, onCl
   showBlocker(null);
   $("shotChoices")?.replaceChildren();
   if ($("shotChoices")) $("shotChoices").hidden = true;
-  if ($("shotBackBtn")) $("shotBackBtn").hidden = true;
+  $("shotBackBtn").hidden = !onCancel;
+  $("shotBackBtn").setAttribute("aria-label", "Other chargers");
   $("shotRaw").textContent = "";
   $("shotApplyBtn").disabled = true;
   $("shotPanel").hidden = false;
+  syncSheet();
   $("shotHeading").focus();
   return current;
 }
@@ -130,6 +138,8 @@ export function closePreview({ restoreFocus = true } = {}) {
   was.onClose?.();
   takeTicket();
   $("shotPanel").hidden = true;
+  $("shotBackBtn").hidden = true;
+  syncSheet();
   $("shotThumb").removeAttribute("src");
   $("shotRaw").textContent = "";
   if (restoreFocus) (was.returnFocus && !was.returnFocus.hidden ? was.returnFocus : $("shotPickBtn")).focus();
@@ -299,10 +309,8 @@ function render() {
   const blocker = blockerFor(plan, words);
   showBlocker(blocker);
   renderChoices(plan, blocker);
-  if ($("shotBackBtn")) {
-    $("shotBackBtn").hidden = !source.back;
-    $("shotBackBtn").textContent = source.back?.label ?? "";
-  }
+  $("shotBackBtn").hidden = !source.back;
+  $("shotBackBtn").setAttribute("aria-label", source.back?.label ?? "");
   const canApply = Boolean(plan.fill) && !plan.blocked && !blocker;
   const asking = plan.choices?.length > 0 && !plan.blocked;
   $("shotHeading").textContent =
@@ -431,20 +439,23 @@ function apply() {
   $("shotUndoBtn").focus();
 }
 
-// Cancel, from a charger picked in a list, goes back to that list and row.
-function cancel() {
-  const back = current?.source?.onCancel ?? current?.onCancel;
-  closePreview({ restoreFocus: !back });
-  say("");
-  back?.();
-}
-
+// Back to the list a charger was picked from, before the preview closes, so
+// the sheet stays open between the two.
 function goBack() {
-  const back = current?.source?.back;
+  const back = current?.source?.back?.run ?? current?.onCancel;
   if (!back) return;
+  back();
   closePreview({ restoreFocus: false });
   say("");
-  back.run();
+}
+
+// The sheet's close button, Escape and Back: whatever it shows goes, from
+// every source, and the dialog puts focus back on what opened it.
+function dismiss() {
+  closePreview({ restoreFocus: false });
+  switchTo("");
+  say("");
+  syncSheet();
 }
 
 function undo() {
@@ -475,23 +486,12 @@ export function initPricePreview(options) {
   if (api) return api;
   opts = options;
   $("shotApplyBtn").addEventListener("click", apply);
-  $("shotCancelBtn").addEventListener("click", cancel);
-  $("shotBackBtn")?.addEventListener("click", goBack);
+  $("shotBackBtn").addEventListener("click", goBack);
   $("shotUndoBtn").addEventListener("click", undo);
-  document.addEventListener("keydown", (event) => {
-    // An open dialog or list (the currency menu, the car search) takes its own
-    // Escape; this one is the preview's only when the key isn't theirs.
-    const inList = event.target?.closest?.('[role="listbox"], [aria-haspopup="listbox"], [role="combobox"]');
-    if (
-      event.key === "Escape" &&
-      current &&
-      !event.defaultPrevented &&
-      !inList &&
-      !document.querySelector("dialog[open]")
-    ) {
-      event.preventDefault();
-      cancel();
-    }
+  $("priceSheetClose").addEventListener("click", dismiss);
+  $("priceSheet").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    dismiss();
   });
   // The charger changing in any way ends the undo: typing, a rate mode, a
   // speed preset, a row added or removed, or the Charge for slider.
