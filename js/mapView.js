@@ -42,8 +42,10 @@ const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const PLACES = "https://places.shouldichargemycar.workers.dev/search";
 const ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a>';
-// Price lookups started by one search; more by "Check more" or a tap.
-const PER_SEARCH = 20;
+// Price lookups started by one search, one per group; more by "Check more" or a tap.
+const PER_SEARCH = 100;
+// A charger its network's map marks free, shown free until its price is checked.
+const FREE_GUESS = { state: "ok", verdict: "worth", savingsPct: 100, free: true, short: null };
 const START_ZOOM = 16;
 // Below this zoom, pins give way to a count per area.
 const BUBBLES_BELOW = 14;
@@ -316,6 +318,10 @@ async function search() {
   if (run !== mine) return;
   const saved = found.map((s) => entries.get(keyOf(s))).filter(hydrate);
   for (const e of saved) spreadEstimate(e);
+  for (const s of found) {
+    const e = entries.get(keyOf(s));
+    if (!e.judged && s.free) Object.assign(e, { judged: FREE_GUESS, guess: true });
+  }
   drawClusters(clusters);
   if (answers.every((a) => a.status === "rejected")) {
     const busy = answers.some((a) => a.reason?.kind === "busy");
@@ -463,6 +469,7 @@ function judgeEntry(entry) {
   entry.plan = planStationPrice(quote, t.cur, { speedSettable: t.speedSettable });
   entry.judged = judge(entry.plan, entry.station, t);
   entry.estimated = false;
+  entry.guess = false;
   entry.from = null;
   if (entry.judged.state === "choice") askChoice(entry.provider, quote.choices);
 }
@@ -478,8 +485,11 @@ function spreadEstimate(entry) {
   for (const other of entries.values()) {
     if (other.group !== entry.group || other.info) continue;
     const lead = entries.get(g.lead);
-    if (g.varies || !lead?.judged) Object.assign(other, { judged: null, estimated: false, from: null });
-    else Object.assign(other, { judged: lead.judged, plan: lead.plan, estimated: true, from: lead.station });
+    if (g.varies || !lead?.judged) {
+      const guess = Boolean(other.station.free);
+      Object.assign(other, { judged: guess ? FREE_GUESS : null, guess, estimated: false, from: null });
+    } else
+      Object.assign(other, { judged: lead.judged, plan: lead.plan, guess: false, estimated: true, from: lead.station });
   }
 }
 
@@ -571,8 +581,11 @@ function render(note = "") {
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
   const zoomedOut = map.getZoom() < BUBBLES_BELOW;
-  if (zoomedOut) drawTallies();
-  const shown = zoomedOut ? [] : [...entries.values()].filter((e) => shows(e, filters));
+  // Only what's on or near the screen is drawn: earlier searches can leave thousands.
+  const near = map.getBounds().pad(0.5);
+  const around = [...entries.values()].filter((e) => near.contains([e.station.lat, e.station.lon]));
+  if (zoomedOut) drawTallies(around);
+  const shown = zoomedOut ? [] : around.filter((e) => shows(e, filters));
   const sites = mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank);
   const shades = shadesOnScreen(sites.map((site) => site[0]));
   for (const site of sites) {
@@ -644,9 +657,9 @@ const filterName = () => `${SHOW_NAMES[filters.show]}${filters.show === "custom"
 
 // Zoomed out, every known charger counts into a bubble for its area, the
 // hidden ones too; a tap zooms in on that area's chargers.
-function drawTallies() {
+function drawTallies(around) {
   const point = (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]);
-  for (const area of mergeNear([...entries.values()], point, rank, 120, 60)) {
+  for (const area of mergeNear(around, point, rank, 120, 60)) {
     const tally = tallyOf(area, filters, filterName());
     const el = document.createElement("span");
     el.className = `map-cluster map-tally--${tally.tone}`;

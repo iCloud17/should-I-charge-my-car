@@ -31,7 +31,7 @@ const mapStation = (s) => ({
   city: "San Jose",
   max_power: { max: 6.6 },
   display_level: "AC",
-  payment_type: "paid",
+  payment_type: s.free ? "free" : "paid",
   access_restriction: "NONE",
 });
 const info = (s) => ({
@@ -335,5 +335,26 @@ test("the map keeps the prices it looked up, until turned off", async () => {
     await page.evaluate(() => localStorage.getItem("sicc.priceCache.v1")),
     null,
     "turning the map off deletes the saved prices",
+  );
+});
+
+// A charger its map marks free shows as free straight away, and its price is checked after the unpriced ones.
+test("chargers marked free are shown free at once and checked last", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx, [
+    { id: 41, name2: "FREEBIE", lat: 37.3349, rate: 0, free: true },
+    { id: 42, name2: "NEAR", lat: 37.3352, rate: 0.1 },
+    { id: 43, name2: "FAR", lat: 37.337, rate: 0.12, address1: "9 Other St" },
+  ]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const order = sent.chargepoint
+    .filter((u) => u.includes("station/info"))
+    .map((u) => new URL(u).searchParams.get("deviceId"));
+  assert.equal(order.at(-1), "41", "the charger marked free is checked after the ones with no price at all");
+  assert.ok(
+    (await rows(page)).some((r) => /FREEBIE.*free/.test(r)),
+    "and it shows as free",
   );
 });

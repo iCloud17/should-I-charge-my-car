@@ -307,10 +307,14 @@ export function mapUrl(host, bounds, filters, size) {
     connector_l1: Boolean(filters.plugs?.includes("j1772")),
     connector_l2: Boolean(filters.plugs?.includes("j1772")),
   };
+  // Listed one by one below about 60,000 px per degree: a zoomed-out map is
+  // asked as a bigger screen, up to 8,192 px (all 696 chargers of a 0.14
+  // degree box); past that, clusters as before, as an answer holds 1,000 at most.
+  const scale = Math.max(2, Math.min(((bounds.east - bounds.west) * 60000) / size.width, 8192 / size.width));
   const query = {
     map_data: {
-      screen_width: Math.round(size.width * 2),
-      screen_height: Math.round(size.height * 2),
+      screen_width: Math.round(size.width * scale),
+      screen_height: Math.round(size.height * scale),
       ne_lat: round(bounds.north, 3),
       ne_lon: round(bounds.east, 3),
       sw_lat: round(bounds.south, 3),
@@ -321,6 +325,10 @@ export function mapUrl(host, bounds, filters, size) {
   };
   return `${HOSTS[host]}/map-prod/v2?${encodeURIComponent(JSON.stringify(query))}`;
 }
+
+// A map answer's plug codes, by name. shortcut: only J1772 (3) is confirmed;
+// another code still keeps its chargers in their own price group, unnamed.
+const PLUG_NAMES = { 3: "J1772" };
 
 // The chargers in a map answer, or its clusters when the box was too big for
 // single chargers, or null when the answer is not a map at all.
@@ -344,6 +352,8 @@ export function readMapData(json, host) {
     const power = Number(s.max_power?.max);
     const level = String(s.display_level || "").toUpperCase();
     const network = text(s.network_display_name);
+    const ports = Array.isArray(s.ports) ? s.ports : [];
+    const limited = Boolean(s.access_restriction) && s.access_restriction !== "NONE";
     stations.push({
       provider: id,
       id: deviceId,
@@ -356,8 +366,25 @@ export function readMapData(json, host) {
       powerKw: power > 0 && power < 1000 ? power : null,
       dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
       free: s.payment_type === "free",
-      limited: Boolean(s.access_restriction) && s.access_restriction !== "NONE",
+      limited,
       network: network && network !== "ChargePoint Network" ? network : "",
+      plugTypes: [...new Set(ports.map((p) => p?.port_type))].sort().join("+"),
+      // What the map itself says, live: about()'s words, for a charger not looked up.
+      facts: {
+        ports: ports.length || null,
+        plugs: [...new Set(ports.map((p) => PLUG_NAMES[p?.port_type]).filter(Boolean))],
+        levels: level.startsWith("DC") ? ["DC fast"] : [],
+        kw: power > 0 && power < 1000 ? power : null,
+        kwVaries: false,
+        free:
+          ports.length && ports.every((p) => p?.status_v2)
+            ? ports.filter((p) => p.status_v2 === "available").length
+            : null,
+        open: null,
+        owner: "",
+        everyone: s.access_restriction ? !limited : null,
+        accessibleParking: ports.some((p) => p?.parking_accessibility && p.parking_accessibility !== "NONE") || null,
+      },
     });
   }
   return { stations, clusters };
@@ -373,11 +400,13 @@ export const nameStem = (name) =>
     .replace(/(?:\s+[#\d][^\s]*)+$/, "")
     .toUpperCase();
 
-// Chargers likely to share a price: the same address, type, speed, free or
-// paid, and name less its number. A check of 93 chargers at 20 places found
-// two places where a coarser rule (no name) would have been wrong.
+// Chargers likely to share a price: the same address, type, speed, plugs,
+// free or paid, and name less its number. A check of 93 chargers at 20
+// places found this rule right for all 93; without the name it was wrong for 5.
 export const priceGroup = (s) =>
-  [s.host, s.address.toLowerCase(), s.dc, s.powerKw, s.free, nameStem(`${s.site} ${s.label}`)].join("|");
+  [s.host, s.address.toLowerCase(), s.dc, s.powerKw, s.plugTypes ?? "", s.free, nameStem(`${s.site} ${s.label}`)].join(
+    "|",
+  );
 
 // Every charger in `bounds`, from each server that covers its middle. As for
 // nearby(): one server may fail as long as one answers, `partial` says one
@@ -415,7 +444,8 @@ export async function mapSearch(
   return {
     stations: done.flatMap((d) => d.stations).filter((s) => !seen.has(s.id) && seen.add(s.id)),
     clusters: done.flatMap((d) => d.clusters),
-    partial: failed.length > 0,
+    // An answer of 1,000 is ChargePoint's most: some may be left out.
+    partial: failed.length > 0 || done.some((d) => d.stations.length >= 1000),
     applied,
   };
 }

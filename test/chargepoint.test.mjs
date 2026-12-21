@@ -604,7 +604,17 @@ test("the map request carries a rounded box and the map's filters", () => {
   assert.equal(q.filter.price_free, true, "Free only asks for free chargers");
   assert.equal(q.filter.connector_l1 && q.filter.connector_l2, true, "J1772 asks for Level 1 and Level 2");
   assert.equal(q.filter.dc_fast_charging, false, "DC chargers are not asked for");
-  assert.equal(q.screen_width, 780, "the map is asked at twice its size, to get single chargers at street level");
+  assert.equal(
+    q.screen_width,
+    Math.round((BOX.east - BOX.west) * 60000),
+    "a street box is asked big enough for single chargers (60,000 px a degree)",
+  );
+  const wide = { south: 37.36, west: -122.06, north: 37.43, east: -121.92 };
+  const out = mapQuery(cp.mapUrl("us", wide, {}, { width: 390, height: 500 }));
+  assert.equal(out.screen_width, 8192, "a zoomed-out box is asked as a bigger screen, up to 8,192 px");
+  assert.equal(out.screen_height, Math.round(500 * (8192 / 390)), "keeping the map's shape");
+  const tiny = mapQuery(cp.mapUrl("us", BOX, {}, { width: 4000, height: 3000 }));
+  assert.equal(tiny.screen_width, 8000, "never less than twice the map's own size");
 });
 
 // Single chargers become pins; clusters become counts; anything unreadable is left out.
@@ -652,6 +662,32 @@ test("a map answer is read into chargers or clusters", () => {
     [true, true, true],
     "a free DC private one",
   );
+  const ported = cp.readMapData(
+    {
+      map_data: {
+        stations: [
+          {
+            device_id: 9,
+            lat: 37.33,
+            lon: -121.88,
+            max_power: { max: 6.6 },
+            display_level: "AC",
+            access_restriction: "NONE",
+            ports: [
+              { port_type: 3, status_v2: "available", parking_accessibility: "NONE" },
+              { port_type: 3, status_v2: "in_use", parking_accessibility: "NONE" },
+            ],
+          },
+        ],
+      },
+    },
+    "us",
+  ).stations[0];
+  assert.deepEqual(
+    [ported.facts.ports, ported.facts.plugs, ported.facts.kw, ported.facts.free, ported.facts.everyone],
+    [2, ["J1772"], 6.6, 1, true],
+    "the map's own words say what a charger is and how many ports are free now",
+  );
   const blobs = cp.readMapData(
     { map_data: { blobs: [{ lat: 37.3, lon: -121.9, port_count: { available: 4, in_use: 2, other: 0 } }] } },
     "us",
@@ -695,6 +731,10 @@ test("chargers group by place, type and name less their number", () => {
   assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { free: true })), "free and paid stay apart");
   assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { dc: true })), "AC and DC stay apart");
   assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { address: "1 Other St" })), "different addresses stay apart");
+  assert.ok(
+    !g(s("A", "STATION 1", { plugTypes: "3" }), s("A", "STATION 2", { plugTypes: "1+3" })),
+    "different plugs stay apart",
+  );
 });
 
 // The map search asks each covering server once, merges, and says when one failed.
@@ -712,6 +752,12 @@ test("the map search merges the servers' answers", async () => {
     "the answering server's chargers are listed",
   );
   assert.equal(got.partial, true, "a failed server is reported, so the map can say some may be missing");
+  const full = net(() => ({
+    body: { map_data: { stations: Array.from({ length: 1000 }, (_, i) => one(i + 1)) } },
+  }));
+  const south = { south: 37.3, west: -121.9, north: 37.32, east: -121.88 };
+  const most = await cp.mapSearch(south, {}, { fetch: full.fetch, size: { width: 400, height: 400 } });
+  assert.equal(most.partial, true, "1,000 chargers is ChargePoint's most, so some may be missing");
   await assert.rejects(
     cp.mapSearch(box, {}, { fetch, size: { width: 400, height: 400 }, allowed: () => false }),
     /Abort/,
