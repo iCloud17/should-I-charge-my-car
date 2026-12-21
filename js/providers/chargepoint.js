@@ -690,6 +690,16 @@ function touWindows(list) {
   }));
 }
 
+// When a fee is charged, on the charger's clock: [day (Monday 0), from, to] in
+// minutes, `to` 0 meaning midnight; for the map to tell a charge that misses
+// them all (stationArea.js judge). `list` passed touWindows.
+const paidHours = (list) =>
+  list
+    .filter((e) => amountOf(e.fee) > 0)
+    .flatMap((e) =>
+      (e.day === "alldays" ? DAYS : [e.day]).map((d) => [DAYS.indexOf(d), e.startTime / 60, e.endTime / 60]),
+    );
+
 // Whether windows (minutes, `end` 0 meaning midnight) cover all 24 hours.
 function coversDay(windows) {
   const spans = windows
@@ -1094,6 +1104,7 @@ export function quote(info, { choices = {} } = {}) {
             component: "time",
             label: "Parking",
             listedAs: windowsText(groups, cur),
+            paidHours: paidHours(parking.touFeeList),
             perHour: rates.length === 1 ? rates[0] : null,
             addable: rates.length === 1,
             perMinute: rates.length === 1 && paid.every((w) => w.fee.unit === "MINUTE") ? paid[0].fee.amount : null,
@@ -1124,6 +1135,7 @@ export function quote(info, { choices = {} } = {}) {
           component: "time",
           label: "Parking",
           listedAs: `${windowsText(groups, cur)}${also}`,
+          paidHours: paidHours(part.touFeeList),
           perHour: rates.length === 1 ? rates[0] : null,
           addable: rates.length === 1,
           perMinute: rates.length === 1 && paid.every((w) => w.fee.unit === "MINUTE") ? paid[0].fee.amount : null,

@@ -701,8 +701,8 @@ test("a lead's new price doesn't spread past a charger checked on its own", asyn
   assert.match(row, /price not checked yet/, "the third charger doesn't take a price the group no longer agrees on");
 });
 
-// A fee the map can't place: the sheet says once why there's no verdict, in words the map can act on.
-test("a fee the map can't place gives no verdict, said once in the map's words", async () => {
+// A weekend parking fee: on a Saturday the sheet says once why there's no verdict; on a Monday it's left out, and said.
+test("a weekend-only fee gives no verdict on a Saturday and is left out on a Monday", async () => {
   const parking = {
     durationBasedTouFee: {
       touFeeList: ["sat", "sun"].map((day) => ({ day, startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } })),
@@ -732,5 +732,12 @@ test("a fee the map can't place gives no verdict, said once in the map's words",
     await text(saturday, "mapDetailCard"),
     /The map can't tell if it applies, so it gives no verdict\. Check the charger's screen\./,
     "in words the map can act on",
+  );
+  const monday = await sheetAt(new Date("2026-12-21T15:46:00-08:00"));
+  assert.match(await text(monday, "mapDetailCard"), /Charge it/, "on a Monday afternoon it gets a verdict");
+  assert.match(
+    await text(monday, "mapDetailNote"),
+    /Parking \(\$3\.00\/hr Sat, Sun; ChargePoint also lists a 3 hr period\) doesn't apply to a charge starting now\./,
+    "and says the weekend fee was left out",
   );
 });

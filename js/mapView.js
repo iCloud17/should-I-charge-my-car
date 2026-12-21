@@ -844,6 +844,7 @@ function showDetails(entry, { refresh = false } = {}) {
     );
   if (entry.failed) notes.push("Its price couldn't be checked. Try again in a minute.");
   if (j?.state === "none" && j.reason) notes.push(j.reason);
+  if (j?.notes) notes.push(...j.notes);
   if (j?.state === "choice") notes.push("Answer how you pay, above the map, to see this price.");
   if (s.limited) notes.push("Its network marks it as not open to everyone.");
   note.textContent = notes.join(" ");

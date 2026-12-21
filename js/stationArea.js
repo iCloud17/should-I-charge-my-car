@@ -180,9 +180,10 @@ export function mergeNear(items, pointOf, rank, w = 64, h = 30) {
 // A plan from planStationPrice, judged for this car and stop exactly as Apply
 // then the result card would. `trip`: { m (car, gas and stop numbers, canonical),
 // cur, units, ceiling (the car's onboard limit, for chargeDrawKw), carChosen,
-// nowMin }. Returns { state: "ok" | "choice" | "none", ... }: "choice" when the
-// network asks how the user pays; "none" with a `reason` when the price can't
-// be judged without a person.
+// nowMin, at?: the time now }. Returns { state: "ok" | "choice" | "none", ... }:
+// "choice" when the network asks how the user pays; "none" with a `reason`,
+// or the card's own words, when the price can't be judged without a person.
+// `notes`: a fee left out as this charge doesn't touch its hours.
 export function judge(plan, station, trip) {
   if (plan?.status === "needsChoice") return { state: "choice" };
   if (!plan?.fill || plan.blocked)
@@ -203,7 +204,7 @@ export function judge(plan, station, trip) {
   };
   // As the calculator reads its rows: by-duration tiers price only from 0 min.
   const durTiers = fill.durTiers?.some((t) => t.start === 0) ? fill.durTiers : [];
-  const r = chargeResult({
+  const args = {
     m,
     cur: trip.cur,
     units: trip.units,
@@ -217,14 +218,24 @@ export function judge(plan, station, trip) {
     missingOpen: plan.missing ?? [],
     carChosen: trip.carChosen,
     nowMin: trip.nowMin,
-  });
+  };
+  let r = chargeResult(args);
+  // A fee charged only at hours this charge (from now until it's done) doesn't
+  // touch, on the charger's clock, doesn't apply; the charge's length doesn't
+  // depend on it.
+  const at = trip.at ?? Date.now();
+  const skipped = args.missingOpen.filter(
+    (x) => x.paidHours && !touches(x.paidHours, plan.station?.timeZone, at, r.session.minutes),
+  );
+  const open = args.missingOpen.filter((x) => !skipped.includes(x));
+  if (skipped.length) r = chargeResult({ ...args, missingOpen: open });
+  const said = (x) => `${x.label}${x.listedAs ? ` (${x.listedAs})` : ""}`;
+  const notes = skipped.map((x) => `${said(x)} doesn't apply to a charge starting now.`);
   if (!r.view.counted) {
     // The map has no place to add a price or say it doesn't apply, as the calculator does.
-    const open = plan.missing ?? [];
-    const said = (x) => `${x.label}${x.listedAs ? ` (${x.listedAs})` : ""}`;
     if (open.length)
       r.view.sub = `Not included: ${open.map(said).join("; ")}. The map can't tell if ${open.length > 1 ? "they apply" : "it applies"}, so it gives no verdict. Check the charger's screen.`;
-    return { state: "none", result: r };
+    return { state: "none", result: r, notes };
   }
   const v = verdict(r.effective, r.be);
   return {
@@ -234,9 +245,28 @@ export function judge(plan, station, trip) {
     savingsPct: (1 - r.effective / r.be) * 100,
     free: r.full.totalCost === 0,
     short: r.view.showBriefly && r.tip ? { min: r.tip.min, pct: r.tip.pct } : null,
+    notes,
   };
 }
 const none = (reason) => ({ state: "none", reason });
+
+// Whether a charge of `minutes` from `at` touches a fee's paid hours ([day
+// (Monday 0), from, to] in minutes, `to` 0 meaning midnight, on the charger's
+// clock); true when unsure. ChargePoint gives the clock as "GMT-8:00".
+// shortcut: whether that offset follows summer time is unverified, so an
+// hour's margin each side; drop it once a summer answer is seen.
+function touches(paidHours, timeZone, at, minutes) {
+  const zone = /^GMT([+-])(\d{1,2}):(\d{2})$/.exec(timeZone ?? "");
+  if (!zone || !(minutes > 0)) return true;
+  const local = new Date(at + (zone[1] === "-" ? -1 : 1) * (zone[2] * 60 + Number(zone[3])) * 60000);
+  const start = ((local.getUTCDay() + 6) % 7) * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
+  return paidHours.some(([day, from, to]) => {
+    const a = day * 1440 + from - 60;
+    const b = day * 1440 + (to > from ? to : to + 1440) + 60;
+    // The week wraps: a Sunday-night charge runs into Monday.
+    return [-10080, 0, 10080].some((w) => a + w < start + minutes && start < b + w);
+  });
+}
 
 // The part of a plan that decides its price, to tell whether an estimate held.
 export const priceSig = (plan) =>

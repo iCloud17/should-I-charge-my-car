@@ -491,3 +491,64 @@ test("the list sorts by best of both, cheapest or closest", () => {
   );
   assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");
 });
+
+// LG Electronics, Santa Clara, as ChargePoint listed it on 2026-12-21: $3/hr parking all weekend, with a 3 hr period.
+const weekendParking = (at, timeZone = "GMT-8:00") =>
+  judge(
+    planStationPrice(
+      cp.quote(
+        {
+          ...info(
+            priced(KWH(0.15), {
+              parkingFee: {
+                durationBasedTouFee: {
+                  touFeeList: ["sat", "sun"].map((day) => ({
+                    day,
+                    startTime: 0,
+                    endTime: 0,
+                    fee: { amount: 3, unit: "HOUR" },
+                  })),
+                  duration: 10800,
+                },
+              },
+            }),
+          ),
+          timeZone,
+        },
+        { choices: ACCOUNT },
+      ),
+      "$",
+      { speedSettable: true },
+    ),
+    AC,
+    { ...TRIP, at },
+  );
+const PST = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h + 8, mi);
+
+// A weekend-only fee can't touch a weekday charge, so the map gives the verdict and says the fee was left out.
+test("a fee charged at hours this charge misses is left out, and said", () => {
+  const monday = weekendParking(PST(2026, 12, 21, 15, 46));
+  assert.equal(monday.state, "ok", "a Monday afternoon charge gets a verdict");
+  assert.deepEqual(
+    monday.notes,
+    ["Parking ($3.00/hr Sat, Sun; ChargePoint also lists a 3 hr period) doesn't apply to a charge starting now."],
+    "and the sheet says which fee was left out, and why",
+  );
+  const saturday = weekendParking(PST(2026, 12, 26, 12, 0));
+  assert.equal(saturday.state, "none", "on a Saturday it may apply, so no verdict");
+  assert.match(
+    saturday.result.view.sub,
+    /^Not included: Parking \(.*\)\. The map can't tell if it applies, so it gives no verdict\. Check the charger's screen\.$/,
+    "and the card says so in the map's words, with nothing to do under Charger",
+  );
+  assert.equal(
+    weekendParking(PST(2026, 12, 27, 20, 0)).state,
+    "none",
+    "Sunday 8 PM at the charger is still the weekend, whatever the time elsewhere",
+  );
+  assert.equal(
+    weekendParking(PST(2026, 12, 21, 15, 46), "").state,
+    "none",
+    "with no clock for the charger, it can't tell",
+  );
+});
