@@ -585,3 +585,136 @@ test("an all-day parking price beside windows is labelled as the other times", (
   );
   assert.match(q.missing[0].listedAs, /C\$1\.00\/hr at other times/, "the $1 is the price outside 6 AM–10 PM");
 });
+
+// --- The charger map ---------------------------------------------------------------
+
+const BOX = { south: 37.32841, west: -121.89723, north: 37.34159, east: -121.87897 };
+const mapQuery = (url) => JSON.parse(decodeURIComponent(url.split("?")[1])).map_data;
+
+// The map's box leaves the phone rounded, and the filters are ChargePoint's own.
+test("the map request carries a rounded box and the map's filters", () => {
+  const q = mapQuery(
+    cp.mapUrl("us", BOX, { free: true, plugs: ["j1772"], available: false }, { width: 390, height: 500 }),
+  );
+  assert.deepEqual(
+    [q.sw_lat, q.sw_lon, q.ne_lat, q.ne_lon],
+    [37.328, -121.897, 37.342, -121.879],
+    "edges rounded to 3 decimals",
+  );
+  assert.equal(q.filter.price_free, true, "Free only asks for free chargers");
+  assert.equal(q.filter.connector_l1 && q.filter.connector_l2, true, "J1772 asks for Level 1 and Level 2");
+  assert.equal(q.filter.dc_fast_charging, false, "DC chargers are not asked for");
+  assert.equal(q.screen_width, 780, "the map is asked at twice its size, to get single chargers at street level");
+});
+
+// Single chargers become pins; clusters become counts; anything unreadable is left out.
+test("a map answer is read into chargers or clusters", () => {
+  const read = cp.readMapData(
+    {
+      map_data: {
+        stations: [
+          {
+            device_id: 126329,
+            lat: 37.33,
+            lon: -121.88,
+            name1: "SAN JOSE",
+            name2: "EE STATION 1",
+            address1: "50 N 4th St",
+            city: "San Jose",
+            max_power: { max: 6.6 },
+            display_level: "AC",
+            payment_type: "paid",
+            access_restriction: "NONE",
+          },
+          { device_id: "x", lat: 37.33, lon: -121.88 },
+          { device_id: 2, lat: "no", lon: -121.88 },
+          {
+            device_id: 3,
+            lat: 37.33,
+            lon: -121.88,
+            display_level: "DC Fast",
+            payment_type: "free",
+            access_restriction: "PRIVATE",
+          },
+        ],
+      },
+    },
+    "us",
+  );
+  assert.equal(read.stations.length, 2, "a charger with no id or no position can't be a pin");
+  assert.deepEqual(
+    [read.stations[0].id, read.stations[0].dc, read.stations[0].free, read.stations[0].limited],
+    ["126329", false, false, false],
+    "a paid AC public charger",
+  );
+  assert.deepEqual(
+    [read.stations[1].dc, read.stations[1].free, read.stations[1].limited],
+    [true, true, true],
+    "a free DC private one",
+  );
+  const blobs = cp.readMapData(
+    { map_data: { blobs: [{ lat: 37.3, lon: -121.9, port_count: { available: 4, in_use: 2, other: 0 } }] } },
+    "us",
+  );
+  assert.deepEqual(blobs.clusters, [{ lat: 37.3, lon: -121.9, count: 6 }], "a cluster keeps its place and port count");
+  assert.equal(
+    cp.readMapData({ station_list: {} }, "us"),
+    null,
+    "an answer that isn't a map is not read as an empty one",
+  );
+});
+
+// Chargers are grouped as likely the same price only where the price check found that held.
+test("chargers group by place, type and name less their number", () => {
+  const s = (site, label, extra = {}) => ({
+    host: "us",
+    address: "3060 Olsen Drive, San Jose",
+    dc: false,
+    powerKw: 6.6,
+    free: false,
+    site,
+    label,
+    ...extra,
+  });
+  const g = (a, b) => cp.priceGroup(a) === cp.priceGroup(b);
+  assert.ok(
+    g(s("SAN JOSE", "EE STATION 1"), s("SAN JOSE", "EE STATION 4")),
+    "numbered chargers of one bank share a group",
+  );
+  assert.ok(
+    g(s("SAN JOSE", "CITY HALL 1W"), s("SAN JOSE", "CITY HALL 1N")),
+    "a number with a letter is still a number",
+  );
+  assert.ok(g(s("SHC.", "HPG STF 9&10"), s("SHC.", "HPG STF 12&13")), "paired numbers are numbers");
+  // Santana Row: one address, one owner, three prices, by garage level (93-charger check, 2026-12-20).
+  assert.ok(
+    !g(s("700 NETAPPS", "P4 STATION 02"), s("700 NETAPPS", "P5 STATION 04")),
+    "different garage levels stay apart",
+  );
+  assert.ok(!g(s("700 NETAPPS", "P4 STATION 02"), s("700 SANTANA ROW", "P2 STATION 03")), "different banks stay apart");
+  assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { free: true })), "free and paid stay apart");
+  assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { dc: true })), "AC and DC stay apart");
+  assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { address: "1 Other St" })), "different addresses stay apart");
+});
+
+// The map search asks each covering server once, merges, and says when one failed.
+test("the map search merges the servers' answers", async () => {
+  const one = (id) => ({ device_id: id, lat: 49.26, lon: -123.11, display_level: "AC" });
+  const { fetch, calls } = net((url) =>
+    url.startsWith(cp.HOSTS.us) ? { body: { map_data: { stations: [one(1), one(2)] } } } : { status: 500 },
+  );
+  const box = { south: 49.25, west: -123.12, north: 49.27, east: -123.1 };
+  const got = await cp.mapSearch(box, { plugs: ["j1772"] }, { fetch, size: { width: 400, height: 400 } });
+  assert.equal(calls.length, 2, "north of 41.6 degrees both servers are asked");
+  assert.deepEqual(
+    got.stations.map((s) => s.id),
+    ["1", "2"],
+    "the answering server's chargers are listed",
+  );
+  assert.equal(got.partial, true, "a failed server is reported, so the map can say some may be missing");
+  await assert.rejects(
+    cp.mapSearch(box, {}, { fetch, size: { width: 400, height: 400 }, allowed: () => false }),
+    /Abort/,
+    "nothing is sent once the consent is gone",
+  );
+});

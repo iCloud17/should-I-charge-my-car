@@ -23,7 +23,10 @@ export const recipient = "ChargePoint";
 // Where the asking goes and where it works, in the words the consent uses.
 export const servers = "ChargePoint's US and Canadian servers";
 export const area = "US and Canada";
-export const can = { nearby: true, link: true };
+export const can = { nearby: true, link: true, map: true };
+// The charger map's price lookups: at most this many at once, and this many
+// started a second. A guess at politeness, not a limit ChargePoint states.
+export const pace = { inFlight: 2, perSecond: 2 };
 
 // ChargePoint's map servers. The US one serves the US; Canada has its own,
 // which a public Vancouver project reads its station prices from.
@@ -283,6 +286,137 @@ export async function nearby(
     .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
   if (!stations.length && busy) throw busy;
   return { stations, partial: failed.length > 0, km };
+}
+
+// --- The charger map ------------------------------------------------------------
+
+// The map's box, as the request for every charger in it. ChargePoint lists
+// single chargers only while the box is small for the screen size sent,
+// about street level, and clusters otherwise. A phone's map is small, so it is
+// sent at twice its size, as python-chargepoint sends 2048 px. Its edges are
+// rounded to 3 decimals (about 100 m) before they leave the phone.
+export function mapUrl(host, bounds, filters, size) {
+  const filter = {
+    ...NO_FILTER,
+    price_free: Boolean(filters.free),
+    status_available: Boolean(filters.available),
+    disabled_parking: Boolean(filters.accessible),
+    // Level 1 and Level 2 are J1772 here; set together, ChargePoint lists
+    // chargers with either and leaves DC-only and Tesla-only ones out.
+    connector_l1: Boolean(filters.plugs?.includes("j1772")),
+    connector_l2: Boolean(filters.plugs?.includes("j1772")),
+  };
+  const query = {
+    map_data: {
+      screen_width: Math.round(size.width * 2),
+      screen_height: Math.round(size.height * 2),
+      ne_lat: round(bounds.north, 3),
+      ne_lon: round(bounds.east, 3),
+      sw_lat: round(bounds.south, 3),
+      sw_lon: round(bounds.west, 3),
+      filter,
+      bound_output: true,
+    },
+  };
+  return `${HOSTS[host]}/map-prod/v2?${encodeURIComponent(JSON.stringify(query))}`;
+}
+
+// The chargers in a map answer, or its clusters when the box was too big for
+// single chargers, or null when the answer is not a map at all.
+export function readMapData(json, host) {
+  const data = json?.map_data;
+  if (!data || typeof data !== "object") return null;
+  const clusters = (Array.isArray(data.blobs) ? data.blobs : [])
+    .map((b) => ({
+      lat: Number(b?.lat),
+      lon: Number(b?.lon),
+      count:
+        Number(b?.port_count?.available ?? 0) + Number(b?.port_count?.in_use ?? 0) + Number(b?.port_count?.other ?? 0),
+    }))
+    .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
+  const stations = [];
+  for (const s of Array.isArray(data.stations) ? data.stations : []) {
+    const deviceId = idOf(s?.device_id);
+    const lat = Number(s?.lat);
+    const lon = Number(s?.lon);
+    if (!deviceId || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const power = Number(s.max_power?.max);
+    const level = String(s.display_level || "").toUpperCase();
+    const network = text(s.network_display_name);
+    stations.push({
+      provider: id,
+      id: deviceId,
+      host,
+      lat,
+      lon,
+      site: text(s.name1) || "ChargePoint charger",
+      label: text(s.name2),
+      address: [text(s.address1), text(s.city)].filter(Boolean).join(", "),
+      powerKw: power > 0 && power < 1000 ? power : null,
+      dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
+      free: s.payment_type === "free",
+      limited: Boolean(s.access_restriction) && s.access_restriction !== "NONE",
+      network: network && network !== "ChargePoint Network" ? network : "",
+    });
+  }
+  return { stations, clusters };
+}
+
+// What a charger's name says about where it is, less its own number:
+// "SAN JOSE EE STATION 2" and "STATION 4" share "SAN JOSE EE STATION".
+// Trailing words that start with a digit or "#" are numbers ("1W", "#3",
+// "104-105"); "P2", a garage level, is kept.
+export const nameStem = (name) =>
+  String(name ?? "")
+    .trim()
+    .replace(/(?:\s+[#\d][^\s]*)+$/, "")
+    .toUpperCase();
+
+// Chargers likely to share a price: the same address, type, speed, free or
+// paid, and name less its number. A check of 93 chargers at 20 places found
+// two places where a coarser rule (no name) would have been wrong.
+export const priceGroup = (s) =>
+  [s.host, s.address.toLowerCase(), s.dc, s.powerKw, s.free, nameStem(`${s.site} ${s.label}`)].join("|");
+
+// Every charger in `bounds`, from each server that covers its middle. As for
+// nearby(): one server may fail as long as one answers, `partial` says one
+// didn't, and the consent is read again before sending. `applied` lists the
+// filters ChargePoint applied itself.
+export async function mapSearch(
+  bounds,
+  filters,
+  { fetch: fetchImpl = globalThis.fetch, signal, deadlineMs = HOST_DEADLINE_MS, allowed = () => true, size },
+) {
+  const middle = { lat: (bounds.north + bounds.south) / 2, lon: (bounds.east + bounds.west) / 2 };
+  const hosts = hostsFor(middle);
+  const applied = ["free", "available", "accessible", "plugs"];
+  if (!hosts.length) return { stations: [], clusters: [], partial: false, applied };
+  if (!allowed()) throw new DOMException("Aborted", "AbortError");
+  const answers = await Promise.allSettled(
+    hosts.map(async (host) => {
+      const answer = await request(
+        fetchImpl,
+        mapUrl(host, bounds, filters, size),
+        { method: "POST", headers: { "content-type": "application/json" } },
+        signal,
+        deadlineMs,
+      );
+      const read = readMapData(answer, host);
+      if (!read) throw new LookupError("shape", "Not a map answer");
+      return read;
+    }),
+  );
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const done = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
+  const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason);
+  if (!done.length) throw failed.find((e) => e?.kind === "busy") ?? failed[0];
+  const seen = new Set();
+  return {
+    stations: done.flatMap((d) => d.stations).filter((s) => !seen.has(s.id) && seen.add(s.id)),
+    clusters: done.flatMap((d) => d.clusters),
+    partial: failed.length > 0,
+    applied,
+  };
 }
 
 // One station's details, prices included, checked to be the station asked

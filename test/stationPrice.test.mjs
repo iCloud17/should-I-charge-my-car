@@ -222,6 +222,15 @@ test("every network answers each question the lookup asks it", () => {
       if ("inArea" in p) assert.equal(typeof p.inArea(nowhere), "boolean", `${who} can't say where it works`);
     }
     if (p.can.link) assert.equal(p.linkStation("no link here"), null, `${who} found a station in text with no link`);
+    if (p.can.map) {
+      assert.equal(typeof p.mapSearch, "function", `${who} offers the charger map a search it can't run`);
+      assert.equal(typeof p.covers(nowhere), "boolean", `${who} can't say whether the map's middle is in its area`);
+      if ("priceGroup" in p) assert.equal(typeof p.priceGroup, "function", `${who}'s likely-same-price rule can't run`);
+      assert.ok(
+        p.pace?.inFlight >= 1 && p.pace.inFlight <= 4 && p.pace.perSecond > 0 && p.pace.perSecond <= 5,
+        `${who} has no sane pace for the map's price lookups`,
+      );
+    }
     assert.equal(typeof p.stationInfo, "function", `${who} can't fetch the charger a user picks`);
     const empty = p.quote({}, {});
     assert.equal(empty.status, "invalid", `${who} read a price out of an empty answer`);
