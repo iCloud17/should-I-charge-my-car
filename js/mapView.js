@@ -28,6 +28,7 @@ import {
   priceSig,
   runQueue,
   shows,
+  tallyOf,
 } from "./stationArea.js";
 
 // One place to change the tile server (OSMF asks for that).
@@ -37,6 +38,8 @@ const ATTRIBUTION =
 // Price lookups started by one search; more by "Check more" or a tap.
 const PER_SEARCH = 20;
 const START_ZOOM = 16;
+// Below this zoom, pins give way to a count per area.
+const BUBBLES_BELOW = 14;
 const NORTH_AMERICA = [45, -100];
 const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 };
 const SHOW_NAMES = {
@@ -466,7 +469,9 @@ function render(note = "") {
   pinLayer.clearLayers();
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
-  const shown = [...entries.values()].filter((e) => shows(e, filters));
+  const zoomedOut = map.getZoom() < BUBBLES_BELOW;
+  if (zoomedOut) drawTallies();
+  const shown = zoomedOut ? [] : [...entries.values()].filter((e) => shows(e, filters));
   for (const site of mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank)) {
     for (const e of site) pinGroups.set(e, site);
     const best = site[0];
@@ -482,13 +487,39 @@ function render(note = "") {
     pinLayer.addLayer(marker);
   }
   renderList();
-  $("mapFilterBtnText").textContent =
-    `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
+  $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => !e.info && !looking.has(keyOf(e.station))).length;
   $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
   if (focusKey) elementFor(focusKey, focusInList ? $("mapList") : $("mapBox"))?.focus({ preventScroll: true });
+}
+
+const filterName = () => `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""}`;
+
+// Zoomed out, every known charger counts into a bubble for its area, the
+// hidden ones too; a tap zooms in on that area's chargers.
+function drawTallies() {
+  const point = (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]);
+  for (const area of mergeNear([...entries.values()], point, rank, 120, 60)) {
+    const tally = tallyOf(area, filters, filterName());
+    const el = document.createElement("span");
+    el.className = `map-cluster map-tally--${tally.tone}`;
+    el.textContent = tally.text;
+    const at = area[0].station;
+    const marker = L.marker([at.lat, at.lon], {
+      icon: L.divIcon({ html: el, className: "map-pin-wrap", iconSize: null }),
+      keyboard: true,
+      title: `${tally.say}, zoom in`,
+    });
+    marker.on("click", () =>
+      map.fitBounds(
+        area.map((e) => [e.station.lat, e.station.lon]),
+        { maxZoom: START_ZOOM, padding: [40, 40], animate: !reduceMotion() },
+      ),
+    );
+    pinLayer.addLayer(marker);
+  }
 }
 
 function renderList() {

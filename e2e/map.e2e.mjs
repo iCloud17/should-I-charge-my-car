@@ -183,3 +183,28 @@ test("the map follows the calculator's gas price", async () => {
     "the prices already looked up are judged again, not fetched again",
   );
 });
+
+// Zoomed out, the chargers become one bubble that counts how many pass the filter, and a tap zooms back in.
+test("zoomed out, the map counts the chargers worth it in each area", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  // One step at a time: a click during the zoom animation is dropped.
+  for (const z of [15, 14, 13]) {
+    await page.click(".leaflet-control-zoom-out");
+    await page.waitForFunction(
+      (z) =>
+        document.querySelector(`.leaflet-tile[src*=".org/${z}/"]`) && !document.querySelector(".leaflet-zoom-anim"),
+      z,
+    );
+  }
+  const bubble = page.locator(".leaflet-marker-icon .map-tally--worth");
+  await bubble.waitFor();
+  assert.equal(await bubble.textContent(), "\u2713 2 of 3", "two of the three chargers here are worth it");
+  assert.equal(await page.locator(".leaflet-marker-icon .map-pin").count(), 0, "zoomed out, no single pins");
+  await bubble.click();
+  await page.locator(".leaflet-marker-icon .map-pin").first().waitFor();
+  assert.equal(await page.locator(".map-tally--worth").count(), 0, "a tap zooms in to the chargers' own pins");
+});

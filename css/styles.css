@@ -2335,6 +2335,7 @@ dialog:not([open]) {
   color: #fff;
   font-size: 13px;
   font-weight: 800;
+  white-space: nowrap;
   box-shadow:
     0 0 0 2px #fff,
     0 0 0 3px #1f2937;
@@ -2345,6 +2346,14 @@ dialog:not([open]) {
   content: "";
   position: absolute;
   inset: -5px;
+}
+/* A zoomed-out area: green when a charger there passes the filter. */
+.map-tally--worth {
+  background: #15803d;
+}
+.map-tally--zero {
+  background: #fff;
+  color: #475569;
 }
 .map-choice {
   margin: 10px 12px 0;

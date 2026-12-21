@@ -19,6 +19,7 @@ import {
   priceSig,
   runQueue,
   shows,
+  tallyOf,
 } from "../js/stationArea.js";
 
 // 40 mpg, 3 mi/kWh, gas $4: break-even $0.30/kWh. 20% to 80% of 10 kWh.
@@ -300,4 +301,24 @@ test("overlapping pins share one, best first", () => {
     2,
     "one pin above the other, not touching, stays two",
   );
+});
+
+// A zoomed-out bubble counts what the filter shows out of all known there, and says when nothing is checked yet.
+test("a zoomed-out bubble counts the chargers the filter shows", () => {
+  const at = (pct) => ({
+    judged: { state: "ok", verdict: pct >= 5 ? "worth" : pct <= -5 ? "gas" : "close", savingsPct: pct, free: false },
+    station: AC,
+  });
+  const f = (show) => ({ ...DEFAULT_FILTERS, show });
+  const mixed = [at(40), at(10), at(-30), { judged: null, station: AC }];
+  const worth = tallyOf(mixed, f("worth"), "Worth it");
+  assert.equal(worth.text, "\u2713 2 of 4", "two of the four known here are worth it");
+  assert.equal(worth.tone, "worth", "a bubble with a charger worth it is green");
+  assert.match(worth.say, /2 of 4 chargers here match Worth it/, "the count is said in words too");
+  assert.equal(tallyOf(mixed, f("25"), "25%+").text, "\u2713 1 of 4", "a stricter filter counts fewer");
+  assert.equal(tallyOf(mixed, f("all"), "All").text, "\u2713 2 of 4", "All counts the worth-it ones, not everything");
+  const none = tallyOf([at(-30)], f("worth"), "Worth it");
+  assert.deepEqual([none.text, none.tone], ["0 of 1", "zero"], "nothing worth it is plain, not green");
+  const unchecked = tallyOf([{ judged: null, station: AC }], f("worth"), "Worth it");
+  assert.deepEqual([unchecked.text, unchecked.tone], ["1 \u00b7 not checked", "none"], "no price yet says so");
 });

@@ -233,4 +233,20 @@ export function pinOf(entry) {
     };
   return { tone: "close", text: `\u2248 ${pct(j.savingsPct)}`, sub: "", say: "a toss-up with gas" };
 }
+// What a zoomed-out bubble says about the chargers under it: how many the
+// filter shows, of all the map knows there. All counts the worth-it ones, as
+// "12 of 12" would say nothing. `name` is the filter's name, for the words.
+export function tallyOf(items, f, name) {
+  const total = items.length;
+  if (!items.some((e) => e.judged))
+    return { tone: "none", text: `${total} \u00b7 not checked`, say: `${total} chargers here, prices not checked` };
+  const by = f.show === "all" ? { ...f, show: "worth" } : f;
+  const shown = items.filter((e) => shows(e, by)).length;
+  return {
+    tone: shown ? "worth" : "zero",
+    text: `${shown ? "\u2713 " : ""}${shown} of ${total}`,
+    say: `${shown} of ${total} chargers here ${f.show === "all" ? "worth it" : `match ${name}`}`,
+  };
+}
+
 const minutes = (min) => (min >= 90 ? `${Math.round((min / 60) * 10) / 10} hr` : `${Math.round(min)} min`);
