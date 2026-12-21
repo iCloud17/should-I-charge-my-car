@@ -204,9 +204,22 @@ test("zoomed out, the map counts the chargers worth it in each area", async () =
   await bubble.waitFor();
   assert.equal(await bubble.textContent(), "\u2713 2 of 3", "two of the three chargers here are worth it");
   assert.equal(await page.locator(".leaflet-marker-icon .map-pin").count(), 0, "zoomed out, no single pins");
-  await bubble.click();
+  const marker = page.locator('.leaflet-marker-icon[data-key^="area:"]').first();
+  assert.equal(
+    await marker.getAttribute("aria-label"),
+    "2 of 3 chargers here: Worth it, zoom in",
+    "a screen reader hears the whole count, not just the numbers",
+  );
+  await marker.focus();
+  await page.keyboard.press("Enter");
   await page.locator(".leaflet-marker-icon .map-pin").first().waitFor();
-  assert.equal(await page.locator(".map-tally--worth").count(), 0, "a tap zooms in to the chargers' own pins");
+  assert.equal(await page.locator(".map-tally--worth").count(), 0, "Enter zooms in to the chargers' own pins");
+  await page.waitForFunction(() => document.activeElement?.querySelector(".map-pin"));
+  assert.match(
+    await page.evaluate(() => document.activeElement.getAttribute("aria-label")),
+    /worth it/,
+    "focus moves from the area to its best charger's pin, not lost",
+  );
 });
 
 // A typed place moves the map there and searches it; the same place isn't asked twice, and an unknown one says so.

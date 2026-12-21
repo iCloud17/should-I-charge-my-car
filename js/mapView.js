@@ -508,6 +508,7 @@ function render(note = "") {
   // Every price that arrives redraws the pins and list; focus stays on the same charger.
   const focusKey = document.activeElement?.dataset?.key;
   const focusInList = $("mapList").contains(document.activeElement);
+  const focusInMap = $("mapBox").contains(document.activeElement);
   pinLayer.clearLayers();
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
@@ -534,7 +535,16 @@ function render(note = "") {
   const unchecked = visibleEntries().filter((e) => !e.info && !looking.has(keyOf(e.station))).length;
   $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
-  if (focusKey) elementFor(focusKey, focusInList ? $("mapList") : $("mapBox"))?.focus({ preventScroll: true });
+  if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
+  // A zoom swaps pins and bubbles: focus moves to the same charger's pin or area, else the map.
+  const bare = focusKey?.replace(/^area:/, "");
+  if (focusKey && focusInMap)
+    (
+      elementFor(focusKey, $("mapBox")) ??
+      elementFor(bare, $("mapBox")) ??
+      elementFor(`area:${bare}`, $("mapBox")) ??
+      $("mapBox")
+    ).focus({ preventScroll: true });
 }
 
 // Leaflet's keyboard markers are focusable buttons, but Enter only opens its
@@ -571,6 +581,12 @@ function drawTallies() {
         { maxZoom: START_ZOOM, padding: [40, 40], animate: !reduceMotion() },
       ),
     );
+    // Leaflet names a marker by its text; the label says it in full.
+    marker.on("add", () => {
+      const el = marker.getElement();
+      el?.setAttribute("aria-label", `${tally.say}, zoom in`);
+      if (el) el.dataset.key = `area:${keyOf(at)}`;
+    });
     pinLayer.addLayer(marker);
   }
 }
