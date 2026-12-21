@@ -170,3 +170,41 @@ test("clearing in another tab reaches this one", async () => {
   assert.equal(Object.keys(stored().p).length, 1, "and only its price");
 });
 
+// A price no saved charger uses any more isn't kept either.
+test("a price left with no charger is dropped", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW, () => 0);
+  await cache.put(cp, ref(2), info(2, 0.4), NOW, () => 1);
+  await cache.save();
+  const realNow = Date.now;
+  Date.now = () => NOW + 115 * DAY;
+  try {
+    const later = await nextVisit();
+    await later.load();
+    await later.save();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "the long-forgotten charger is gone");
+  assert.equal(Object.keys(stored().p).length, 1, "and so is the price only it used");
+});
+
+// Where the browser can't compress, fewer are kept, so the calculator's settings still fit.
+test("without compression, at most 5,000 chargers are kept", async () => {
+  store.clear();
+  const compress = globalThis.CompressionStream;
+  delete globalThis.CompressionStream;
+  try {
+    const cache = await nextVisit();
+    await cache.load();
+    for (let i = 0; i <= 5000; i += 1) await cache.put(cp, ref(i), info(i), NOW + i);
+    await cache.save();
+    assert.match(store.get("sicc.priceCache.v1"), /^j:/, "saved as plain text");
+    assert.ok(Object.keys(stored().c).length <= 5000, "no more than 5,000 chargers");
+    assert.ok(cache.get(cp, ref(5000), NOW + 5001), "the newest stays");
+  } finally {
+    globalThis.CompressionStream = compress;
+  }
+});

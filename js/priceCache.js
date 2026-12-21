@@ -10,7 +10,9 @@
 // fromCache(own, shared) -> info, and saves only what isn't live.
 
 export const PRICE_CACHE_KEY = "sicc.priceCache.v1";
-const CAP = 50000;
+// Plain text, where the browser can't compress, is about 10 times bigger: a
+// smaller cap leaves room in the site's 5 MB for the calculator's own settings.
+const cap = () => (typeof CompressionStream === "function" ? 50000 : 5000);
 const DAY = 864e5;
 // Past expiry plus this, a price nobody looked at again is dropped.
 const GRACE = 30 * DAY;
@@ -41,6 +43,7 @@ async function read(now = Date.now()) {
     if (data?.v !== 1 || mine !== generation) return;
     prices = new Map(Object.entries(data.p ?? {}));
     chargers = new Map(Object.entries(data.c ?? {}).filter(([, c]) => prices.has(c?.p) && c.e + GRACE > now));
+    prune();
     byText = new Map([...prices].map(([id, shared]) => [JSON.stringify(shared), id]));
     nextId = Math.max(0, ...[...prices.keys()].map((id) => Number.parseInt(id, 36) + 1).filter(Number.isFinite));
   } catch {
@@ -73,15 +76,20 @@ export async function put(provider, ref, info, now = Date.now(), random = Math.r
     prices.set(id, shared);
   }
   chargers.set(keyOf(provider, ref), { o: own, p: id, t: now, e: now + (80 + 20 * random()) * DAY, s: now });
-  if (chargers.size > CAP) trim();
+  if (chargers.size > cap()) trim();
   clearTimeout(timer);
   timer = setTimeout(save, 1000);
 }
 
 // Over the cap, the least recently seen go, a twentieth at a time so this rarely runs.
 function trim() {
-  const oldest = [...chargers].sort(([, a], [, b]) => a.s - b.s).slice(0, chargers.size - CAP * 0.95);
+  const oldest = [...chargers].sort(([, a], [, b]) => a.s - b.s).slice(0, chargers.size - cap() * 0.95);
   for (const [key] of oldest) chargers.delete(key);
+  prune();
+}
+
+// Each price no charger uses any more goes too.
+function prune() {
   const used = new Set([...chargers.values()].map((c) => c.p));
   for (const [id, shared] of prices)
     if (!used.has(id)) {
