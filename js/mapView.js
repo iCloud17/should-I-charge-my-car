@@ -471,7 +471,8 @@ async function fetchInfo(entry, signal) {
     entry.info = await entry.provider.stationInfo(entry.station, { signal });
     const now = Date.now();
     Object.assign(entry, { checkedAt: now, liveAt: now });
-    priceCache.put(entry.provider, entry.station, entry.info);
+    // Not if the map was turned off meanwhile, in another tab: its prices were just deleted.
+    if (!unagreed().length) priceCache.put(entry.provider, entry.station, entry.info);
   } catch (error) {
     looking.delete(key);
     if (error?.kind === "busy") throw error;
