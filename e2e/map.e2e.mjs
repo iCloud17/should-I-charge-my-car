@@ -57,13 +57,12 @@ const info = (s) => ({
   stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
 });
 
-// Prices this phone saved `days` ago, as priceCache.js keeps them (plain, as where the browser can't compress).
+// Prices this phone saved `days` ago, or `at` a time, as priceCache.js keeps them (plain, as where the browser can't compress).
 const savedPrices = (list) => {
   const c = {};
   const p = {};
-  list.forEach(({ station, days }, i) => {
+  list.forEach(({ station, days, at = Date.now() - days * 864e5 }, i) => {
     const { own, shared } = cp.forCache(info(station));
-    const at = Date.now() - days * 864e5;
     p[i.toString(36)] = shared;
     c[`chargepoint:${station.id}`] = { o: own, p: i.toString(36), t: at, e: at + 90 * 864e5, s: at };
   });
@@ -641,4 +640,24 @@ test("the map's buttons work before it knows where you are", async () => {
   await page.click("#mapOpenBtn");
   assert.match(await text(page, "mapStatus"), /Finding where you are/, "the next open looks for the user again");
   assert.deepEqual(errors, [], "and nothing broke");
+});
+
+// A price saved late last night was checked yesterday, not today, though under a day ago.
+test("a saved price's age counts calendar days", async () => {
+  const lateLastNight = new Date(2026, 11, 20, 23, 0).getTime();
+  const { ctx, page } = await app.open({
+    storage: { ...STORAGE, ...savedPrices([{ station: STATIONS[0], at: lateLastNight }]) },
+  });
+  await page.clock.setFixedTime(lateLastNight + 2 * 3600e3);
+  await stubbed(ctx, STATIONS.slice(0, 1));
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.locator("#mapList .map-row", { hasText: "STATION 1" }).click();
+  await page.locator("#mapDetailSource").waitFor({ state: "visible" });
+  assert.match(
+    await text(page, "mapDetailSourceText"),
+    /checked Dec 20 \(1 day ago\)/,
+    "it says yesterday's date, a day ago",
+  );
 });

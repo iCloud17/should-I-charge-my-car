@@ -861,7 +861,8 @@ function showDetails(entry, { refresh = false } = {}) {
   const other = $("mapApple");
   if (/Android/i.test(navigator.userAgent)) {
     other.textContent = "Other map apps";
-    other.href = `geo:${at}?q=${at}(${encodeURIComponent(`${s.site} ${s.label}`.trim())})`;
+    // Only the place: a name could break the link.
+    other.href = `geo:${at}?q=${at}`;
     other.removeAttribute("target");
   } else other.href = `https://maps.apple.com/directions?destination=${at}&mode=driving`;
   const sheet = $("mapDetail");
@@ -910,7 +911,9 @@ function sourceText(entry) {
     return `${same}Live price, checked ${min < 1 ? "just now" : `${min} min ago`}.`;
   }
   if (!lead?.checkedAt) return same.trim();
-  const days = Math.floor((Date.now() - lead.checkedAt) / 864e5);
+  // Calendar days, so last night's price isn't "today".
+  const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(Date.now()) - midnight(lead.checkedAt)) / 864e5);
   const date = new Date(lead.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const ago = days < 1 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`;
   return `${same}Saved price, checked ${date} (${ago}).`;
