@@ -663,6 +663,11 @@
       <p class="hint map-view__status" id="mapStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       <p class="map-view__count"><span id="mapCount"></span> <button type="button" class="link" id="mapShowAllBtn">Show all</button> <button type="button" class="link" id="mapMoreBtn" hidden>Check more prices</button>
         <label class="map-sort"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16" /></svg><select id="mapSort" aria-label="Sort chargers"><option value="best">Best of both</option><option value="cheapest">Cheapest</option><option value="closest">Closest</option></select></label></p>
+      <div class="map-tip" id="mapInstallTip" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" /></svg>
+        <p class="map-tip__text"><b>Keep your saved prices.</b> Add this app to your Home Screen: tap Share, then Add to Home Screen. Otherwise iPhones and iPads clear them after a week away.</p>
+        <button type="button" class="map-tip__x" id="mapInstallTipX" aria-label="Don't show this again"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </div>
       <ul class="map-list" id="mapList" aria-label="Chargers shown, best first"></ul>
       <p class="hint map-view__foot">Prices are looked up now from each charger's network and judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
     </div>

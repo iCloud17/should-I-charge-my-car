@@ -431,3 +431,48 @@ test("the list sorts best of both first, and remembers another sort", async () =
   assert.equal(await page.inputValue("#mapSort"), "cheapest", "the sort is remembered");
   assert.deepEqual(await names(), ["far", "near"], "and used");
 });
+
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+const ANDROID =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+// On an iPhone, once prices show, a tip says how to keep them; closed once, it's gone for good. Elsewhere it never shows.
+test("iPhones get a one-time tip to keep saved prices", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE, userAgent: IPHONE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal(await isShown(page, "mapInstallTip"), true, "an iPhone is told to add the app to its Home Screen");
+  assert.match(await text(page, "mapInstallTip"), /Share, then Add to Home Screen/, "with the steps");
+  await page.click("#mapInstallTipX");
+  assert.equal(await isShown(page, "mapInstallTip"), false, "the X closes it");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click("#mapOpenBtn");
+  await settled(page);
+  assert.equal(await isShown(page, "mapInstallTip"), false, "and it doesn't come back");
+  const other = await app.open({ storage: STORAGE, userAgent: ANDROID });
+  await stubbed(other.ctx);
+  await other.page.click("#mapOpenBtn");
+  await other.page.click("#mapAskYes");
+  await settled(other.page);
+  assert.equal(await isShown(other.page, "mapInstallTip"), false, "Android phones don't need it");
+});
+
+// On Android, directions offer Google Maps and Android's own chooser of map apps, not Apple Maps.
+test("Android offers other map apps instead of Apple Maps", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE, userAgent: ANDROID });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.locator("#mapList .map-row").first().click();
+  await page.locator("#mapDetailCard").waitFor({ state: "visible" });
+  assert.equal(await text(page, "mapApple"), "Other map apps", "the second button says it");
+  assert.match(
+    await page.getAttribute("#mapApple", "href"),
+    /^geo:37\.335\d*,-121\.888\d*\?q=/,
+    "and opens Android's map apps",
+  );
+});

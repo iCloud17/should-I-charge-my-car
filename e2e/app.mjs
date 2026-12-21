@@ -65,9 +65,13 @@ export function useApp() {
 
   // A new browser context with no service worker and no analytics. The car list
   // can fail or be held back until release(), and localStorage can be carried
-  // over from another visit.
-  app.fresh = async ({ list = "ok", storage = null } = {}) => {
-    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 420, height: 900 } });
+  // over from another visit; `userAgent` poses as a phone.
+  app.fresh = async ({ list = "ok", storage = null, userAgent } = {}) => {
+    const ctx = await browser.newContext({
+      serviceWorkers: "block",
+      viewport: { width: 420, height: 900 },
+      ...(userAgent ? { userAgent } : {}),
+    });
     const errors = [];
     app.contexts.push({ ctx, errors });
     if (storage) {

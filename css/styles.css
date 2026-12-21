@@ -2359,10 +2359,11 @@ dialog:not([open]) {
   transform: translate(-50%, -50%);
 }
 /* A 44px target around a small pin. */
+/* A 48px-tall target around a small pin: Android's size, which covers iOS's 44. */
 .map-pin-wrap > .map-pin::after {
   content: "";
   position: absolute;
-  inset: -11px -4px;
+  inset: -13px -4px;
 }
 .map-pin small {
   display: block;
@@ -2399,7 +2400,7 @@ dialog:not([open]) {
 .map-cluster::after {
   content: "";
   position: absolute;
-  inset: -5px;
+  inset: -7px;
 }
 /* A zoomed-out area: green when a charger there passes the filter. */
 .map-tally--worth {
@@ -2552,13 +2553,50 @@ dialog:not([open]) {
   margin: 8px 0 0;
   padding: 0 8px;
 }
+/* The one-time Home Screen tip on iPhones and iPads, above the list. */
+.map-tip {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 12px 0;
+  padding: 8px 4px 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--text);
+  font-size: 13px;
+}
+.map-tip[hidden] {
+  display: none;
+}
+.map-tip > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.map-tip__text {
+  margin: 0;
+  flex: 1;
+}
+.map-tip__x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -8px 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
 /* Laptops: the list beside a full-height map, as map apps do; phones keep
    the map above the list. Rows are fixed so a hidden part leaves no gap. */
 @media (min-width: 900px) {
   .map-view__body {
     display: grid;
     grid-template-columns: 400px 1fr;
-    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
     min-height: 0;
     overflow: hidden;
   }
@@ -2574,12 +2612,15 @@ dialog:not([open]) {
   .map-view__body > .map-view__count {
     grid-row: 4;
   }
-  .map-view__body > .map-list {
+  .map-view__body > .map-tip {
     grid-row: 5;
+  }
+  .map-view__body > .map-list {
+    grid-row: 6;
     overflow-y: auto;
   }
   .map-view__body > .map-view__foot {
-    grid-row: 6;
+    grid-row: 7;
   }
   .map-view__body > .map-view__map {
     grid-column: 2;

@@ -11,6 +11,7 @@ import { cleanFilters } from "./stationArea.js";
 export const MAP_FILTERS_KEY = "sicc.mapFilters.v1";
 export const MAP_CONSENT_KEY = "sicc.mapConsent.v1";
 export const MAP_KEY_KEY = "sicc.mapKey.v1";
+export const INSTALL_TIP_KEY = "sicc.installTip.v1";
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -41,6 +42,10 @@ export const saveFilters = (filters) => write(MAP_FILTERS_KEY, { filters: cleanF
 export const loadKeyOpen = () => readJson(MAP_KEY_KEY)?.open !== false;
 export const saveKeyOpen = (open) => write(MAP_KEY_KEY, { open: Boolean(open) });
 
+// Whether the user closed the Home Screen tip, for good.
+export const installTipClosed = () => readJson(INSTALL_TIP_KEY)?.closed === true;
+export const closeInstallTip = () => write(INSTALL_TIP_KEY, { closed: true });
+
 // The ids (of `ids`) the user has not agreed to yet for the map. A network
 // added in a later release is in this list until asked about on its own.
 export function notAgreed(ids) {
@@ -65,6 +70,7 @@ export function clearMapPrefs() {
     localStorage.removeItem(MAP_FILTERS_KEY);
     localStorage.removeItem(MAP_CONSENT_KEY);
     localStorage.removeItem(MAP_KEY_KEY);
+    localStorage.removeItem(INSTALL_TIP_KEY);
   } catch {
     /* nothing kept to clear */
   }

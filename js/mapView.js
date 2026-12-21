@@ -15,7 +15,17 @@ import { $ } from "./ui.js";
 import { PROVIDERS, planStationPrice } from "./stationPrice.js";
 import { rememberedChoices, rememberChoices } from "./consent.js";
 import { distanceText } from "./units.js";
-import { agree, loadFilters, loadKeyOpen, notAgreed, saveFilters, saveKeyOpen, stopMapConsent } from "./mapPrefs.js";
+import {
+  agree,
+  closeInstallTip,
+  installTipClosed,
+  loadFilters,
+  loadKeyOpen,
+  notAgreed,
+  saveFilters,
+  saveKeyOpen,
+  stopMapConsent,
+} from "./mapPrefs.js";
 import * as priceCache from "./priceCache.js";
 import {
   SHOW,
@@ -104,6 +114,10 @@ const keyOf = (s) => `${s.provider}:${s.id}`;
 const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
 const recipients = () => ["osm", ...mapNetworks().map((p) => p.id)];
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const installed = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone;
+// iPadOS Safari says it's a Mac by default; a touch screen gives it away.
+const apple = () =>
+  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // Who the map still needs a yes from before it may send anything.
 const unagreed = () => notAgreed(recipients()).filter((id) => !agreedNow.has(id));
 const isOpen = (opening) => opening === openings && $("mapView").open;
@@ -119,8 +133,7 @@ function open() {
   // Read while the map and the location load, so it costs no wait.
   priceCache.load();
   // An installed app asks to keep its saved prices; a browser tab doesn't, as Firefox would ask the user.
-  if (window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone)
-    navigator.storage?.persist?.().catch(() => {});
+  if (installed()) navigator.storage?.persist?.().catch(() => {});
   $("mapBasis").textContent = `For ${trip().basis}`;
   $("mapView").showModal();
   // The car, gas price or stop may have changed since the map was last open.
@@ -615,6 +628,7 @@ function render(note = "") {
   const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
   $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
+  paintInstallTip();
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
   // A zoom swaps pins and bubbles: focus moves to the same charger's pin or area, else the map.
   const bare = focusKey?.replace(/^area:/, "");
@@ -625,6 +639,16 @@ function render(note = "") {
       elementFor(`area:${bare}`, $("mapBox")) ??
       $("mapBox")
     ).focus({ preventScroll: true });
+}
+
+// iPhones and iPads, in any browser (they share Safari's engine), clear a
+// site's saved data after a week away unless it's on the Home Screen: said
+// once, after prices show, until closed.
+function paintInstallTip() {
+  const tip = $("mapInstallTip");
+  if (!tip) return;
+  const priced = [...entries.values()].some((e) => e.judged && !e.guess);
+  tip.hidden = !priced || !apple() || installed() || installTipClosed();
 }
 
 // Leaflet's keyboard markers are focusable buttons, but Enter only opens its
@@ -811,7 +835,13 @@ function showDetails(entry, { refresh = false } = {}) {
   const at = `${s.lat},${s.lon}`;
   $("mapGoogle").href =
     `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(at)}&travelmode=driving`;
-  $("mapApple").href = `https://maps.apple.com/directions?destination=${at}&mode=driving`;
+  // Android has no Apple Maps app: its own chooser offers every map app it has.
+  const other = $("mapApple");
+  if (/Android/i.test(navigator.userAgent)) {
+    other.textContent = "Other map apps";
+    other.href = `geo:${at}?q=${at}(${encodeURIComponent(`${s.site} ${s.label}`.trim())})`;
+    other.removeAttribute("target");
+  } else other.href = `https://maps.apple.com/directions?destination=${at}&mode=driving`;
   const sheet = $("mapDetail");
   if (!sheet.open) {
     sheet.showModal();
@@ -1073,6 +1103,11 @@ export function initMapView(options) {
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
   $("mapLiveBtn")?.addEventListener("click", checkLive);
+  $("mapInstallTipX")?.addEventListener("click", () => {
+    closeInstallTip();
+    $("mapInstallTip").hidden = true;
+    $("mapHead").focus({ preventScroll: true });
+  });
   if ($("mapKeyBtn")) {
     showKey(loadKeyOpen());
     $("mapKeyBtn").addEventListener("click", () => {
