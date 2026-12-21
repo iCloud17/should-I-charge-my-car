@@ -213,6 +213,11 @@ test("nearby chargers are picked and applied in one sheet", async () => {
   assert.equal(await sheetOpen(), true, "the back arrow goes back to the list, still in the sheet");
   await row.click();
   await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  await page.keyboard.press("Escape");
+  await row.waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(await sheetOpen(), true, "Escape or the Back gesture goes back to the list too, not out of the sheet");
+  await row.click();
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
   await page.click("#shotApplyBtn");
   assert.equal(await sheetOpen(), false, "Apply closes the sheet");
   assert.equal(await isShown(page, "shotUndoBtn"), true, "Undo is offered in the page, by the charger");
