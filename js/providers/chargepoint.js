@@ -568,6 +568,36 @@ export function about(info) {
   };
 }
 
+// What a phone keeps of a charger's info (priceCache.js): its price, shared
+// by every charger with the same one, and the rest of what quote() and
+// about() read. Never what's live: which ports are free, open or closed.
+export function forCache(info) {
+  const ports = Array.isArray(info?.portsInfo?.ports) ? info.portsInfo.ports : [];
+  return {
+    own: {
+      deviceId: info?.deviceId,
+      name: info?.name,
+      timeZone: info?.timeZone,
+      sharedPower: info?.sharedPower,
+      reducedPower: info?.reducedPower,
+      hostName: info?.hostName,
+      accessRestriction: info?.accessRestriction,
+      portsInfo: {
+        ports: ports.map((p) => ({
+          level: p?.level,
+          displayLevel: p?.displayLevel,
+          powerRange: p?.powerRange,
+          parkingAccessibility: p?.parkingAccessibility,
+          connectorList: (p?.connectorList ?? []).map((c) => ({ displayPlugType: c?.displayPlugType })),
+        })),
+      },
+    },
+    shared: info?.stationPrice ?? null,
+  };
+}
+
+export const fromCache = (own, shared) => ({ ...own, stationPrice: shared ?? undefined });
+
 // "Mon–Fri", "Sat, Sun": a set of days in a few words.
 function daysText(days) {
   const idx = days.map((d) => DAYS.indexOf(d)).sort((a, b) => a - b);

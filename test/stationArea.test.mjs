@@ -175,16 +175,30 @@ test("a pin never says it by color alone", () => {
   }
 });
 
-// One charger of each likely-same-price group goes first, nearest group first, then the rest.
-test("lookups color every group before checking the estimates", () => {
-  const at = (id, km, group) => ({ provider: "chargepoint", id, lat: 37 + km / 111, lon: -122, group });
-  const stations = [at("a1", 0.1, "A"), at("a2", 0.2, "A"), at("b1", 0.3, "B"), at("c1", 0.05, "C")];
-  const order = lookupOrder(stations, { lat: 37, lon: -122 }, new Set(), (s) => s.group).map((s) => s.id);
-  assert.deepEqual(order, ["c1", "a1", "b1", "a2"], "one per group nearest first, then the rest");
-  const later = lookupOrder(stations, { lat: 37, lon: -122 }, new Set(["chargepoint:a1"]), (s) => s.group).map(
-    (s) => s.id,
-  );
-  assert.deepEqual(later, ["c1", "b1", "a2"], "a group already started is not started again");
+// One charger per group is looked up, nearest first: unpriced groups, then ones marked free, then out-of-date saved prices.
+test("lookups price each group once, most needed and nearest first", () => {
+  const at = (id, km, group, need = 1) => ({ provider: "chargepoint", id, lat: 37 + km / 111, lon: -122, group, need });
+  const stations = [
+    at("a1", 0.1, "A"),
+    at("a2", 0.2, "A"),
+    at("b1", 0.3, "B"),
+    at("c1", 0.05, "C"),
+    at("f1", 0.01, "F", 2),
+    at("s1", 0.02, "S", 3),
+    at("k1", 0.01, "K", 0),
+  ];
+  const order = (looked) =>
+    lookupOrder(
+      stations,
+      { lat: 37, lon: -122 },
+      new Set(looked),
+      (s) => s.group,
+      (s) => s.need,
+    ).map((s) => s.id);
+  assert.deepEqual(order([]), ["c1", "a1", "b1", "f1", "s1"], "unpriced groups nearest first, then free, then stale");
+  assert.ok(!order([]).includes("a2"), "a group is looked up once, not charger by charger");
+  assert.ok(!order([]).includes("k1"), "a charger with a price isn't looked up again");
+  assert.deepEqual(order(["chargepoint:a1"]), ["c1", "b1", "f1", "s1"], "a group already on its way isn't asked twice");
   assert.notEqual(
     groupOf({ provider: "chargepoint", id: "1" }, {}),
     groupOf({ provider: "chargepoint", id: "2" }, {}),

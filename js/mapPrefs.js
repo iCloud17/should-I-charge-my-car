@@ -3,8 +3,9 @@
 // tiles and each price network). Each in its own localStorage key, never in
 // the prefs, as consent.js does, so a build that has never heard of the map
 // can't write them back. Read back strictly: anything off is the default.
-// No place, charger or price is ever kept.
+// The prices it looked up are kept apart, in priceCache.js.
 
+import { clear as clearPriceCache } from "./priceCache.js";
 import { cleanFilters } from "./stationArea.js";
 
 export const MAP_FILTERS_KEY = "sicc.mapFilters.v1";
@@ -54,6 +55,7 @@ export function agree(ids) {
 }
 
 export function clearMapPrefs() {
+  clearPriceCache();
   try {
     localStorage.removeItem(MAP_FILTERS_KEY);
     localStorage.removeItem(MAP_CONSENT_KEY);

@@ -40,6 +40,7 @@ const REFRESH_FILES = [
   "./js/providers/chargepoint.js",
   "./js/mapView.js",
   "./js/mapPrefs.js",
+  "./js/priceCache.js",
   "./js/stationArea.js",
   "./vendor/leaflet/leaflet.esm.min.js",
   "./vendor/leaflet/leaflet.css",

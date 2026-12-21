@@ -122,7 +122,7 @@ test("the map shows the chargers worth charging at, and the rest on request", as
     "the two chargers side by side share one pin",
   );
   const lookups = sent.chargepoint.filter((u) => u.includes("station/info")).length;
-  assert.equal(lookups, 3, "every charger's own price is checked, the estimate included");
+  assert.equal(lookups, 2, "one lookup per group: the two side-by-side chargers share one");
   assert.ok(
     sent.chargepoint.some((u) => u.includes("map_data")),
     "one map search finds the chargers",
@@ -313,4 +313,27 @@ test("the map shades each green by how cheap it is next to the others", async ()
   assert.ok(cheap.light < middle.light && middle.light < dear.light, "darkest is the cheapest, palest the dearest");
   assert.equal(cheap.text, "rgb(255, 255, 255)", "the dark green keeps white text");
   assert.equal(dear.text, "rgb(0, 0, 0)", "the pale green turns its text black");
+});
+
+// Prices looked up once come back on the next visit without asking again, and Turn off deletes them.
+test("the map keeps the prices it looked up, until turned off", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const first = lookups();
+  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 5000 });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click("#mapOpenBtn");
+  await settled(page);
+  assert.equal(lookups(), first, "the next visit shows the saved prices without asking ChargePoint again");
+  assert.equal((await rows(page)).length, 2, "and they judge the same");
+  await page.click("#mapStopBtn");
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("sicc.priceCache.v1")),
+    null,
+    "turning the map off deletes the saved prices",
+  );
 });

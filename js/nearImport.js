@@ -44,6 +44,7 @@ import {
   rememberChoices,
   clearAll,
 } from "./consent.js";
+import * as priceCache from "./priceCache.js";
 import { syncSheet } from "./sheet.js";
 
 // Finding chargers around the user needs the station-list request to work
@@ -479,14 +480,24 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   run = begin({ handle, kind: fromList ? "nearby" : "link" });
   say(`Asking ${provider.label} for this charger's prices\u2026`);
   let info;
+  let savedAt = null;
   try {
     info = await provider.stationInfo(ref, { signal: run.controller.signal });
+    // Kept for the map and for next time (priceCache.js); always asked live here, at the charger.
+    priceCache.put(provider, ref, info);
   } catch (error) {
     if (!stillMine(run) || !isCurrent(handle)) return;
-    running = null;
-    // The error first, so the sheet stays open from the preview to it.
-    failFor(error, provider);
-    return closePreview({ restoreFocus: false });
+    // No answer: the price this phone saved stands in, dated, if there is one.
+    await priceCache.load();
+    const saved = priceCache.get(provider, ref);
+    if (!stillMine(run) || !isCurrent(handle)) return;
+    if (!saved) {
+      running = null;
+      // The error first, so the sheet stays open from the preview to it.
+      failFor(error, provider);
+      return closePreview({ restoreFocus: false });
+    }
+    ({ info, savedAt } = saved);
   }
   if (!stillMine(run) || !isCurrent(handle)) return;
   running = null;
@@ -502,7 +513,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
     source: {
       track: "near",
       heading: `${name}, from ${provider.label}`,
-      check: "Check these against the charger's screen, then Apply.",
+      check: savedAt
+        ? `${provider.label} didn't answer, so this is the price this phone saved on ${new Date(savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}. Check it against the charger's screen, then Apply.`
+        : "Check these against the charger's screen, then Apply.",
       nothing: `${provider.label} lists no price we can fill. Enter it by hand.`,
       filled: `Filled from ${provider.label}.`,
       kept: `Not listed by ${provider.label}, so kept as you entered`,

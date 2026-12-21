@@ -67,23 +67,24 @@ export const groupOf = (station, provider) => {
   return `${station.provider}:${key ?? `#${station.id}`}`;
 };
 
-// What to look up next: one charger of each group no charger of has been
-// looked up yet, nearest group first, so every pin gets a color soon; then
-// the rest, nearest first, so each estimate is checked. `looked` holds the
-// keys (provider:id) already looked up or on their way.
-export function lookupOrder(stations, center, looked, groupOfStation) {
+// What to look up next: one charger per unit (a likely-same-price group, or
+// a charger alone), nearest first, most needed first. `needOf(s)`: 0 has a
+// price, 1 has none, 2 has none but its map says free, 3 has an out-of-date
+// saved one. A unit with any charger in `looked` (looked up or on its way)
+// waits on that one.
+export function lookupOrder(stations, center, looked, unitOf, needOf) {
   const key = (s) => `${s.provider}:${s.id}`;
-  const near = [...stations].sort((a, b) => kmBetween(center, a) - kmBetween(center, b));
-  const started = new Set(near.filter((s) => looked.has(key(s))).map(groupOfStation));
-  const first = [];
-  for (const s of near) {
-    const g = groupOfStation(s);
-    if (looked.has(key(s)) || started.has(g)) continue;
-    started.add(g);
-    first.push(s);
+  const started = new Set(stations.filter((s) => looked.has(key(s))).map(unitOf));
+  const units = new Map();
+  for (const s of stations) {
+    const need = needOf(s);
+    const u = unitOf(s);
+    if (!need || started.has(u)) continue;
+    const km = kmBetween(center, s);
+    const best = units.get(u);
+    if (!best || need < best.need || (need === best.need && km < best.km)) units.set(u, { s, need, km });
   }
-  const firstKeys = new Set(first.map(key));
-  return [...first, ...near.filter((s) => !looked.has(key(s)) && !firstKeys.has(key(s)))];
+  return [...units.values()].sort((a, b) => a.need - b.need || a.km - b.km).map((u) => u.s);
 }
 
 // Runs `work(item)` over `items`, at most `inFlight` at once and starts

@@ -1,0 +1,134 @@
+// The phone's saved prices (priceCache.js): kept compressed, each price once,
+// never anything live, for 80 to 100 days, at most 50,000 chargers, and gone
+// when cleared. A fresh copy of the module stands in for the next visit.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
+import * as cp from "../js/providers/chargepoint.js";
+
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+let visits = 0;
+const nextVisit = () => import(`../js/priceCache.js?visit=${(visits += 1)}`);
+const DAY = 864e5;
+const NOW = 1_800_000_000_000;
+
+const info = (id, amount = 0.25) => ({
+  deviceId: id,
+  name: ["GARAGE", `STATION ${id}`],
+  hostName: "Owner",
+  accessRestriction: "NONE",
+  openCloseStatus: "open",
+  portsInfo: {
+    ports: [
+      {
+        level: "L2",
+        displayLevel: "AC",
+        statusV2: "available",
+        powerRange: { max: "6.6", unit: "kW" },
+        connectorList: [{ displayPlugType: "J1772", status: "available" }],
+      },
+    ],
+  },
+  stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount, unit: "KWH" } } },
+});
+const ref = (id) => ({ provider: "chargepoint", id: String(id) });
+const stored = () => {
+  const raw = store.get("sicc.priceCache.v1");
+  return JSON.parse(raw.startsWith("z:") ? gunzipSync(Buffer.from(raw.slice(2), "base64")).toString() : raw.slice(2));
+};
+
+// A price saved on one visit is there on the next, compressed, with each different price kept once.
+test("saved prices come back next visit, each price stored once", async () => {
+  store.clear();
+  const first = await nextVisit();
+  await first.load();
+  await first.put(cp, ref(1), info(1), NOW);
+  await first.put(cp, ref(2), info(2), NOW);
+  await first.put(cp, ref(3), info(3, 0.4), NOW);
+  await first.save();
+  assert.match(store.get("sicc.priceCache.v1"), /^z:/, "the saved prices are compressed");
+  assert.equal(Object.keys(stored().p).length, 2, "two chargers with one price share one stored copy");
+  const next = await nextVisit();
+  await next.load();
+  const got = next.get(cp, ref(3), NOW + DAY);
+  assert.equal(got.savedAt, NOW, "it says when the price was checked");
+  assert.equal(got.expired, false, "a day-old price is still good");
+  assert.deepEqual(
+    cp.quote(got.info).read.items,
+    cp.quote(info(3, 0.4)).read.items,
+    "the saved price reads exactly as the live one did",
+  );
+  assert.equal(next.get(cp, ref(9), NOW), null, "a charger never looked up has nothing saved");
+});
+
+// What's live (free ports, open or closed) is never kept: a saved price can't claim a charger is free now.
+test("nothing live is saved", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW);
+  const facts = cp.about(cache.get(cp, ref(1), NOW).info);
+  assert.equal(facts.free, null, "how many ports are free isn't saved");
+  assert.equal(facts.open, null, "nor whether it's open");
+  assert.deepEqual(facts.plugs, ["J1772"], "what the charger is, is");
+  await cache.save();
+});
+
+// Each price lasts 80 to 100 days at random, so a day's lookups don't all run out together; long-forgotten ones go.
+test("a saved price lasts 80 to 100 days, then is dropped a month later", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW, () => 0);
+  await cache.put(cp, ref(2), info(2), NOW, () => 1);
+  assert.equal(cache.get(cp, ref(1), NOW + 79 * DAY).expired, false, "the shortest life is 80 days");
+  assert.equal(cache.get(cp, ref(1), NOW + 81 * DAY).expired, true, "after it, the price is out of date");
+  assert.equal(cache.get(cp, ref(2), NOW + 99 * DAY).expired, false, "the longest is 100 days");
+  await cache.save();
+  const realNow = Date.now;
+  Date.now = () => NOW + 115 * DAY;
+  try {
+    const later = await nextVisit();
+    await later.load();
+    assert.equal(later.get(cp, ref(1), NOW + 115 * DAY), null, "35 days past its life, a price is dropped");
+    assert.equal(later.get(cp, ref(2), NOW + 115 * DAY).expired, true, "within a month past, it's kept to show");
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+// Past 50,000 chargers, the ones looked at longest ago go first.
+test("at the cap, the least recently seen are dropped", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  for (let i = 0; i < 50000; i += 1) await cache.put(cp, ref(i), info(i), NOW + i);
+  cache.get(cp, ref(0), NOW + 60000);
+  await cache.put(cp, ref(50000), info(50000), NOW + 70000);
+  assert.ok(cache.get(cp, ref(0), NOW + 70001), "a charger just looked at again stays");
+  assert.equal(cache.get(cp, ref(1), NOW + 70001), null, "the one seen longest ago is dropped");
+  assert.ok(cache.get(cp, ref(50000), NOW + 70001), "the newest stays");
+  await cache.save();
+  assert.ok(Object.keys(stored().c).length <= 50000, "no more than 50,000 chargers are kept");
+});
+
+// Clearing deletes every saved price, on the phone and in memory.
+test("clearing deletes the saved prices", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW);
+  await cache.save();
+  cache.clear();
+  assert.equal(store.has("sicc.priceCache.v1"), false, "nothing is left on the phone");
+  assert.equal(cache.get(cp, ref(1), NOW), null, "nor in memory");
+  const next = await nextVisit();
+  await next.load();
+  assert.equal(next.get(cp, ref(1), NOW), null, "and the next visit starts empty");
+});

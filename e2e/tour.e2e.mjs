@@ -174,6 +174,31 @@ test("a pasted station link fills the rate and can be undone", async () => {
   assert.equal(await val(page, "yourRate"), "0.4", "undo puts the typed rate back");
 });
 
+// When ChargePoint doesn't answer, a price this phone saved before stands in, and says it's a saved one.
+test("a pasted station link falls back to the saved price when ChargePoint doesn't answer", async () => {
+  const { ctx, page } = await app.open();
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await pasteStation(ctx, page, station());
+  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 5000 });
+  await ctx.unroute("https://mc-*.chargepoint.com/**");
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
+    route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "busy" }),
+  );
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "https://driver.chargepoint.com/stations/1");
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await page.click("#nearAskYes");
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  assert.match(
+    await text(page, "sheetStatusText"),
+    /ChargePoint didn't answer, so this is the price this phone saved on/,
+    "the saved price is offered, and says it is one",
+  );
+});
+
 // A nearby charger is picked, checked and applied in one sheet over the page, which closes back to the page.
 test("nearby chargers are picked and applied in one sheet", async () => {
   const { ctx, page } = await app.open();

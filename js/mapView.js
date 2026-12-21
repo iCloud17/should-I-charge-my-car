@@ -16,6 +16,7 @@ import { PROVIDERS, planStationPrice } from "./stationPrice.js";
 import { rememberedChoices, rememberChoices } from "./consent.js";
 import { distanceText } from "./units.js";
 import { agree, loadFilters, notAgreed, saveFilters, stopMapConsent } from "./mapPrefs.js";
+import * as priceCache from "./priceCache.js";
 import {
   SHOW,
   factLines,
@@ -62,7 +63,8 @@ let L = null; // Leaflet, loaded on first open
 let map = null;
 let pinLayer = null;
 let filters = loadFilters();
-const entries = new Map(); // provider:id -> { station, provider, group, info, plan, judged, estimated, from }
+// provider:id -> { station, provider, group, info, checkedAt, liveAt, stale, plan, judged, estimated, from }
+const entries = new Map();
 const groups = new Map(); // group -> { lead, sig, varies }
 const looking = new Set(); // provider:id looked up or on the way
 let run = null; // { controller, center }
@@ -107,6 +109,11 @@ const say = (text) => {
 function open() {
   openings += 1;
   sheetLookups = new AbortController();
+  // Read while the map and the location load, so it costs no wait.
+  priceCache.load();
+  // An installed app asks to keep its saved prices; a browser tab doesn't, as Firefox would ask the user.
+  if (window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone)
+    navigator.storage?.persist?.().catch(() => {});
   $("mapBasis").textContent = `For ${trip().basis}`;
   $("mapView").showModal();
   // The car, gas price or stop may have changed since the map was last open.
@@ -128,7 +135,7 @@ function showAsk(ids) {
       `to find chargers and their prices, this sends the map's area (to about 100 m) and the chargers' numbers to ${networks.map((p) => p.servers ?? p.recipient).join(" and ")}`,
     );
   $("mapAskText").textContent =
-    `To show the map, ${parts.join("; and ")}. Only while the map is open. ${[...new Set(networks.map((p) => p.area).filter(Boolean))].join(", ")} only.`;
+    `To show the map, ${parts.join("; and ")}. Only while the map is open. Prices it finds are kept on this device for up to 90 days, so they show at once next time; Turn off the price map deletes them. ${[...new Set(networks.map((p) => p.area).filter(Boolean))].join(", ")} only.`;
   $("mapAsk").hidden = false;
   $("mapBody").hidden = true;
   $("mapAskYes").focus();
@@ -305,6 +312,10 @@ async function search() {
       found.push(entries.get(key).station);
     }
   });
+  await priceCache.load();
+  if (run !== mine) return;
+  const saved = found.map((s) => entries.get(keyOf(s))).filter(hydrate);
+  for (const e of saved) spreadEstimate(e);
   drawClusters(clusters);
   if (answers.every((a) => a.status === "rejected")) {
     const busy = answers.some((a) => a.reason?.kind === "busy");
@@ -319,11 +330,34 @@ async function search() {
   await price(found, center, PER_SEARCH, note);
 }
 
+// A charger's price saved on this phone, used as is; true when there was one.
+function hydrate(entry) {
+  if (entry.info) return false;
+  const saved = priceCache.get(entry.provider, entry.station);
+  if (!saved) return false;
+  Object.assign(entry, { info: saved.info, checkedAt: saved.savedAt, stale: saved.expired });
+  judgeEntry(entry);
+  return true;
+}
+
+// How much a charger needs a lookup (lookupOrder): it has a price, has none,
+// has none but its map says free, or has an out-of-date saved one.
+function needOf(s) {
+  const e = entries.get(keyOf(s));
+  if (e.judged && !e.guess) return e.stale ? 3 : 0;
+  return e.station.free ? 2 : 1;
+}
+// A group's chargers share a lookup, unless one turned out different.
+const unitOf = (s) => {
+  const e = entries.get(keyOf(s));
+  return groups.get(e.group)?.varies ? keyOf(s) : e.group;
+};
+
 // Looks up to `budget` of `stations`, each network at its own pace; a busy
 // network stops only its own lookups.
 async function price(stations, center, budget, note = "") {
   const mine = run;
-  const order = lookupOrder(stations, center, looking, (s) => entries.get(keyOf(s)).group).slice(0, budget);
+  const order = lookupOrder(stations, center, looking, unitOf, needOf).slice(0, budget);
   if (!order.length) {
     say(note.trim());
     return render(note);
@@ -358,7 +392,7 @@ async function price(stations, center, budget, note = "") {
   // Claimed but never started (busy): free for the next one.
   for (const s of order) {
     const e = entries.get(keyOf(s));
-    if (e && !e.info && !e.inflight) looking.delete(keyOf(s));
+    if (e && (!e.info || e.stale) && !e.inflight) looking.delete(keyOf(s));
   }
   render(note);
   say(
@@ -370,8 +404,9 @@ async function price(stations, center, budget, note = "") {
 
 // One charger's own price, asked once: a second call waits on the first.
 // Busy is thrown, for the queue to stop; any other failure leaves it gray.
-function lookUp(entry, signal) {
-  if (entry.info) return Promise.resolve();
+// A saved price is asked again only when out of date, or `force`d live.
+function lookUp(entry, signal, { force = false } = {}) {
+  if (entry.info && !entry.stale && !force) return Promise.resolve();
   if (!entry.inflight) {
     entry.inflight = fetchInfo(entry, signal).finally(() => {
       entry.inflight = null;
@@ -391,6 +426,9 @@ async function fetchInfo(entry, signal) {
   entry.failed = false;
   try {
     entry.info = await entry.provider.stationInfo(entry.station, { signal });
+    const now = Date.now();
+    Object.assign(entry, { checkedAt: now, liveAt: now, stale: false });
+    priceCache.put(entry.provider, entry.station, entry.info);
   } catch (error) {
     looking.delete(key);
     if (error?.kind === "busy") throw error;
@@ -486,7 +524,7 @@ function visibleEntries() {
 function countText() {
   const inView = visibleEntries();
   const shown = inView.filter((e) => shows(e, filters)).length;
-  const unchecked = inView.filter((e) => !e.info).length;
+  const unchecked = inView.filter((e) => needOf(e.station) && needOf(e.station) < 3).length;
   return `${shown} shown \u00b7 ${inView.length - shown} hidden${unchecked ? ` \u00b7 ${unchecked} not checked` : ""}`;
 }
 
@@ -558,7 +596,7 @@ function render(note = "") {
   renderList();
   $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
-  const unchecked = visibleEntries().filter((e) => !e.info && !looking.has(keyOf(e.station))).length;
+  const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
   $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
@@ -886,9 +924,10 @@ function close() {
   $("mapOpenBtn").focus();
 }
 
-// Ends the map's agreement and forgets everything the map looked up.
+// Ends the map's agreement and forgets everything the map looked up, saved prices too.
 function stopSharing() {
   stopMapConsent();
+  priceCache.clear();
   agreedNow.clear();
   entries.clear();
   groups.clear();
