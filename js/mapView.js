@@ -15,7 +15,7 @@ import { $ } from "./ui.js";
 import { PROVIDERS, planStationPrice } from "./stationPrice.js";
 import { rememberedChoices, rememberChoices } from "./consent.js";
 import { distanceText } from "./units.js";
-import { agree, loadFilters, notAgreed, saveFilters, stopMapConsent } from "./mapPrefs.js";
+import { agree, loadFilters, loadKeyOpen, notAgreed, saveFilters, saveKeyOpen, stopMapConsent } from "./mapPrefs.js";
 import * as priceCache from "./priceCache.js";
 import {
   SHOW,
@@ -1064,7 +1064,21 @@ export function initMapView(options) {
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
   $("mapLiveBtn")?.addEventListener("click", checkLive);
+  if ($("mapKeyBtn")) {
+    showKey(loadKeyOpen());
+    $("mapKeyBtn").addEventListener("click", () => {
+      const open = $("mapKeyBtn").getAttribute("aria-expanded") !== "true";
+      showKey(open);
+      saveKeyOpen(open);
+    });
+  }
   return { close, rejudge, reset: stopSharing };
+}
+
+function showKey(open) {
+  $("mapKeyBtn").setAttribute("aria-expanded", String(open));
+  $("mapKeyBtn").textContent = open ? "Hide key" : "Key";
+  $("mapKeyBody").hidden = !open;
 }
 
 function step(by) {

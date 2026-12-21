@@ -10,6 +10,7 @@ import { cleanFilters } from "./stationArea.js";
 
 export const MAP_FILTERS_KEY = "sicc.mapFilters.v1";
 export const MAP_CONSENT_KEY = "sicc.mapConsent.v1";
+export const MAP_KEY_KEY = "sicc.mapKey.v1";
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -36,6 +37,10 @@ function write(key, value) {
 export const loadFilters = () => cleanFilters(readJson(MAP_FILTERS_KEY)?.filters);
 export const saveFilters = (filters) => write(MAP_FILTERS_KEY, { filters: cleanFilters(filters) });
 
+// Whether the map's key is open: open until the user hides it.
+export const loadKeyOpen = () => readJson(MAP_KEY_KEY)?.open !== false;
+export const saveKeyOpen = (open) => write(MAP_KEY_KEY, { open: Boolean(open) });
+
 // The ids (of `ids`) the user has not agreed to yet for the map. A network
 // added in a later release is in this list until asked about on its own.
 export function notAgreed(ids) {
@@ -59,6 +64,7 @@ export function clearMapPrefs() {
   try {
     localStorage.removeItem(MAP_FILTERS_KEY);
     localStorage.removeItem(MAP_CONSENT_KEY);
+    localStorage.removeItem(MAP_KEY_KEY);
   } catch {
     /* nothing kept to clear */
   }

@@ -389,3 +389,23 @@ test("a group price says where it came from, and can be checked live once a minu
   assert.match(await text(page, "mapDetailSourceText"), /check again in a minute/, "a second check right away waits");
   assert.equal(asked(12), 1, "and sends nothing");
 });
+
+// The key is open the first time, and stays the way the user left it.
+test("the map's key starts open and remembers being hidden", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal(await isShown(page, "mapKeyBody"), true, "the key is open the first time");
+  assert.match(await text(page, "mapKeyBody"), /Worth it.*Toss-up.*Use gas.*Not checked/s, "it names every pin");
+  await page.click("#mapKeyBtn");
+  assert.equal(await isShown(page, "mapKeyBody"), false, "Hide key hides it");
+  assert.equal(await page.getAttribute("#mapKeyBtn", "aria-expanded"), "false", "and says so to a screen reader");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click("#mapOpenBtn");
+  await settled(page);
+  assert.equal(await isShown(page, "mapKeyBody"), false, "it stays hidden next time");
+  await page.click("#mapKeyBtn");
+  assert.equal(await isShown(page, "mapKeyBody"), true, "and opens again with one tap");
+});

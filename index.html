@@ -647,6 +647,18 @@
         <div class="map-box" id="mapBox" role="region" aria-label="Map of chargers. The chargers shown are also listed below the map."></div>
         <button type="button" class="map-fab" id="mapFilterBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg><span id="mapFilterBtnText">Worth it</span></button>
         <button type="button" class="map-search" id="mapSearchBtn" hidden>Search here</button>
+        <div class="map-key" id="mapKey">
+          <button type="button" class="map-key__btn" id="mapKeyBtn" aria-expanded="true" aria-controls="mapKeyBody">Hide key</button>
+          <div class="map-key__body" id="mapKeyBody">
+            <ul class="map-key__list">
+              <li><span class="map-pin map-pin--worth" aria-hidden="true">&#x2713;</span> Worth it</li>
+              <li><span class="map-pin map-pin--close" aria-hidden="true">&#x2248;</span> Toss-up</li>
+              <li><span class="map-pin map-pin--gas" aria-hidden="true">&#x2715;</span> Use gas</li>
+              <li><span class="map-pin map-pin--none" aria-hidden="true">&hellip;</span> Not checked</li>
+            </ul>
+            <p class="map-key__note">Darker green: cheaper. Darker red: pricier.</p>
+          </div>
+        </div>
       </div>
       <p class="hint map-view__status" id="mapStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       <p class="map-view__count"><span id="mapCount"></span> <button type="button" class="link" id="mapShowAllBtn">Show all</button> <button type="button" class="link" id="mapMoreBtn" hidden>Check more prices</button></p>
