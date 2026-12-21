@@ -1,4 +1,4 @@
-// The place search Worker, published by hand: cd worker && npm run deploy
+// The place search Worker, published by .github/workflows/deploy.yml on every push to main.
 {
   "name": "places",
   "main": "index.js",

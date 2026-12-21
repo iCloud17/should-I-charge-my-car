@@ -83,13 +83,13 @@ Pull requests run all of these in CI (`.github/workflows/check.yml`), and a
 push to `main` deploys only after they pass.
 
 The map's place search goes through a small Cloudflare Worker in `worker/`
-(its own Wrangler, pinned in `worker/package.json`). It is published by hand,
-not by CI:
+(its own Wrangler, pinned in `worker/package.json`). A push to `main` publishes
+it after the checks pass, using the repo's `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` secrets. To try it locally:
 
 ```sh
 cd worker && npm ci   # install Wrangler
-npm run dev           # run it locally on http://127.0.0.1:8787
-npm run deploy        # publish it (after `npx wrangler login` once)
+npm run dev           # run it on http://127.0.0.1:8787, no login needed
 ```
 
 ## Tech
