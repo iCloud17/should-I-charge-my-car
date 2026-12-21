@@ -227,3 +227,23 @@ test("a long run of lookups is saved as it goes", async (t) => {
     globalThis.CompressionStream = compress;
   }
 });
+
+// A save the phone refuses (storage full) leaves no older copy behind to bring back older prices.
+test("a refused save drops the older copy", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW);
+  await cache.save();
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  try {
+    await cache.put(cp, ref(1), info(1, 0.8), NOW + DAY);
+    await cache.save();
+  } finally {
+    globalThis.localStorage.setItem = setItem;
+  }
+  assert.equal(store.has("sicc.priceCache.v1"), false, "the older price isn't left to come back next visit");
+});

@@ -23,6 +23,7 @@ let prices = new Map(); // price id -> shared
 let byText = new Map(); // a price's JSON -> its id, to store each once
 let nextId = 0;
 let timer = null;
+let saves = 0;
 // Bumped by clear(), so a read still under way can't bring cleared prices back.
 let generation = 0;
 
@@ -98,17 +99,23 @@ function prune() {
     }
 }
 
-// Writes now; a full or refused store just isn't saved, and the app goes on.
+// Writes now, unless cleared meanwhile or a newer save started. A full or
+// refused store drops the older copy, which would bring back older prices.
 export async function save() {
   clearTimeout(timer);
   timer = null;
   const mine = generation;
+  const turn = ++saves;
   const text = JSON.stringify({ v: 1, c: Object.fromEntries(chargers), p: Object.fromEntries(prices) });
   try {
     const value = typeof CompressionStream === "function" ? `z:${await gzip(text)}` : `j:${text}`;
-    if (mine === generation) localStorage.setItem(PRICE_CACHE_KEY, value);
+    if (mine === generation && turn === saves) localStorage.setItem(PRICE_CACHE_KEY, value);
   } catch {
-    /* not saved: looked up again next time */
+    try {
+      localStorage.removeItem(PRICE_CACHE_KEY);
+    } catch {
+      /* nothing kept to drop */
+    }
   }
 }
 
