@@ -20,6 +20,7 @@ const REFRESH_FILES = [
   "./js/myCarsUi.js",
   "./js/ui.js",
   "./js/cardUi.js",
+  "./js/chargeResult.js",
   "./js/theme.js",
   "./js/analytics.js",
   "./js/editorRows.js",

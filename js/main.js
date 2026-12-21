@@ -1,6 +1,7 @@
 // main.js - wire inputs → calc → render. Persist to localStorage.
 
-import { breakevenKwhPrice, chargeCurve, verdict, rateAtTime, rateAtElapsed } from "./calc.js";
+import { verdict } from "./calc.js";
+import { chargeResult } from "./chargeResult.js";
 import * as U from "./units.js";
 import {
   loadPrefs,
@@ -76,14 +77,11 @@ import {
 import { $, parseNum, money, describedByWith } from "./ui.js";
 import * as UI from "./ui.js";
 import {
-  cardFor,
   advancedFor,
-  inclusionNote,
   numText,
   chargeForReadout,
   chargeForSlider,
   rememberedChargeFor,
-  effectivePerKwh,
   speedSummary,
 } from "./cardUi.js";
 import * as Card from "./cardUi.js";
@@ -128,15 +126,7 @@ const batteryForDisplay = (v) => (batteryLive ? BATTERY.batteryForDisplay(v) : v
 const batteryToCanonical = (v) => (batteryLive ? BATTERY.batteryToCanonical(v) : v);
 
 // Newer exports are read with fallbacks: a named import that a stale cached
-// cardUi.js, myCars.js or ui.js lacks would stop the app from starting.
-const bestValueTip = Card.bestValueTip || (() => null);
-// An older cardUi.js: the minimum and maximum still bill.
-const chargerLimits =
-  Card.chargerLimits ||
-  ((minCost, maxCost, noted) =>
-    minCost > 0 || maxCost > 0 || noted
-      ? { ...noted, min: minCost > 0 ? minCost : null, max: maxCost > 0 ? maxCost : null }
-      : null);
+// myCars.js or ui.js lacks would stop the app from starting.
 const carEditPatch = MyCars.carEditPatch || ((_saved, _field, inputs) => inputs);
 const shownCarNumbers =
   MyCars.shownCarNumbers ||
@@ -217,7 +207,6 @@ function render() {
   // Read once, so the price and the note cannot land either side of a minute.
   const nowMin = nowMinutes();
 
-  const be = breakevenKwhPrice({ gasPrice: m.gasPrice, mpg: m.mpg, miPerKwh: m.miPerKwh });
   const card = $("resultCard");
   const headline = $("headline");
   const sub = $("subline");
@@ -227,75 +216,6 @@ function render() {
   const worthTip = $("worthTip");
   const detailLine = $("detailLine");
 
-  // The one active pricing model becomes rateOf: tod by clock time from now,
-  // dur by elapsed charging time, flat a single rate. The time fee goes on top.
-  const timeTiers = readTimeFee(prefs.currency);
-  const hasTimeTiers = timeTiers.some((t) => t.perHour > 0); // a $0/hr row alone is no fee
-  const taxRate = readTaxRate();
-  const hasTax = taxRate > 0;
-  let rateOf = null,
-    schedule = null,
-    hasRate = false,
-    startClockMin = 0,
-    durTiers = null;
-  if (rateMode === "tod") {
-    schedule = readSchedule(prefs.currency);
-    if (schedule.length) {
-      rateOf = (clock) => rateAtTime(schedule, clock);
-      hasRate = true;
-      startClockMin = nowMin;
-    }
-  } else if (rateMode === "dur") {
-    durTiers = readDurationTiers(prefs.currency);
-    if (durTiers.length) {
-      rateOf = (_clock, elapsed) => rateAtElapsed(durTiers, elapsed);
-      hasRate = true;
-    }
-  }
-  if (!rateOf) {
-    // Only flat mode reads the price field (hidden in the other modes), so tod
-    // or dur with no rows yet has no price and shows the break-even prompt.
-    if (rateMode === "flat") hasRate = Number.isFinite(m.yourRate) && m.yourRate >= 0;
-    rateOf = () => (hasRate ? m.yourRate : 0);
-  }
-
-  // Cap to the car's onboard charger here, at the point of use. m.powerKw stays
-  // raw so the stored value never ratchets down and loses what the user typed.
-  const drawKw = chargeDrawKw(m.powerKw, ceilingCar());
-
-  // Where the energy rate changes, so the curve bills each change at its minute.
-  const rateChangeMin = durTiers ? durTiers.map((t) => t.start) : [];
-  const rateChangeClock = schedule ? schedule.map((p) => p.start) : [];
-  const limits = chargerLimits(m.minCost, m.maxCost, priceNotes.limits);
-  const minTotal = limits?.min ?? 0;
-  const maxTotal = limits?.max ?? Infinity;
-  const curveArgs = {
-    batteryKwh: m.batteryKwh,
-    startPct: m.startPct,
-    targetPct: m.targetPct,
-    powerKw: drawKw,
-    rateOf,
-    sessionFee: m.sessionFee,
-    timeTiers,
-    taxRate,
-    breakeven: be,
-    startClockMin,
-    rateChangeMin,
-    rateChangeClock,
-    minTotal,
-    maxTotal,
-  };
-
-  // Full charge first: its duration is the far end of the "charge for" slider.
-  const full = chargeCurve({ ...curveArgs, capMinutes: Infinity });
-  const fullChargeMin = full.fullMinutes;
-
-  // Stopping early changes the price only when it rises with time: a time fee
-  // or by-duration tiers. Otherwise the "Charge for" slider is pointless.
-  const canStopEarly = hasTimeTiers || rateMode === "dur";
-
-  // A per-session minimum or maximum, or a listed price left out of the total,
-  // makes every "stop here" tip unsafe: a stop under the minimum costs more per kWh.
   // A confirmed price stays confirmed only while its rows are unchanged; after a
   // change it is asked about again but never offered for adding (the rows may hold it).
   const changed = (x) => x.confirmed !== undefined && entrySig(x.component) !== x.confirmed;
@@ -307,54 +227,31 @@ function render() {
       ),
     };
   }
-  const missingOpen = (priceNotes.missing ?? []).filter((x) => !x.done);
 
-  // The longest charge that still beats gas, and whether even a short one loses.
-  const worthLimitMin = !limits && !missingOpen.length && canStopEarly && full.everWorth ? full.worthLimitMin : null;
-  const fullNotWorth = !limits && !missingOpen.length && canStopEarly && !full.everWorth;
-
-  // The partial charge that saves the most vs gas, all-in; cardUi.js owns the rule.
-  const vFull = verdict(full.effectivePerKwh, be);
-  const tip =
-    limits || missingOpen.length
-      ? null
-      : bestValueTip({
-          full,
-          curveArgs,
-          m,
-          units: prefs.units,
-          cur,
-          breakeven: be,
-          rateMode,
-          hasTimeTiers,
-          worthLimitMin,
-        });
-  // Suggest the partial charge when the full one is not a clear win but the stop is.
-  const showBriefly = !!(tip && vFull !== "worth");
-
-  // The slider's stop if the user moved it, else the full charge. A Charge
-  // briefly card shows the full charge's cost; its tip prices the stop.
-  let cap = Infinity;
-  if (canStopEarly && capTouched && Number.isFinite(chargeCapMin) && chargeCapMin < fullChargeMin - 0.5)
-    cap = chargeCapMin;
-  const session = cap === Infinity ? full : chargeCurve({ ...curveArgs, capMinutes: cap });
-
-  const showChargeFor = canStopEarly && fullChargeMin > 0;
-  updateChargeSlider(showChargeFor, fullChargeMin, session.minutes, session.soc, hasTimeTiers);
-  ({ capTouched, chargeCapMin } = rememberedChargeFor(showChargeFor, capTouched, chargeCapMin));
-
-  const kwh = session.kwhFromCharger;
-  const timeFee = session.timeFee;
-  const hasTimeFee = timeFee > 0;
-  // With no kWh only the energy rate is judged, so fees are named as left out.
-  const feesLeftOut = !(kwh > 0) && (m.sessionFee > 0 || hasTimeTiers);
-  const hasFees = m.sessionFee > 0 || hasTimeFee || hasTax || feesLeftOut;
-  // One wording for both cards, so they cannot drift apart.
-  const inclNote = inclusionNote(hasTax, m.sessionFee > 0 || hasTimeFee, feesLeftOut);
-
-  const effective = effectivePerKwh({ hasRate, kwh, session, rateOf, startClockMin, taxRate });
-  // A total set by a minimum or maximum is not rate times energy, so quote per kWh.
-  const showEffective = rateMode !== "flat" || hasFees || Boolean(session.limitApplied);
+  // Cap to the car's onboard charger here, at the point of use. m.powerKw stays
+  // raw so the stored value never ratchets down and loses what the user typed.
+  const drawKw = chargeDrawKw(m.powerKw, ceilingCar());
+  const timeTiers = readTimeFee(cur);
+  const r = chargeResult({
+    m,
+    cur,
+    units: prefs.units,
+    rateMode,
+    schedule: rateMode === "tod" ? readSchedule(cur) : [],
+    durTiers: rateMode === "dur" ? readDurationTiers(cur) : [],
+    timeTiers,
+    taxRate: readTaxRate(),
+    drawKw,
+    notedLimits: priceNotes.limits,
+    missingOpen: (priceNotes.missing ?? []).filter((x) => !x.done),
+    // The slider's stop if the user moved it, else the full charge.
+    capMin: capTouched && Number.isFinite(chargeCapMin) ? chargeCapMin : Infinity,
+    carChosen: Boolean(prefs.carId),
+    nowMin,
+  });
+  const { be, session, limits, hasRate, hasTimeTiers, hasTax, timeFee, effective, view } = r;
+  updateChargeSlider(r.showChargeFor, r.full.fullMinutes, session.minutes, session.soc, hasTimeTiers);
+  ({ capTouched, chargeCapMin } = rememberedChargeFor(r.showChargeFor, capTouched, chargeCapMin));
 
   // --- Analytics: categorical funnel + feature usage (each once per session) ---
   if (Number.isFinite(m.mpg) && Number.isFinite(m.miPerKwh)) {
@@ -370,32 +267,6 @@ function render() {
   if (m.maxCost > 0) track("fees-maximum");
   if (hasTimeTiers) track("fees-time");
   if (hasTax) track("fees-tax");
-
-  const view = cardFor({
-    m,
-    be,
-    cur,
-    units: prefs.units,
-    hasRate,
-    session,
-    full,
-    drawKw,
-    effective,
-    showEffective,
-    inclNote,
-    rateMode,
-    schedule,
-    hasTimeTiers,
-    worthLimitMin,
-    fullNotWorth,
-    tip,
-    showBriefly,
-    feesLeftOut,
-    limits,
-    notIncluded: missingOpen,
-    carChosen: Boolean(prefs.carId),
-    now: nowMin,
-  });
 
   // track() is impure, so it stays out of cardFor.
   if (view.counted) {
