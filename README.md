@@ -82,9 +82,19 @@ npm run e2e                                       # browser tests (e2e/), in hea
 Pull requests run all of these in CI (`.github/workflows/check.yml`), and a
 push to `main` deploys only after they pass.
 
+The map's place search goes through a small Cloudflare Worker in `worker/`
+(its own Wrangler, pinned in `worker/package.json`). It is published by hand,
+not by CI:
+
+```sh
+cd worker && npm ci   # install Wrangler
+npm run dev           # run it locally on http://127.0.0.1:8787
+npm run deploy        # publish it (after `npx wrangler login` once)
+```
+
 ## Tech
 
-Vanilla HTML, CSS, and JavaScript (ES modules). No framework, no build, no backend. Installable offline PWA, hostable free on GitHub Pages.
+Vanilla HTML, CSS, and JavaScript (ES modules). No framework, no build, no backend apart from the place search's Worker. Installable offline PWA, hostable free on GitHub Pages.
 
 ### Code layout
 

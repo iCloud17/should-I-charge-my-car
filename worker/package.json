@@ -1,0 +1,14 @@
+{
+  "name": "sicc-places",
+  "private": true,
+  "description": "The place search behind the map's Find button: one line to OpenStreetMap's Nominatim for the whole site.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}
