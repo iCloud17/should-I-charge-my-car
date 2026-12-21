@@ -208,3 +208,22 @@ test("without compression, at most 5,000 chargers are kept", async () => {
     globalThis.CompressionStream = compress;
   }
 });
+
+// A long run of lookups is saved as it goes, so closing the app mid-run keeps what was found.
+test("a long run of lookups is saved as it goes", async (t) => {
+  store.clear();
+  const compress = globalThis.CompressionStream;
+  delete globalThis.CompressionStream;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const cache = await nextVisit();
+    await cache.load();
+    for (let i = 0; i < 4; i += 1) {
+      await cache.put(cp, ref(i), info(i), NOW);
+      t.mock.timers.tick(400);
+    }
+    assert.ok(store.has("sicc.priceCache.v1"), "saved a second after the first price, while more still come");
+  } finally {
+    globalThis.CompressionStream = compress;
+  }
+});
