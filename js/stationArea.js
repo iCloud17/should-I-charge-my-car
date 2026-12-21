@@ -339,6 +339,15 @@ function oklchHex(L, C, H) {
 
 // --- What a charger is ------------------------------------------------------------
 
+// A charger's facts from its looked-up info, with the gaps filled from what
+// its map says, live: a saved price never knows how many ports are free now.
+export function mergeFacts(fromInfo, fromMap) {
+  if (!fromInfo || !fromMap) return fromInfo ?? fromMap ?? null;
+  const known = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length);
+  const keys = Object.keys({ ...fromMap, ...fromInfo });
+  return Object.fromEntries(keys.map((k) => [k, known(fromInfo[k]) ? fromInfo[k] : fromMap[k]]));
+}
+
 // A network's facts (stationPrice.js about()) as the lines the charger's sheet
 // shows, each [icon, text]; a line with nothing known is left out.
 export function factLines(f) {

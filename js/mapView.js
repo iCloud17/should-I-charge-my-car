@@ -20,6 +20,7 @@ import * as priceCache from "./priceCache.js";
 import {
   SHOW,
   factLines,
+  mergeFacts,
   groupOf,
   judge,
   kmBetween,
@@ -65,7 +66,7 @@ let L = null; // Leaflet, loaded on first open
 let map = null;
 let pinLayer = null;
 let filters = loadFilters();
-// provider:id -> { station, provider, group, info, checkedAt, liveAt, stale, plan, judged, estimated, from }
+// provider:id -> { station, provider, group, info, checkedAt, liveAt, stale, plan, judged, guess, from }
 const entries = new Map();
 const groups = new Map(); // group -> { lead, sig, varies }
 const looking = new Set(); // provider:id looked up or on the way
@@ -84,6 +85,9 @@ let sheetLookups = new AbortController();
 // Places found this visit, by what was typed, so the same place isn't asked twice.
 const places = new Map();
 let findingPlace = false;
+// No second live check of a charger within a minute of its last lookup.
+const LIVE_WAIT_MS = 60000;
+let liveTimer = null;
 
 // The charger facts' icons: plug, clock, building, people.
 const FACT_ICONS = {
@@ -317,7 +321,7 @@ async function search() {
   await priceCache.load();
   if (run !== mine) return;
   const saved = found.map((s) => entries.get(keyOf(s))).filter(hydrate);
-  for (const e of saved) spreadEstimate(e);
+  for (const e of saved) spreadGroupPrice(e);
   for (const s of found) {
     const e = entries.get(keyOf(s));
     if (!e.judged && s.free) Object.assign(e, { judged: FREE_GUESS, guess: true });
@@ -445,7 +449,7 @@ async function fetchInfo(entry, signal) {
     return;
   }
   judgeEntry(entry);
-  spreadEstimate(entry);
+  spreadGroupPrice(entry);
   render();
   if (shownKey === key) showDetails(entry, { refresh: true });
 }
@@ -468,15 +472,14 @@ function judgeEntry(entry) {
   const quote = entry.provider.quote(entry.info, { choices: choicesFor(entry.provider) });
   entry.plan = planStationPrice(quote, t.cur, { speedSettable: t.speedSettable });
   entry.judged = judge(entry.plan, entry.station, t);
-  entry.estimated = false;
   entry.guess = false;
   entry.from = null;
   if (entry.judged.state === "choice") askChoice(entry.provider, quote.choices);
 }
 
-// A group's first price colors the rest of it as an estimate, until each is
-// checked; one that turns out different takes the estimates away.
-function spreadEstimate(entry) {
+// A group's first price is its chargers' price (the sheet says whose); one
+// that turns out different takes it away from the rest, to be checked alone.
+function spreadGroupPrice(entry) {
   const g = groups.get(entry.group) ?? { lead: null, sig: null, varies: false };
   groups.set(entry.group, g);
   const sig = priceSig(entry.plan);
@@ -487,9 +490,8 @@ function spreadEstimate(entry) {
     const lead = entries.get(g.lead);
     if (g.varies || !lead?.judged) {
       const guess = Boolean(other.station.free);
-      Object.assign(other, { judged: guess ? FREE_GUESS : null, guess, estimated: false, from: null });
-    } else
-      Object.assign(other, { judged: lead.judged, plan: lead.plan, guess: false, estimated: true, from: lead.station });
+      Object.assign(other, { judged: guess ? FREE_GUESS : null, guess, from: null });
+    } else Object.assign(other, { judged: lead.judged, plan: lead.plan, guess: false, from: lead.station });
   }
 }
 
@@ -498,7 +500,7 @@ function spreadEstimate(entry) {
 function rejudge() {
   groups.clear();
   for (const e of entries.values()) if (e.info) judgeEntry(e);
-  for (const e of entries.values()) if (e.info) spreadEstimate(e);
+  for (const e of entries.values()) if (e.info) spreadGroupPrice(e);
   render();
 }
 
@@ -541,7 +543,7 @@ function countText() {
 function pinElement(entry, here = 1, shade = null) {
   const pin = pinOf(entry);
   const el = document.createElement("span");
-  el.className = `map-pin map-pin--${pin.tone}${entry.estimated ? " map-pin--estimated" : ""}${entry.station.limited ? " map-pin--limited" : ""}`;
+  el.className = `map-pin map-pin--${pin.tone}${entry.station.limited ? " map-pin--limited" : ""}`;
   if (shade) {
     el.style.setProperty("--pin", shade.fill);
     el.style.color = shade.text;
@@ -564,7 +566,7 @@ function pinElement(entry, here = 1, shade = null) {
 function spoken(entry) {
   const s = entry.station;
   const pin = pinOf(entry);
-  return `${s.site}${s.label ? ` ${s.label}` : ""}, ${pin.say}${entry.estimated ? ", estimated" : ""}${s.limited ? ", not open to everyone" : ""}`;
+  return `${s.site}${s.label ? ` ${s.label}` : ""}, ${pin.say}${s.limited ? ", not open to everyone" : ""}`;
 }
 
 // The pin or row for a charger, found by key, to keep or give back focus.
@@ -636,15 +638,12 @@ function onActivate(marker, act) {
 }
 
 // Each color's pins on screen, shaded by how they compare: greens and ambers
-// darker the cheaper, reds darker the pricier. Estimates keep the usual shade
-// until checked.
+// darker the cheaper, reds darker the pricier.
 function shadesOnScreen(pins) {
   const view = map.getBounds();
   const shades = new Map();
   for (const tone of ["worth", "close", "gas"]) {
-    const mine = pins.filter(
-      (e) => !e.estimated && pinOf(e).tone === tone && view.contains([e.station.lat, e.station.lon]),
-    );
+    const mine = pins.filter((e) => pinOf(e).tone === tone && view.contains([e.station.lat, e.station.lon]));
     const at = spreadShades(mine.map((e) => (tone === "gas" ? -rank(e) : rank(e))));
     mine.forEach((e, i) => {
       shades.set(e, shadeOf(tone, at[i]));
@@ -758,7 +757,7 @@ function showDetails(entry, { refresh = false } = {}) {
   // A page from before the facts list has no place for it.
   const facts = $("mapDetailFacts");
   if (facts) {
-    const lines = factLines(entry.info ? entry.provider.about?.(entry.info) : null);
+    const lines = factLines(mergeFacts(entry.info ? entry.provider.about?.(entry.info) : null, s.facts));
     facts.replaceChildren(
       ...lines.map(([icon, text]) => {
         const li = document.createElement("li");
@@ -771,11 +770,16 @@ function showDetails(entry, { refresh = false } = {}) {
     );
     facts.hidden = !lines.length;
   }
+  paintSource(entry);
+  const priced = j && !entry.guess;
   const notes = [];
-  if (!entry.info && !entry.failed) notes.push("Checking this charger's price\u2026");
+  if (!priced && !entry.failed)
+    notes.push(
+      entry.guess
+        ? "Marked free on its network's map; checking its full price\u2026"
+        : "Checking this charger's price\u2026",
+    );
   if (entry.failed) notes.push("Its price couldn't be checked. Try again in a minute.");
-  if (entry.estimated && entry.from)
-    notes.push(`Estimated from ${entry.from.site} ${entry.from.label}, nearby; checking this one\u2026`);
   if (j?.state === "none" && j.reason) notes.push(j.reason);
   if (j?.state === "choice") notes.push("Answer how you pay, above the map, to see this price.");
   if (s.limited) notes.push("Its network marks it as not open to everyone.");
@@ -809,8 +813,9 @@ function showDetails(entry, { refresh = false } = {}) {
     sheet.showModal();
     $("mapDetailTitle").focus();
   } else if (!refresh) $("mapDetailTitle").focus();
-  // A tapped charger is looked up now, ahead of the queue; a queued lookup then finds it done.
-  if (!refresh && !entry.info) {
+  // A tapped charger with no price is looked up now, ahead of the queue; a
+  // group or saved price stands, and the live check is one tap away.
+  if (!refresh && !priced) {
     const signal = run?.controller.signal ?? sheetLookups.signal;
     lookUp(entry, signal).catch(() => {
       if (shownKey === keyOf(s)) {
@@ -819,6 +824,53 @@ function showDetails(entry, { refresh = false } = {}) {
       }
     });
   }
+}
+
+// Where the price came from and how old it is, with the live check, which
+// waits a minute after any lookup of the same charger.
+function paintSource(entry) {
+  const box = $("mapDetailSource");
+  if (!box) return;
+  const btn = $("mapLiveBtn");
+  box.hidden = !entry.judged || entry.guess;
+  if (entry.inflight) return;
+  btn.removeAttribute("aria-busy");
+  $("mapDetailSourceText").textContent = sourceText(entry);
+  const wait = entry.liveAt ? entry.liveAt + LIVE_WAIT_MS - Date.now() : 0;
+  btn.setAttribute("aria-disabled", String(wait > 0));
+  clearTimeout(liveTimer);
+  if (wait > 0) liveTimer = setTimeout(() => btn.setAttribute("aria-disabled", "false"), wait);
+}
+
+function sourceText(entry) {
+  const lead = entry.from ? entries.get(keyOf(entry.from)) : entry;
+  const same = entry.from ? `Same price as ${entry.from.label || entry.from.site} (same site, plug and power). ` : "";
+  if (lead?.liveAt) {
+    const min = Math.round((Date.now() - lead.liveAt) / 60000);
+    return `${same}Live price, checked ${min < 1 ? "just now" : `${min} min ago`}.`;
+  }
+  if (!lead?.checkedAt) return same.trim();
+  const days = Math.floor((Date.now() - lead.checkedAt) / 864e5);
+  const date = new Date(lead.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const ago = days < 1 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`;
+  return `${same}Saved price, checked ${date} (${ago}).`;
+}
+
+async function checkLive() {
+  const entry = entries.get(shownKey);
+  if (!entry || entry.inflight) return;
+  if (entry.liveAt && Date.now() - entry.liveAt < LIVE_WAIT_MS) {
+    $("mapDetailSourceText").textContent = `${sourceText(entry)} You can check again in a minute.`;
+    return;
+  }
+  $("mapLiveBtn").setAttribute("aria-busy", "true");
+  $("mapDetailSourceText").textContent = "Checking the live price\u2026";
+  try {
+    await lookUp(entry, sheetLookups.signal, { force: true });
+  } catch {
+    entry.failed = true;
+  }
+  if (shownKey === keyOf(entry.station)) showDetails(entry, { refresh: true });
 }
 
 // The calculator's result card, drawn from the same view value.
@@ -1011,6 +1063,7 @@ export function initMapView(options) {
     (elementFor(key, $("mapList")) ?? elementFor(key, $("mapBox")) ?? $("mapHead")).focus({ preventScroll: true });
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
+  $("mapLiveBtn")?.addEventListener("click", checkLive);
   return { close, rejudge, reset: stopSharing };
 }
 

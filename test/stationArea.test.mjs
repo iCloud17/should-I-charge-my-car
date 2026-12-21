@@ -14,6 +14,7 @@ import {
   groupOf,
   judge,
   lookupOrder,
+  mergeFacts,
   mergeNear,
   networkFilters,
   pinOf,
@@ -428,4 +429,16 @@ test("a charger's facts become the sheet's lines", () => {
     "unknown lines are left out, not guessed",
   );
   assert.deepEqual(factLines(null), [], "no facts yet, no lines");
+});
+
+// A saved price's details are kept, and the map's live word on free ports fills the gap.
+test("a charger's facts come from its price lookup, with the map's live ones filling gaps", () => {
+  const fromInfo = { ports: 2, plugs: ["J1772"], levels: ["Level 2"], kw: 6.6, free: null, owner: "Owner", open: null };
+  const fromMap = { ports: 2, plugs: [], levels: [], kw: 7.2, free: 1, owner: "", open: null };
+  const merged = mergeFacts(fromInfo, fromMap);
+  assert.equal(merged.kw, 6.6, "the looked-up power wins over the map's");
+  assert.equal(merged.free, 1, "how many are free now comes from the map, live");
+  assert.deepEqual(merged.levels, ["Level 2"], "a level only the lookup knows is kept");
+  assert.equal(merged.owner, "Owner", "and who runs it");
+  assert.equal(mergeFacts(null, fromMap), fromMap, "a charger not looked up says what its map says");
 });

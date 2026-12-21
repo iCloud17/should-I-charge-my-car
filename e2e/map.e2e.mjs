@@ -358,3 +358,34 @@ test("chargers marked free are shown free at once and checked last", async () =>
     "and it shows as free",
   );
 });
+
+// A charger priced by its group says whose price it is; the live check asks for it alone, at most once a minute.
+test("a group price says where it came from, and can be checked live once a minute", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  const asked = (id) => sent.chargepoint.filter((u) => u.includes(`station/info?deviceId=${id}`)).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal(asked(12), 0, "the second charger of the group isn't looked up");
+  await page.locator("#mapList .map-row", { hasText: "STATION 2" }).click();
+  await page.locator("#mapDetailSource").waitFor({ state: "visible" });
+  assert.match(
+    await text(page, "mapDetailSourceText"),
+    /Same price as STATION 1 \(same site, plug and power\)\. Live price, checked just now\./,
+    "the sheet says whose price it shows, and how fresh",
+  );
+  assert.equal(asked(12), 0, "opening it asks nothing");
+  await page.click("#mapLiveBtn");
+  await page.waitForFunction(() => /^Live price/.test(document.querySelector("#mapDetailSourceText").textContent));
+  assert.equal(asked(12), 1, "the live check asks for this charger");
+  assert.equal(
+    await page.getAttribute("#mapLiveBtn", "aria-disabled"),
+    "true",
+    "right after, the button shows it must wait",
+  );
+  // Forced: a test browser won't tap an aria-disabled button, though a person can, and is told why.
+  await page.click("#mapLiveBtn", { force: true });
+  assert.match(await text(page, "mapDetailSourceText"), /check again in a minute/, "a second check right away waits");
+  assert.equal(asked(12), 1, "and sends nothing");
+});
