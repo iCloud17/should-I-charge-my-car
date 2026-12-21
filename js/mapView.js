@@ -18,6 +18,7 @@ import { distanceText } from "./units.js";
 import { agree, loadFilters, notAgreed, saveFilters, stopMapConsent } from "./mapPrefs.js";
 import {
   SHOW,
+  factLines,
   groupOf,
   judge,
   kmBetween,
@@ -79,6 +80,16 @@ let sheetLookups = new AbortController();
 // Places found this visit, by what was typed, so the same place isn't asked twice.
 const places = new Map();
 let findingPlace = false;
+
+// The charger facts' icons: plug, clock, building, people.
+const FACT_ICONS = {
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  now: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  owner:
+    '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  access:
+    '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+};
 
 const keyOf = (s) => `${s.provider}:${s.id}`;
 const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
@@ -693,6 +704,22 @@ function showDetails(entry, { refresh = false } = {}) {
   const note = $("mapDetailNote");
   card.hidden = !j?.result;
   if (j?.result) paintCard(card, j.result.view);
+  // A page from before the facts list has no place for it.
+  const facts = $("mapDetailFacts");
+  if (facts) {
+    const lines = factLines(entry.info ? entry.provider.about?.(entry.info) : null);
+    facts.replaceChildren(
+      ...lines.map(([icon, text]) => {
+        const li = document.createElement("li");
+        li.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${FACT_ICONS[icon]}</svg>`;
+        const span = document.createElement("span");
+        span.textContent = text;
+        li.append(span);
+        return li;
+      }),
+    );
+    facts.hidden = !lines.length;
+  }
   const notes = [];
   if (!entry.info && !entry.failed) notes.push("Checking this charger's price\u2026");
   if (entry.failed) notes.push("Its price couldn't be checked. Try again in a minute.");

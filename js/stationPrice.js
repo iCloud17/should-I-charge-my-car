@@ -23,7 +23,8 @@
 //                                    // about half a mile, the user being at
 //                                    // the charger; km: how far it looked
 //     stationInfo(ref, { signal }) -> info
-//     quote(info, { choices }) -> quote }      // see chargepoint.js quote()
+//     quote(info, { choices }) -> quote,      // see chargepoint.js quote()
+//     about?(info) -> facts }                 // what the charger is: chargepoint.js about()
 //
 // A ref is { provider: id, id }, plus anything the provider needs to find it
 // again. A listed station is a ref with site, label, address, km, powerKw, dc

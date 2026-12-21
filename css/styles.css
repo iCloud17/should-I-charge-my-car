@@ -2370,6 +2370,24 @@ dialog:not([open]) {
   background: #fff;
   color: #475569;
 }
+.map-facts {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.map-facts li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.map-facts svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
 .map-choice {
   margin: 10px 12px 0;
   padding: 10px 12px;

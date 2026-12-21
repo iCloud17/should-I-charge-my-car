@@ -538,6 +538,36 @@ function portsOf(info) {
   };
 }
 
+// What a charger is, from its info, in words any network could give: its
+// ports, plugs, level and power, how many are free right now, whether it's
+// open, who runs it, and who may use it. Anything not given is left out.
+export function about(info) {
+  const ports = Array.isArray(info?.portsInfo?.ports) ? info.portsInfo.ports : [];
+  const levels = { L1: "Level 1", L2: "Level 2", DC: "DC fast" };
+  const kws = ports
+    .map((p) => (/^kw$/i.test(String(p?.powerRange?.unit ?? "")) ? Number(p.powerRange.max) : Number.NaN))
+    .filter((n) => n > 0 && n < 1000);
+  const known = ports.filter((p) => p?.statusV2 || p?.status);
+  const open = text(info?.openCloseStatus).toLowerCase();
+  return {
+    ports: ports.length || null,
+    plugs: [...new Set(ports.flatMap((p) => (p?.connectorList ?? []).map((c) => text(c?.displayPlugType))))].filter(
+      Boolean,
+    ),
+    levels: [...new Set(ports.map((p) => levels[String(p?.level).toUpperCase()]))].filter(Boolean),
+    kw: kws.length ? Math.max(...kws) : null,
+    kwVaries: new Set(kws).size > 1,
+    free:
+      known.length === ports.length && ports.length
+        ? known.filter((p) => (p.statusV2 ?? p.status) === "available").length
+        : null,
+    open: open === "open" ? true : open === "closed" ? false : null,
+    owner: text(info?.hostName).replace(/\s+-\s*|\s*-\s+/g, " - "),
+    everyone: info?.accessRestriction ? info.accessRestriction === "NONE" : null,
+    accessibleParking: ports.some((p) => p?.parkingAccessibility && p.parkingAccessibility !== "NONE") || null,
+  };
+}
+
 // "Mon–Fri", "Sat, Sun": a set of days in a few words.
 function daysText(days) {
   const idx = days.map((d) => DAYS.indexOf(d)).sort((a, b) => a - b);

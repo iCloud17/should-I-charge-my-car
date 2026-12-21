@@ -718,3 +718,62 @@ test("the map search merges the servers' answers", async () => {
     "nothing is sent once the consent is gone",
   );
 });
+
+// A charger's own info says what it is: its plugs, power, how many are free, who runs it.
+test("a charger's info is read into what it is", () => {
+  const port = (status, kw = "6.6") => ({
+    level: "L2",
+    statusV2: status,
+    powerRange: { max: kw, unit: "kW" },
+    parkingAccessibility: "NONE",
+    connectorList: [{ displayPlugType: "J1772" }],
+  });
+  const facts = cp.about({
+    portsInfo: { ports: [port("available"), port("in_use")] },
+    openCloseStatus: "open",
+    hostName: "Santana Row- Federal Realty ",
+    accessRestriction: "NONE",
+  });
+  assert.deepEqual(
+    facts,
+    {
+      ports: 2,
+      plugs: ["J1772"],
+      levels: ["Level 2"],
+      kw: 6.6,
+      kwVaries: false,
+      free: 1,
+      open: true,
+      owner: "Santana Row - Federal Realty",
+      everyone: true,
+      accessibleParking: null,
+    },
+    "two Level 2 J1772 ports, one free, open, run by Santana Row, for everyone",
+  );
+  assert.equal(
+    cp.about({ portsInfo: { ports: [port("available"), {}] } }).free,
+    null,
+    "a port with no status means the count isn't known",
+  );
+  assert.equal(
+    cp.about({ portsInfo: { ports: [port("available", "7.2"), port("available")] } }).kwVaries,
+    true,
+    "ports of different power say so",
+  );
+  assert.deepEqual(
+    cp.about(null),
+    {
+      ports: null,
+      plugs: [],
+      levels: [],
+      kw: null,
+      kwVaries: false,
+      free: null,
+      open: null,
+      owner: "",
+      everyone: null,
+      accessibleParking: null,
+    },
+    "no info is nothing known, not a guess",
+  );
+});

@@ -335,3 +335,39 @@ function oklchHex(L, C, H) {
     )
     .join("")}`;
 }
+
+// --- What a charger is ------------------------------------------------------------
+
+// A network's facts (stationPrice.js about()) as the lines the charger's sheet
+// shows, each [icon, text]; a line with nothing known is left out.
+export function factLines(f) {
+  if (!f) return [];
+  const n = f.ports;
+  const lines = [
+    [
+      "plug",
+      [
+        n && `${n} port${n === 1 ? "" : "s"}`,
+        ...f.plugs,
+        ...f.levels,
+        f.kw && `${f.kwVaries ? "up to " : ""}${f.kw} kW`,
+      ],
+    ],
+    [
+      "now",
+      [
+        f.free != null && n && `${f.free} of ${n} free now`,
+        f.open === true ? "Open" : f.open === false ? "Closed now" : "",
+      ],
+    ],
+    ["owner", [f.owner && `Run by ${f.owner}`]],
+    [
+      "access",
+      [
+        f.everyone === true ? "Open to everyone" : f.everyone === false ? "Not open to everyone" : "",
+        f.accessibleParking && "Accessible parking",
+      ],
+    ],
+  ];
+  return lines.map(([icon, parts]) => [icon, parts.filter(Boolean).join(" \u00b7 ")]).filter(([, text]) => text);
+}

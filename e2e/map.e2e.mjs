@@ -37,7 +37,20 @@ const mapStation = (s) => ({
 const info = (s) => ({
   deviceId: s.id,
   name: ["GARAGE", s.name2],
-  portsInfo: { ports: [{ level: "L2", displayLevel: "AC", powerRange: { max: "6.6", unit: "kW" } }] },
+  portsInfo: {
+    ports: [
+      {
+        level: "L2",
+        displayLevel: "AC",
+        statusV2: "available",
+        powerRange: { max: "6.6", unit: "kW" },
+        connectorList: [{ displayPlugType: "J1772" }],
+      },
+    ],
+  },
+  openCloseStatus: "open",
+  hostName: "Garage Owner",
+  accessRestriction: "NONE",
   sharedPower: false,
   reducedPower: false,
   stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
@@ -128,6 +141,16 @@ test("the map shows the chargers worth charging at, and the rest on request", as
   await page.locator("#mapList .map-row").first().click();
   await page.locator("#mapDetailCard").waitFor({ state: "visible" });
   assert.match(await text(page, "mapDetailCard"), /Charge it/, "the details show the calculator's own card");
+  assert.match(
+    await text(page, "mapDetailFacts"),
+    /1 port · J1772 · Level 2 · 6\.6 kW.*1 of 1 free now · Open.*Run by Garage Owner.*Open to everyone/s,
+    "the details say what the charger is, not only its price",
+  );
+  assert.equal(
+    await page.evaluate(() => document.querySelector("#mapDetail .sheet__body").lastElementChild.className),
+    "map-detail__go",
+    "the directions stay at the very bottom",
+  );
   const google = await page.getAttribute("#mapGoogle", "href");
   assert.match(google, /google\.com\/maps\/dir\/\?api=1&destination=37\.335/, "Google Maps gets the charger's place");
   assert.match(

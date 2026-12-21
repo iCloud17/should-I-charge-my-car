@@ -10,6 +10,7 @@ import { planStationPrice } from "../js/stationPrice.js";
 import {
   cleanFilters,
   DEFAULT_FILTERS,
+  factLines,
   groupOf,
   judge,
   lookupOrder,
@@ -381,4 +382,36 @@ test("every pin shade keeps its text at 4.5:1 or more", () => {
       last = lum(fill);
     }
   }
+});
+
+// The charger's sheet says what it is in a few lines, and leaves out what isn't known.
+test("a charger's facts become the sheet's lines", () => {
+  const facts = {
+    ports: 2,
+    plugs: ["J1772"],
+    levels: ["Level 2"],
+    kw: 6.6,
+    kwVaries: false,
+    free: 0,
+    open: true,
+    owner: "Santana Row - Federal Realty",
+    everyone: true,
+    accessibleParking: null,
+  };
+  assert.deepEqual(
+    factLines(facts),
+    [
+      ["plug", "2 ports \u00b7 J1772 \u00b7 Level 2 \u00b7 6.6 kW"],
+      ["now", "0 of 2 free now \u00b7 Open"],
+      ["owner", "Run by Santana Row - Federal Realty"],
+      ["access", "Open to everyone"],
+    ],
+    "plugs and power, how many are free (none is still a count), who runs it, who may use it",
+  );
+  assert.deepEqual(
+    factLines({ ...facts, ports: 1, kwVaries: true, free: null, open: null, owner: "", everyone: null }),
+    [["plug", "1 port \u00b7 J1772 \u00b7 Level 2 \u00b7 up to 6.6 kW"]],
+    "unknown lines are left out, not guessed",
+  );
+  assert.deepEqual(factLines(null), [], "no facts yet, no lines");
 });
