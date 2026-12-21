@@ -330,14 +330,18 @@ async function search() {
     for (const s of a.value.stations) {
       const provider = networks[i];
       const key = keyOf(s);
-      if (!entries.has(key)) entries.set(key, { station: s, provider, group: groupOf(s, provider) });
-      found.push(entries.get(key).station);
+      // Known: the map's newest word on it (free ports, free to use) replaces the last.
+      if (entries.has(key)) entries.get(key).station = s;
+      else entries.set(key, { station: s, provider, group: groupOf(s, provider) });
+      found.push(s);
     }
   });
   await priceCache.load();
   if (run !== mine) return;
   const saved = found.map((s) => entries.get(keyOf(s))).filter(hydrate);
-  for (const e of saved) spreadGroupPrice(e);
+  // Saved prices, and a priced group's price for its chargers new to this search.
+  const leads = found.map((s) => entries.get(groups.get(entries.get(keyOf(s)).group)?.lead)).filter(Boolean);
+  for (const e of new Set([...saved, ...leads])) spreadGroupPrice(e);
   for (const s of found) {
     const e = entries.get(keyOf(s));
     if (!e.judged && s.free) Object.assign(e, { judged: FREE_GUESS, guess: true });
@@ -503,7 +507,8 @@ function spreadGroupPrice(entry) {
   const g = groups.get(entry.group) ?? { lead: null, sig: null, varies: false };
   groups.set(entry.group, g);
   const sig = priceSig(entry.plan);
-  if (!g.lead) Object.assign(g, { lead: keyOf(entry.station), sig });
+  // The lead's own new price is the group's; another charger's different one splits it.
+  if (!g.lead || g.lead === keyOf(entry.station)) Object.assign(g, { lead: keyOf(entry.station), sig });
   else if (g.sig !== sig) g.varies = true;
   for (const other of entries.values()) {
     if (other.group !== entry.group || other.info) continue;

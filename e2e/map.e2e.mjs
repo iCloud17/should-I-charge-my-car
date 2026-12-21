@@ -536,3 +536,53 @@ test("a failed live check also waits a minute", async () => {
   assert.match(await text(page, "mapDetailSourceText"), /check again in a minute/, "a second try right away waits");
   assert.equal(asked(), 1, "and sends nothing");
 });
+
+// A new price for the charger a group was priced by moves the whole group, not just that charger.
+test("a group follows its lead charger's new price", async () => {
+  const { ctx, page } = await app.open({
+    storage: { ...STORAGE, ...savedPrices([{ station: STATIONS[0], days: 1 }]) },
+  });
+  const now = STATIONS.slice(0, 2).map((s) => ({ ...s, rate: 0.3 }));
+  const sent = await stubbed(ctx, now);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.click("#mapShowAllBtn");
+  const pct = async (name) => (await rows(page)).find((r) => r.includes(name))?.match(/\d+% cheaper/)?.[0];
+  assert.equal(await pct("STATION 2"), await pct("STATION 1"), "at first both show the saved price");
+  const before = await pct("STATION 1");
+  await page.locator("#mapList .map-row", { hasText: "STATION 1" }).click();
+  await page.click("#mapLiveBtn");
+  await page.waitForFunction(() => /^Live price/.test(document.querySelector("#mapDetailSourceText").textContent));
+  await page.click("#mapDetailClose");
+  assert.notEqual(await pct("STATION 1"), before, "the live check found a new price");
+  assert.equal(await pct("STATION 2"), await pct("STATION 1"), "and the rest of its group shows it too");
+  assert.equal(sent.chargepoint.filter((u) => u.includes("deviceId=12")).length, 0, "without a lookup of its own");
+});
+
+// A charger new to a later search takes its group's price, already known, without a lookup of its own.
+test("a charger found later takes its group's known price", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const stations = [STATIONS[0]];
+  const sent = await stubbed(ctx, stations);
+  await ctx.route("https://places.shouldichargemycar.workers.dev/**", (route) =>
+    route.fulfill({
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify([{ lat: AT.latitude, lon: AT.longitude }]),
+    }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  stations.push(STATIONS[1]);
+  await page.fill("#mapPlace", "here");
+  await page.click("#mapPlaceBtn");
+  await page.waitForFunction(() => document.querySelectorAll("#mapList .map-row").length === 2, null, {
+    timeout: 5000,
+  });
+  assert.ok(
+    (await rows(page)).every((r) => /worth it, \d+% cheaper/.test(r)),
+    "the new charger shows its group's price",
+  );
+  assert.equal(sent.chargepoint.filter((u) => u.includes("deviceId=12")).length, 0, "without a lookup of its own");
+});
