@@ -180,7 +180,7 @@ test("a pasted station link falls back to the saved price when ChargePoint doesn
   await pickCar(page, PRIUS);
   await type(page, "gasPrice", "4");
   await pasteStation(ctx, page, station());
-  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 5000 });
+  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 10000 });
   await ctx.unroute("https://mc-*.chargepoint.com/**");
   await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
     route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "busy" }),

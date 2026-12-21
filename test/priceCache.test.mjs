@@ -218,11 +218,11 @@ test("a long run of lookups is saved as it goes", async (t) => {
   try {
     const cache = await nextVisit();
     await cache.load();
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       await cache.put(cp, ref(i), info(i), NOW);
-      t.mock.timers.tick(400);
+      t.mock.timers.tick(1000);
     }
-    assert.ok(store.has("sicc.priceCache.v1"), "saved a second after the first price, while more still come");
+    assert.ok(store.has("sicc.priceCache.v1"), "saved five seconds after the first price, while more still come");
   } finally {
     globalThis.CompressionStream = compress;
   }

@@ -338,7 +338,7 @@ test("the map keeps the prices it looked up, until turned off", async () => {
   await page.click("#mapAskYes");
   await settled(page);
   const first = lookups();
-  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 5000 });
+  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 10000 });
   await page.reload({ waitUntil: "networkidle" });
   await page.click("#mapOpenBtn");
   await settled(page);

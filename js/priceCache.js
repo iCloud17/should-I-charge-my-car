@@ -78,8 +78,9 @@ export async function put(provider, ref, info, now = Date.now(), random = Math.r
   }
   chargers.set(keyOf(provider, ref), { o: own, p: id, t: now, e: now + (80 + 20 * random()) * DAY, s: now });
   if (chargers.size > cap()) trim();
-  // Within a second of the first, however long the run of lookups goes on.
-  if (!timer) timer = setTimeout(save, 1000);
+  // Five seconds after the first, however long the run of lookups goes on: a
+  // full cache takes a phone about a quarter second to compress.
+  if (!timer) timer = setTimeout(save, 5000);
 }
 
 // Over the cap, the least recently seen go, a twentieth at a time so this rarely runs.
