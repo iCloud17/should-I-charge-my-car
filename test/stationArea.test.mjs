@@ -176,6 +176,16 @@ test("a pin never says it by color alone", () => {
   }
 });
 
+// A toss-up says which way it leans: minus is cheaper than gas, plus pricier.
+test("a toss-up pin shows its sign", () => {
+  const close = (savingsPct) => pinOf({ judged: { state: "ok", verdict: "close", savingsPct, free: false } });
+  assert.equal(close(2.4).text, "\u2248 \u22122%", "2% cheaper shows a minus");
+  assert.equal(close(-3.1).text, "\u2248 +3%", "3% pricier shows a plus");
+  assert.equal(close(0.2).text, "\u2248 0%", "even shows no sign");
+  assert.equal(close(2.4).say, "a toss-up, 2% cheaper than gas", "a screen reader hears which way, in words");
+  assert.equal(close(-3.1).say, "a toss-up, 3% pricier than gas", "both ways");
+});
+
 // One charger per group is looked up, nearest first: unpriced groups, then ones marked free, then out-of-date saved prices.
 test("lookups price each group once, most needed and nearest first", () => {
   const at = (id, km, group, need = 1) => ({ provider: "chargepoint", id, lat: 37 + km / 111, lon: -122, group, need });

@@ -241,7 +241,15 @@ export function pinOf(entry) {
       sub: "",
       say: `use gas, ${pct(j.savingsPct)} pricier than gas`,
     };
-  return { tone: "close", text: `\u2248 ${pct(j.savingsPct)}`, sub: "", say: "a toss-up with gas" };
+  // Signed, as a toss-up can lean either way: minus is cheaper, plus pricier, like the reds' "+".
+  const lean = Math.round(j.savingsPct);
+  const sign = lean > 0 ? "\u2212" : lean < 0 ? "+" : "";
+  return {
+    tone: "close",
+    text: `\u2248 ${sign}${pct(lean)}`,
+    sub: "",
+    say: lean ? `a toss-up, ${pct(lean)} ${lean > 0 ? "cheaper" : "pricier"} than gas` : "a toss-up, the same as gas",
+  };
 }
 // What a zoomed-out bubble says about the chargers under it: how many the
 // filter shows, of all the map knows there. All counts the worth-it ones, as
