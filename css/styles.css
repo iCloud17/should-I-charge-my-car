@@ -2206,6 +2206,7 @@ dialog:not([open]) {
 .map-ask {
   padding: 18px;
   max-width: 520px;
+  margin: 0 auto;
 }
 .map-view__body {
   flex: 1;
@@ -2400,6 +2401,43 @@ dialog:not([open]) {
   list-style: none;
   margin: 8px 0 0;
   padding: 0 8px;
+}
+/* Laptops: the list beside a full-height map, as map apps do; phones keep
+   the map above the list. Rows are fixed so a hidden part leaves no gap. */
+@media (min-width: 900px) {
+  .map-view__body {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .map-view__body > .map-choice {
+    grid-row: 1;
+  }
+  .map-view__body > .map-place {
+    grid-row: 2;
+  }
+  .map-view__body > .map-view__status {
+    grid-row: 3;
+  }
+  .map-view__body > .map-view__count {
+    grid-row: 4;
+  }
+  .map-view__body > .map-list {
+    grid-row: 5;
+    overflow-y: auto;
+  }
+  .map-view__body > .map-view__foot {
+    grid-row: 6;
+  }
+  .map-view__body > .map-view__map {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    height: auto;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+  }
 }
 .map-row {
   display: flex;
