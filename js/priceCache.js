@@ -6,7 +6,7 @@
 //
 // A saved price lives 80 to 100 days, at random so a day's lookups don't all
 // run out together; then it goes, and the charger is looked up again when
-// next seen. One that runs out while shown is re-checked.
+// next seen.
 // A network opts in with forCache(info) -> { own, shared } and
 // fromCache(own, shared) -> info, and saves only what isn't live.
 
@@ -56,12 +56,12 @@ async function read(now = Date.now()) {
   }
 }
 
-// A charger's saved details, or null: { info, savedAt, expired }. Read after load().
+// A charger's saved details, or null: { info, savedAt }. Read after load().
 export function get(provider, ref, now = Date.now()) {
   const c = typeof provider?.fromCache === "function" ? chargers.get(keyOf(provider, ref)) : null;
   if (!c) return null;
   c.s = now;
-  return { info: provider.fromCache(c.o, prices.get(c.p)), savedAt: c.t, expired: c.e <= now };
+  return { info: provider.fromCache(c.o, prices.get(c.p)), savedAt: c.t };
 }
 
 // After the read, so a price saved early isn't replaced by the older copy.

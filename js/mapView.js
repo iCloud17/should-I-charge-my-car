@@ -77,7 +77,7 @@ let L = null; // Leaflet, loaded on first open
 let map = null;
 let pinLayer = null;
 let filters = loadFilters();
-// provider:id -> { station, provider, group, info, checkedAt, liveAt, stale, plan, judged, guess, from }
+// provider:id -> { station, provider, group, info, checkedAt, liveAt, plan, judged, guess, from }
 const entries = new Map();
 const groups = new Map(); // group -> { lead, sig, varies }
 const looking = new Set(); // provider:id looked up or on the way
@@ -289,7 +289,7 @@ function stopRun() {
 function release(keys) {
   for (const key of keys) {
     const e = entries.get(key);
-    if (e && (!e.info || e.stale) && !e.inflight) looking.delete(key);
+    if (e && !e.info && !e.inflight) looking.delete(key);
   }
 }
 
@@ -379,17 +379,17 @@ function hydrate(entry) {
   if (entry.info) return false;
   const saved = priceCache.get(entry.provider, entry.station);
   if (!saved) return false;
-  Object.assign(entry, { info: saved.info, checkedAt: saved.savedAt, stale: saved.expired });
+  Object.assign(entry, { info: saved.info, checkedAt: saved.savedAt });
   judgeEntry(entry);
   return true;
 }
 
 // How much a charger needs a lookup (lookupOrder): it has a price, has none,
-// has an out-of-date saved one, or has none but its map says free.
+// or has none but its map says free.
 function needOf(s) {
   const e = entries.get(keyOf(s));
-  if (e.judged && !e.guess) return e.stale ? 2 : 0;
-  return e.station.free ? 3 : 1;
+  if (e.judged && !e.guess) return 0;
+  return e.station.free ? 2 : 1;
 }
 // A group's chargers share a lookup, unless one turned out different.
 const unitOf = (s) => {
@@ -445,9 +445,9 @@ async function price(stations, center, budget, note = "") {
 
 // One charger's own price, asked once: a second call waits on the first.
 // Busy is thrown, for the queue to stop; any other failure leaves it gray.
-// A saved price is asked again only when out of date, or `force`d live.
+// A saved price is asked again only when `force`d live.
 function lookUp(entry, signal, { force = false } = {}) {
-  if (entry.info && !entry.stale && !force) return Promise.resolve();
+  if (entry.info && !force) return Promise.resolve();
   if (!entry.inflight) {
     entry.inflight = fetchInfo(entry, signal).finally(() => {
       entry.inflight = null;
@@ -470,7 +470,7 @@ async function fetchInfo(entry, signal) {
   try {
     entry.info = await entry.provider.stationInfo(entry.station, { signal });
     const now = Date.now();
-    Object.assign(entry, { checkedAt: now, liveAt: now, stale: false });
+    Object.assign(entry, { checkedAt: now, liveAt: now });
     priceCache.put(entry.provider, entry.station, entry.info);
   } catch (error) {
     looking.delete(key);

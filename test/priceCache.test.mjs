@@ -63,7 +63,6 @@ test("saved prices come back next visit, each price stored once", async () => {
   await next.load();
   const got = next.get(cp, ref(3), NOW + DAY);
   assert.equal(got.savedAt, NOW, "it says when the price was checked");
-  assert.equal(got.expired, false, "a day-old price is still good");
   assert.deepEqual(
     cp.quote(got.info).read.items,
     cp.quote(info(3, 0.4)).read.items,
@@ -92,21 +91,25 @@ test("a saved price lasts 80 to 100 days, then is dropped", async () => {
   await cache.load();
   await cache.put(cp, ref(1), info(1), NOW, () => 0);
   await cache.put(cp, ref(2), info(2), NOW, () => 1);
-  assert.equal(cache.get(cp, ref(1), NOW + 79 * DAY).expired, false, "the shortest life is 80 days");
-  assert.equal(cache.get(cp, ref(1), NOW + 81 * DAY).expired, true, "after it, the price is out of date");
-  assert.equal(cache.get(cp, ref(2), NOW + 99 * DAY).expired, false, "the longest is 100 days");
   await cache.save();
-  const realNow = Date.now;
-  Date.now = () => NOW + 90 * DAY;
-  try {
-    const later = await nextVisit();
-    await later.load();
-    assert.equal(later.get(cp, ref(1), NOW + 90 * DAY), null, "past its life, a price is dropped");
-    assert.equal(later.get(cp, ref(2), NOW + 90 * DAY).expired, false, "one with days left stays");
-    await later.save();
-  } finally {
-    Date.now = realNow;
-  }
+  // A visit `days` later, with the phone's clock there.
+  const visit = async (days, during) => {
+    const realNow = Date.now;
+    Date.now = () => NOW + days * DAY;
+    try {
+      const later = await nextVisit();
+      await later.load();
+      await during(later);
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  await visit(79, (c) => assert.ok(c.get(cp, ref(1)), "the shortest life is 80 days"));
+  await visit(99, (c) => assert.ok(c.get(cp, ref(2)), "the longest is 100 days"));
+  await visit(81, async (c) => {
+    assert.equal(c.get(cp, ref(1)), null, "past its life, a price is dropped");
+    await c.save();
+  });
   assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "and the dropped one is gone from the phone");
 });
 

@@ -102,8 +102,7 @@ export const groupOf = (station, provider) => {
 
 // What to look up next: one charger per unit (a likely-same-price group, or
 // a charger alone), nearest first, most needed first. `needOf(s)`: 0 has a
-// price, 1 has none, 2 has an out-of-date saved one, 3 has none but its map
-// says free. A unit with any charger in `looked` (looked up or on its way)
+// price, 1 has none, 2 has none but its map says free. A unit with any charger in `looked` (looked up or on its way)
 // waits on that one.
 export function lookupOrder(stations, center, looked, unitOf, needOf) {
   const key = (s) => `${s.provider}:${s.id}`;
