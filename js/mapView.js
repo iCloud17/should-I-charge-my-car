@@ -345,8 +345,12 @@ async function search() {
       const provider = networks[i];
       const key = keyOf(s);
       // Known: the map's newest word on it (free ports, free to use) replaces the last.
-      if (entries.has(key)) entries.get(key).station = s;
-      else entries.set(key, { station: s, provider, group: groupOf(s, provider) });
+      const known = entries.get(key);
+      if (known) {
+        known.station = s;
+        // Its map no longer says free: the Free shown for it goes.
+        if (known.guess && !s.free) Object.assign(known, { judged: null, guess: false });
+      } else entries.set(key, { station: s, provider, group: groupOf(s, provider) });
       found.push(s);
     }
   });
@@ -487,7 +491,11 @@ async function fetchInfo(entry, signal) {
   render();
   // The charger shown, or one sharing its price.
   const shown = entries.get(shownKey);
-  if (shown && (shownKey === key || shown.group === entry.group)) showDetails(shown, { refresh: true });
+  if (shown && (shownKey === key || shown.group === entry.group)) {
+    showDetails(shown, { refresh: true });
+    // Its group's price just split from it: it's looked up on its own.
+    if (!shown.judged || shown.guess) lookUpShown(shown);
+  }
 }
 
 // --- Judging ---------------------------------------------------------------------
@@ -519,9 +527,13 @@ function spreadGroupPrice(entry) {
   const g = groups.get(entry.group) ?? { lead: null, sig: null, varies: false };
   groups.set(entry.group, g);
   const sig = priceSig(entry.plan);
-  // The lead's own new price is the group's; another charger's different one splits it.
-  if (!g.lead || g.lead === keyOf(entry.station)) Object.assign(g, { lead: keyOf(entry.station), sig });
-  else if (g.sig !== sig) g.varies = true;
+  // The lead's own new price is the group's, unless a charger checked on its own
+  // says otherwise; another charger's different one splits it.
+  if (!g.lead || g.lead === keyOf(entry.station)) {
+    Object.assign(g, { lead: keyOf(entry.station), sig });
+    for (const o of entries.values())
+      if (o !== entry && o.group === entry.group && o.info && priceSig(o.plan) !== sig) g.varies = true;
+  } else if (g.sig !== sig) g.varies = true;
   for (const other of entries.values()) {
     if (other.group !== entry.group || other.info) continue;
     const lead = entries.get(g.lead);
@@ -873,15 +885,16 @@ function showDetails(entry, { refresh = false } = {}) {
   } else if (!refresh) $("mapDetailTitle").focus();
   // A tapped charger with no price is looked up now, ahead of the queue; a
   // group or saved price stands, and the live check is one tap away.
-  if (!refresh && !priced) {
-    const signal = run?.controller.signal ?? sheetLookups.signal;
-    lookUp(entry, signal).catch(() => {
-      if (shownKey === keyOf(s)) {
-        note.textContent = `${entry.provider.label} is busy. Try again in a minute.`;
-        note.hidden = false;
-      }
-    });
-  }
+  if (!refresh && !priced) lookUpShown(entry);
+}
+
+// The charger on the sheet, looked up now, ahead of the queue; busy is said there.
+function lookUpShown(entry) {
+  lookUp(entry, run?.controller.signal ?? sheetLookups.signal).catch(() => {
+    if (shownKey !== keyOf(entry.station)) return;
+    $("mapDetailNote").textContent = `${entry.provider.label} is busy. Try again in a minute.`;
+    $("mapDetailNote").hidden = false;
+  });
 }
 
 // Where the price came from and how old it is, with the live check, which

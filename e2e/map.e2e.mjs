@@ -665,3 +665,28 @@ test("a saved price's age counts calendar days", async () => {
     "it says yesterday's date, a day ago",
   );
 });
+
+// When another charger of the group was checked on its own at the old price, the lead's new price doesn't spread: the group splits.
+test("a lead's new price doesn't spread past a charger checked on its own", async () => {
+  const third = { id: 13, name2: "STATION 3", lat: 37.33514, rate: 0.1 };
+  const { ctx, page } = await app.open({
+    storage: {
+      ...STORAGE,
+      ...savedPrices([
+        { station: STATIONS[0], days: 1 },
+        { station: STATIONS[1], days: 1 },
+      ]),
+    },
+  });
+  await stubbed(ctx, [{ ...STATIONS[0], rate: 0.8 }, STATIONS[1], third]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.click("#mapShowAllBtn");
+  await page.locator("#mapList .map-row", { hasText: "STATION 1" }).click();
+  await page.click("#mapLiveBtn");
+  await page.waitForFunction(() => /^Live price/.test(document.querySelector("#mapDetailSourceText").textContent));
+  await page.click("#mapDetailClose");
+  const row = (await rows(page)).find((r) => r.includes("STATION 3"));
+  assert.match(row, /price not checked yet/, "the third charger doesn't take a price the group no longer agrees on");
+});
