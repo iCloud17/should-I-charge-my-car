@@ -13,6 +13,11 @@ globalThis.localStorage = {
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: (k) => store.delete(k),
 };
+// Each copy of the module listens for other tabs; the newest copy is the last one here.
+const otherTabs = [];
+globalThis.addEventListener = (type, fn) => {
+  if (type === "storage") otherTabs.push(fn);
+};
 let visits = 0;
 const nextVisit = () => import(`../js/priceCache.js?visit=${(visits += 1)}`);
 const DAY = 864e5;
@@ -132,3 +137,36 @@ test("clearing deletes the saved prices", async () => {
   await next.load();
   assert.equal(next.get(cp, ref(1), NOW), null, "and the next visit starts empty");
 });
+
+// Turning the map off while a save or a lookup is still under way keeps the prices deleted.
+test("clearing wins over a save or lookup already under way", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW);
+  const saving = cache.save();
+  cache.clear();
+  await saving;
+  assert.equal(store.has("sicc.priceCache.v1"), false, "a save started before the clear doesn't write them back");
+  const putting = cache.put(cp, ref(2), info(2), NOW);
+  cache.clear();
+  await putting;
+  await cache.save();
+  assert.equal(cache.get(cp, ref(2), NOW), null, "a lookup that lands after the clear isn't kept");
+});
+
+// Cleared in another tab, the prices this tab holds are dropped too, so its next save can't restore them.
+test("clearing in another tab reaches this one", async () => {
+  store.clear();
+  const cache = await nextVisit();
+  await cache.load();
+  await cache.put(cp, ref(1), info(1), NOW);
+  await cache.save();
+  store.delete("sicc.priceCache.v1");
+  otherTabs.at(-1)({ key: "sicc.priceCache.v1", newValue: null });
+  await cache.put(cp, ref(2), info(2, 0.4), NOW);
+  await cache.save();
+  assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "only what was looked up after the clear is saved");
+  assert.equal(Object.keys(stored().p).length, 1, "and only its price");
+});
+

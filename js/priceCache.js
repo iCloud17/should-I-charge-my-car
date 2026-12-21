@@ -61,7 +61,9 @@ export function get(provider, ref, now = Date.now()) {
 // After the read, so a price saved early isn't replaced by the older copy.
 export async function put(provider, ref, info, now = Date.now(), random = Math.random) {
   if (typeof provider?.forCache !== "function") return;
+  const mine = generation;
   await load();
+  if (mine !== generation) return;
   const { own, shared } = provider.forCache(info);
   const text = JSON.stringify(shared);
   let id = byText.get(text);
@@ -92,28 +94,40 @@ function trim() {
 export async function save() {
   clearTimeout(timer);
   timer = null;
+  const mine = generation;
   const text = JSON.stringify({ v: 1, c: Object.fromEntries(chargers), p: Object.fromEntries(prices) });
   try {
     const value = typeof CompressionStream === "function" ? `z:${await gzip(text)}` : `j:${text}`;
-    localStorage.setItem(PRICE_CACHE_KEY, value);
+    if (mine === generation) localStorage.setItem(PRICE_CACHE_KEY, value);
   } catch {
     /* not saved: looked up again next time */
   }
 }
 
-export function clear() {
+// Forgets this tab's copy; anything still being read, looked up or saved is dropped.
+function forget() {
   generation += 1;
   clearTimeout(timer);
   timer = null;
   chargers = new Map();
   prices = new Map();
   byText = new Map();
+}
+
+export function clear() {
+  forget();
   try {
     localStorage.removeItem(PRICE_CACHE_KEY);
   } catch {
     /* nothing kept to clear */
   }
 }
+
+// Cleared in another tab (Turn off the price map, Reset): this tab forgets
+// too, so its next save can't bring them back.
+globalThis.addEventListener?.("storage", (e) => {
+  if ((e.key === PRICE_CACHE_KEY || e.key === null) && e.newValue === null) forget();
+});
 
 async function gzip(text) {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
