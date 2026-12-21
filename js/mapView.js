@@ -520,7 +520,7 @@ function render(note = "") {
     const label = `${spoken(best)}${site.length > 1 ? `, best of ${site.length} chargers here` : ""}`;
     const icon = L.divIcon({ html: pinElement(best, site.length), className: "map-pin-wrap", iconSize: null });
     const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
-    marker.on("click", () => showDetails(best));
+    onActivate(marker, () => showDetails(best));
     marker.on("add", () => {
       const el = marker.getElement();
       el?.setAttribute("aria-label", label);
@@ -535,6 +535,17 @@ function render(note = "") {
   $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
   if (focusKey) elementFor(focusKey, focusInList ? $("mapList") : $("mapBox"))?.focus({ preventScroll: true });
+}
+
+// Leaflet's keyboard markers are focusable buttons, but Enter only opens its
+// popups; this makes Enter and Space do what a tap does.
+function onActivate(marker, act) {
+  marker.on("click", act);
+  marker.on("keypress", (e) => {
+    if (e.originalEvent.key !== "Enter" && e.originalEvent.key !== " ") return;
+    e.originalEvent.preventDefault();
+    act();
+  });
 }
 
 const filterName = () => `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""}`;
@@ -554,7 +565,7 @@ function drawTallies() {
       keyboard: true,
       title: `${tally.say}, zoom in`,
     });
-    marker.on("click", () =>
+    onActivate(marker, () =>
       map.fitBounds(
         area.map((e) => [e.station.lat, e.station.lon]),
         { maxZoom: START_ZOOM, padding: [40, 40], animate: !reduceMotion() },
@@ -608,7 +619,7 @@ function drawClusters(clusters) {
     });
     // A tap on a cluster is a request to look there: zoom in and search.
     // Listened for first: a jump that doesn't animate ends inside setView.
-    marker.on("click", () => {
+    onActivate(marker, () => {
       map.once("moveend", search);
       map.setView([c.lat, c.lon], Math.max(map.getZoom() + 2, START_ZOOM), { animate: !reduceMotion() });
     });
