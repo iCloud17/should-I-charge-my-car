@@ -917,12 +917,15 @@ function paintSource(entry) {
   if (wait > 0) liveTimer = setTimeout(() => btn.setAttribute("aria-disabled", "false"), wait);
 }
 
+// A group's price says whose check it was: "STATION 1's price was checked live just now".
 function sourceText(entry) {
   const lead = entry.from ? entries.get(keyOf(entry.from)) : entry;
-  const same = entry.from ? `Same price as ${entry.from.label || entry.from.site} (same site, plug and power). ` : "";
+  const name = entry.from ? entry.from.label || entry.from.site : "";
+  const same = entry.from ? `Same price as ${name} (same site, plug and power). ` : "";
   if (lead?.liveAt) {
     const min = Math.round((Date.now() - lead.liveAt) / 60000);
-    return `${same}Live price, checked ${min < 1 ? "just now" : `${min} min ago`}.`;
+    const when = min < 1 ? "just now" : `${min} min ago`;
+    return entry.from ? `${same}${name}'s price was checked live ${when}.` : `Live price, checked ${when}.`;
   }
   if (!lead?.checkedAt) return same.trim();
   // Calendar days, so last night's price isn't "today".
@@ -930,7 +933,9 @@ function sourceText(entry) {
   const days = Math.round((midnight(Date.now()) - midnight(lead.checkedAt)) / 864e5);
   const date = new Date(lead.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const ago = days < 1 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`;
-  return `${same}Saved price, checked ${date} (${ago}).`;
+  return entry.from
+    ? `${same}${name}'s price was saved on this phone, checked ${date} (${ago}).`
+    : `Saved price, checked ${date} (${ago}).`;
 }
 
 async function checkLive() {

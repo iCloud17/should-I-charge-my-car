@@ -392,7 +392,7 @@ test("a group price says where it came from, and can be checked live once a minu
   await page.locator("#mapDetailSource").waitFor({ state: "visible" });
   assert.match(
     await text(page, "mapDetailSourceText"),
-    /Same price as STATION 1 \(same site, plug and power\)\. Live price, checked just now\./,
+    /Same price as STATION 1 \(same site, plug and power\)\. STATION 1's price was checked live just now\./,
     "the sheet says whose price it shows, and how fresh",
   );
   assert.equal(asked(12), 0, "opening it asks nothing");
