@@ -489,9 +489,13 @@ export function initPricePreview(options) {
   $("shotBackBtn").addEventListener("click", goBack);
   $("shotUndoBtn").addEventListener("click", undo);
   $("priceSheetClose").addEventListener("click", dismiss);
+  // Escape and the phone's Back gesture step back like the back arrow, and
+  // close the sheet when there's no step to go back to. The browser may make
+  // a repeated one uncancelable, and then the sheet closes whatever we do.
   $("priceSheet").addEventListener("cancel", (event) => {
     event.preventDefault();
-    dismiss();
+    if (event.cancelable && !$("shotBackBtn").hidden) goBack();
+    else dismiss();
   });
   // The charger changing in any way ends the undo: typing, a rate mode, a
   // speed preset, a row added or removed, or the Charge for slider.
