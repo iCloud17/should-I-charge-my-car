@@ -13,7 +13,15 @@ import { limitAmounts, limitsFromAmounts } from "./priceText.js";
 
 // "worth" is the calculator's own line: at least 5% cheaper than gas.
 export const SHOW = ["worth", "25", "50", "free", "custom", "all"];
-export const DEFAULT_FILTERS = { show: "worth", customPct: 30, plugs: true, available: false, accessible: false };
+export const SORTS = ["best", "cheapest", "closest"];
+export const DEFAULT_FILTERS = {
+  show: "worth",
+  customPct: 30,
+  plugs: true,
+  available: false,
+  accessible: false,
+  sort: "best",
+};
 
 // Filters read back from storage are untrusted: anything off is the default.
 export function cleanFilters(raw) {
@@ -25,7 +33,34 @@ export function cleanFilters(raw) {
     plugs: typeof f.plugs === "boolean" ? f.plugs : DEFAULT_FILTERS.plugs,
     available: f.available === true,
     accessible: f.accessible === true,
+    sort: SORTS.includes(f.sort) ? f.sort : DEFAULT_FILTERS.sort,
   };
+}
+
+// The list's order. "best": best of both, the chargers nothing beats on both
+// price and distance, nearest first, then the next such layer; "cheapest";
+// "closest". `rankOf` is how much cheaper than gas (-Infinity: no price),
+// `kmOf` how far. Chargers with no price go last, nearest first.
+export function sortRows(rows, how, rankOf, kmOf) {
+  const byKm = [...rows].sort((a, b) => kmOf(a) - kmOf(b) || rankOf(b) - rankOf(a));
+  if (how === "closest") return byKm;
+  const priced = byKm.filter((r) => rankOf(r) > -Infinity);
+  const unpriced = byKm.filter((r) => rankOf(r) === -Infinity);
+  if (how === "cheapest") return [...priced.sort((a, b) => rankOf(b) - rankOf(a) || kmOf(a) - kmOf(b)), ...unpriced];
+  const out = [];
+  // Nearest first, a charger is on the front if it's cheaper than every nearer one left.
+  for (let left = priced; left.length; ) {
+    const front = [];
+    let best = -Infinity;
+    for (const r of left) {
+      if (rankOf(r) <= best) continue;
+      front.push(r);
+      best = rankOf(r);
+    }
+    out.push(...front);
+    left = left.filter((r) => !front.includes(r));
+  }
+  return [...out, ...unpriced];
 }
 
 // The filters as a network is asked them: neutral words each network maps

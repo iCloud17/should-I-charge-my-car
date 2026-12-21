@@ -409,3 +409,25 @@ test("the map's key starts open and remembers being hidden", async () => {
   await page.click("#mapKeyBtn");
   assert.equal(await isShown(page, "mapKeyBody"), true, "and opens again with one tap");
 });
+
+// The list's sort is Best of both at first, can be changed, and stays changed.
+test("the list sorts best of both first, and remembers another sort", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx, [
+    { id: 51, name2: "CHEAP FAR", lat: 37.337, rate: 0.05, address1: "9 Far St" },
+    { id: 52, name2: "NEAR", lat: 37.335, rate: 0.2 },
+  ]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const names = async () => (await rows(page)).map((r) => (r.includes("CHEAP FAR") ? "far" : "near"));
+  assert.deepEqual(await names(), ["near", "far"], "each wins on something, so both lead, nearest first");
+  assert.equal(await page.inputValue("#mapSort"), "best", "Best of both is the first sort");
+  await page.selectOption("#mapSort", "cheapest");
+  assert.deepEqual(await names(), ["far", "near"], "Cheapest puts the cheaper one first");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click("#mapOpenBtn");
+  await settled(page);
+  assert.equal(await page.inputValue("#mapSort"), "cheapest", "the sort is remembered");
+  assert.deepEqual(await names(), ["far", "near"], "and used");
+});

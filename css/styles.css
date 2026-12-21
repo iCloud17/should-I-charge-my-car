@@ -2505,7 +2505,37 @@ dialog:not([open]) {
   margin: 8px 14px 0;
 }
 .map-view__count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   font-size: 13px;
+}
+/* The sort shows its choice in words, with the browser's own picker. */
+.map-sort {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-weight: 700;
+}
+.map-sort select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.map-sort:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .map-view__foot {
   margin-bottom: 18px;

@@ -32,6 +32,7 @@ import {
   runQueue,
   shadeOf,
   shows,
+  sortRows,
   spreadShades,
   tallyOf,
 } from "./stationArea.js";
@@ -686,9 +687,12 @@ function drawTallies(around) {
 }
 
 function renderList() {
-  const rows = visibleEntries()
-    .filter((e) => shows(e, filters))
-    .sort((a, b) => rank(b) - rank(a) || kmFrom(a) - kmFrom(b));
+  const rows = sortRows(
+    visibleEntries().filter((e) => shows(e, filters)),
+    filters.sort,
+    rank,
+    kmFrom,
+  );
   $("mapList").replaceChildren(
     ...rows.map((e) => {
       const li = document.createElement("li");
@@ -946,6 +950,7 @@ function readFilters() {
     plugs: $("mapPlugs").checked,
     available: $("mapAvailable").checked,
     accessible: $("mapAccessible").checked,
+    sort: filters.sort,
   };
 }
 
@@ -1045,6 +1050,10 @@ export function initMapView(options) {
     price(left, run.center, PER_SEARCH);
   });
   $("mapShowAllBtn").addEventListener("click", () => setFilters({ ...filters, show: "all" }));
+  if ($("mapSort")) {
+    $("mapSort").value = filters.sort;
+    $("mapSort").addEventListener("change", () => setFilters({ ...filters, sort: $("mapSort").value }));
+  }
   $("mapFilterBtn").addEventListener("click", openFilters);
   $("mapFiltersApply").addEventListener("click", applyFilters);
   $("mapFiltersClose").addEventListener("click", () => $("mapFilters").close());

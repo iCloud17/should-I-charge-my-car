@@ -22,6 +22,7 @@ import {
   runQueue,
   shadeOf,
   shows,
+  sortRows,
   spreadShades,
   tallyOf,
 } from "../js/stationArea.js";
@@ -451,4 +452,35 @@ test("a charger's facts come from its price lookup, with the map's live ones fil
   assert.deepEqual(merged.levels, ["Level 2"], "a level only the lookup knows is kept");
   assert.equal(merged.owner, "Owner", "and who runs it");
   assert.equal(mergeFacts(null, fromMap), fromMap, "a charger not looked up says what its map says");
+});
+
+// Best of both lists first what nothing beats on both price and distance, nearest first; the other sorts do one each.
+test("the list sorts by best of both, cheapest or closest", () => {
+  const r = (id, pct, km) => ({ id, pct, km });
+  const rows = [
+    r("free5mi", 100, 5),
+    r("77at1", 77, 1.2),
+    r("45at0", 45, 0.3),
+    r("45at2", 45, 2),
+    r("none", -Infinity, 0.1),
+  ];
+  const order = (how) =>
+    sortRows(
+      rows,
+      how,
+      (x) => x.pct,
+      (x) => x.km,
+    ).map((x) => x.id);
+  assert.deepEqual(
+    order("best"),
+    ["45at0", "77at1", "free5mi", "45at2", "none"],
+    "each of the first three wins on something; 45% at 2 mi loses to 77% at 1.2 mi on both; no price goes last",
+  );
+  assert.deepEqual(
+    order("cheapest"),
+    ["free5mi", "77at1", "45at0", "45at2", "none"],
+    "cheapest first, nearer on a tie",
+  );
+  assert.deepEqual(order("closest"), ["none", "45at0", "77at1", "45at2", "free5mi"], "nearest first, priced or not");
+  assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");
 });
