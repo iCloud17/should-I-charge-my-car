@@ -54,7 +54,13 @@ const info = (s) => ({
   accessRestriction: "NONE",
   sharedPower: false,
   reducedPower: false,
-  stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
+  timeZone: "GMT-8:00",
+  stationPrice: {
+    currencyCode: "USD",
+    priceSetBy: "Owner",
+    energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } },
+    ...(s.parking && { parkingFee: s.parking }),
+  },
 });
 
 // Prices this phone saved `days` ago, or `at` a time, as priceCache.js keeps them (plain, as where the browser can't compress).
@@ -418,7 +424,11 @@ test("the map's key starts open and remembers being hidden", async () => {
   await page.click("#mapAskYes");
   await settled(page);
   assert.equal(await isShown(page, "mapKeyBody"), true, "the key is open the first time");
-  assert.match(await text(page, "mapKeyBody"), /Worth it.*Toss-up.*Use gas.*Not checked.*No verdict/s, "it names every pin");
+  assert.match(
+    await text(page, "mapKeyBody"),
+    /Worth it.*Toss-up.*Use gas.*Not checked.*No verdict/s,
+    "it names every pin",
+  );
   await page.click("#mapKeyBtn");
   assert.equal(await isShown(page, "mapKeyBody"), false, "Hide key hides it");
   assert.equal(await page.getAttribute("#mapKeyBtn", "aria-expanded"), "false", "and says so to a screen reader");
@@ -689,4 +699,38 @@ test("a lead's new price doesn't spread past a charger checked on its own", asyn
   await page.click("#mapDetailClose");
   const row = (await rows(page)).find((r) => r.includes("STATION 3"));
   assert.match(row, /price not checked yet/, "the third charger doesn't take a price the group no longer agrees on");
+});
+
+// A fee the map can't place: the sheet says once why there's no verdict, in words the map can act on.
+test("a fee the map can't place gives no verdict, said once in the map's words", async () => {
+  const parking = {
+    durationBasedTouFee: {
+      touFeeList: ["sat", "sun"].map((day) => ({ day, startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } })),
+      duration: 10800,
+    },
+  };
+  const sheetAt = async (when) => {
+    const { ctx, page } = await app.open({ storage: STORAGE });
+    await page.clock.setFixedTime(when);
+    await stubbed(ctx, [{ ...STATIONS[0], parking }]);
+    await page.click("#mapOpenBtn");
+    await page.click("#mapAskYes");
+    await page.waitForFunction(
+      () =>
+        /shown/.test(document.querySelector("#mapCount").textContent) &&
+        !/Checking|Finding/.test(document.querySelector("#mapStatus").textContent),
+    );
+    await page.click("#mapShowAllBtn");
+    await page.locator("#mapList .map-row").first().click();
+    await page.locator("#mapDetailCard").waitFor({ state: "visible" });
+    return page;
+  };
+  const saturday = await sheetAt(new Date("2026-12-26T12:00:00-08:00"));
+  assert.match(await text(saturday, "mapDetailCard"), /^Subtotal/, "on a Saturday the card is a subtotal");
+  assert.doesNotMatch(await text(saturday, "mapDetailNote"), /Subtotal/, "said once, not again below it");
+  assert.match(
+    await text(saturday, "mapDetailCard"),
+    /The map can't tell if it applies, so it gives no verdict\. Check the charger's screen\./,
+    "in words the map can act on",
+  );
 });

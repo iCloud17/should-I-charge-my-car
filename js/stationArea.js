@@ -218,7 +218,14 @@ export function judge(plan, station, trip) {
     carChosen: trip.carChosen,
     nowMin: trip.nowMin,
   });
-  if (!r.view.counted) return { state: "none", reason: r.view.headline, result: r };
+  if (!r.view.counted) {
+    // The map has no place to add a price or say it doesn't apply, as the calculator does.
+    const open = plan.missing ?? [];
+    const said = (x) => `${x.label}${x.listedAs ? ` (${x.listedAs})` : ""}`;
+    if (open.length)
+      r.view.sub = `Not included: ${open.map(said).join("; ")}. The map can't tell if ${open.length > 1 ? "they apply" : "it applies"}, so it gives no verdict. Check the charger's screen.`;
+    return { state: "none", result: r };
+  }
   const v = verdict(r.effective, r.be);
   return {
     state: "ok",
