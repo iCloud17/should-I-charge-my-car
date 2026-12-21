@@ -465,7 +465,11 @@ test("iPhones get a one-time tip to keep saved prices", async () => {
   await page.click("#mapAskYes");
   await settled(page);
   assert.equal(await isShown(page, "mapInstallTip"), true, "an iPhone is told to add the app to its Home Screen");
-  assert.match(await text(page, "mapInstallTip"), /Share, then Add to Home Screen/, "with the steps");
+  assert.match(
+    await text(page, "mapInstallTip"),
+    /Share, then Add to Home Screen\) and use it from there/,
+    "with the steps, and to use the app from there: what the browser saved doesn't move over",
+  );
   await page.click("#mapInstallTipX");
   assert.equal(await isShown(page, "mapInstallTip"), false, "the X closes it");
   await page.reload({ waitUntil: "networkidle" });

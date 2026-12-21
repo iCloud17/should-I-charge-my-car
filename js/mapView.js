@@ -8,7 +8,7 @@
 // price network the map asks (mapPrefs.js, read again before every search).
 // A search asks each network for the chargers in the map's box, once, when
 // the user asks; moving the map only shows "Search here". Prices are looked
-// up a few at a time (stationArea.js), kept in memory for this visit only,
+// up a few at a time (stationArea.js), kept on the phone (priceCache.js),
 // and judged by chargeResult.js, the calculator's own pricing.
 
 import { $ } from "./ui.js";
