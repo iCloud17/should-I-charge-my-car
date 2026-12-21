@@ -214,10 +214,10 @@ test("the map finds chargers around a place the user types", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });
   const sent = await stubbed(ctx);
   const asked = [];
-  await ctx.route("https://nominatim.openstreetmap.org/**", (route) => {
+  await ctx.route("https://places.shouldichargemycar.workers.dev/**", (route) => {
     const q = new URL(route.request().url()).searchParams.get("q");
     asked.push(q);
-    const found = q === "95113" ? [{ lat: "37.3352", lon: "-121.8881" }] : [];
+    const found = q === "95113" ? [{ lat: 37.3352, lon: -121.8881 }] : [];
     return route.fulfill({
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
       body: JSON.stringify(found),

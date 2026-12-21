@@ -33,8 +33,9 @@ import {
 
 // One place to change the tile server (OSMF asks for that).
 const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-// And the place search: OSMF may ask any app to switch it.
-const PLACES = "https://nominatim.openstreetmap.org/search";
+// And the place search: our Worker (worker/), which lines up every user's
+// searches for OpenStreetMap's Nominatim, one a second for the whole site.
+const PLACES = "https://places.shouldichargemycar.workers.dev/search";
 const ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a>';
 // Price lookups started by one search; more by "Check more" or a tap.
@@ -73,9 +74,8 @@ const agreedNow = new Set();
 let pricing = false; // a price queue is running; "Check more" waits for it
 // Lookups from the details sheet, outside any search: stopped on close or stop.
 let sheetLookups = new AbortController();
-// Places found this visit, by what was typed: Nominatim asks that a search isn't sent twice.
+// Places found this visit, by what was typed, so the same place isn't asked twice.
 const places = new Map();
-let placeAt = 0; // when the last place search went: Nominatim allows one a second
 let findingPlace = false;
 
 const keyOf = (s) => `${s.provider}:${s.id}`;
@@ -108,7 +108,7 @@ function showAsk(ids) {
   const parts = [];
   if (ids.includes("osm"))
     parts.push(
-      "the map's pictures and place search come from OpenStreetMap's servers, which see the area you look at and any place you type",
+      "the map's pictures come from OpenStreetMap's servers, which see the area you look at; a place you type goes through this site's Cloudflare service to OpenStreetMap's place search",
     );
   if (networks.length)
     parts.push(
@@ -188,8 +188,8 @@ function nowhere() {
   $("mapSearchBtn").hidden = false;
 }
 
-// A typed place, found by OpenStreetMap's Nominatim when the user asks (its
-// rules forbid search-as-you-type), then searched for chargers.
+// A typed place, found through our Worker by OpenStreetMap's Nominatim when
+// the user asks (its rules forbid search-as-you-type), then searched for chargers.
 async function findPlace(event) {
   event.preventDefault();
   const typed = $("mapPlace").value.trim().replace(/\s+/g, " ");
@@ -200,11 +200,7 @@ async function findPlace(event) {
   say("Finding that place\u2026");
   try {
     if (!places.has(key)) {
-      await new Promise((r) => setTimeout(r, Math.max(0, placeAt + 1000 - Date.now())));
-      placeAt = Date.now();
-      // shortcut: US and Canada only, ChargePoint's area; widen when a network elsewhere joins the map.
-      const url = `${PLACES}?format=jsonv2&limit=1&countrycodes=us,ca&q=${encodeURIComponent(typed)}`;
-      const res = await fetch(url, { signal: sheetLookups.signal });
+      const res = await fetch(`${PLACES}?q=${encodeURIComponent(typed)}`, { signal: sheetLookups.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const found = await res.json();
       const lat = Number(found?.[0]?.lat);
