@@ -24,6 +24,9 @@ npm-debug.log*
 # can be cleared in one go.
 tmp/
 
+# Wrangler's local state (worker/)
+.wrangler/
+
 # Seed script cache
 scripts/.vehicles.cache.csv
 
