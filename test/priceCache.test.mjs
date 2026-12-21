@@ -85,8 +85,8 @@ test("nothing live is saved", async () => {
   await cache.save();
 });
 
-// Each price lasts 80 to 100 days at random, so a day's lookups don't all run out together; long-forgotten ones go.
-test("a saved price lasts 80 to 100 days, then is dropped a month later", async () => {
+// Each price lasts 80 to 100 days at random, so a day's lookups don't all run out together, then goes from the phone.
+test("a saved price lasts 80 to 100 days, then is dropped", async () => {
   store.clear();
   const cache = await nextVisit();
   await cache.load();
@@ -97,15 +97,17 @@ test("a saved price lasts 80 to 100 days, then is dropped a month later", async 
   assert.equal(cache.get(cp, ref(2), NOW + 99 * DAY).expired, false, "the longest is 100 days");
   await cache.save();
   const realNow = Date.now;
-  Date.now = () => NOW + 115 * DAY;
+  Date.now = () => NOW + 90 * DAY;
   try {
     const later = await nextVisit();
     await later.load();
-    assert.equal(later.get(cp, ref(1), NOW + 115 * DAY), null, "35 days past its life, a price is dropped");
-    assert.equal(later.get(cp, ref(2), NOW + 115 * DAY).expired, true, "within a month past, it's kept to show");
+    assert.equal(later.get(cp, ref(1), NOW + 90 * DAY), null, "past its life, a price is dropped");
+    assert.equal(later.get(cp, ref(2), NOW + 90 * DAY).expired, false, "one with days left stays");
+    await later.save();
   } finally {
     Date.now = realNow;
   }
+  assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "and the dropped one is gone from the phone");
 });
 
 // Past 50,000 chargers, the ones looked at longest ago go first.
@@ -179,7 +181,7 @@ test("a price left with no charger is dropped", async () => {
   await cache.put(cp, ref(2), info(2, 0.4), NOW, () => 1);
   await cache.save();
   const realNow = Date.now;
-  Date.now = () => NOW + 115 * DAY;
+  Date.now = () => NOW + 90 * DAY;
   try {
     const later = await nextVisit();
     await later.load();
@@ -187,7 +189,7 @@ test("a price left with no charger is dropped", async () => {
   } finally {
     Date.now = realNow;
   }
-  assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "the long-forgotten charger is gone");
+  assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "the run-out charger is gone");
   assert.equal(Object.keys(stored().p).length, 1, "and so is the price only it used");
 });
 
@@ -246,4 +248,27 @@ test("a refused save drops the older copy", async () => {
     globalThis.localStorage.setItem = setItem;
   }
   assert.equal(store.has("sicc.priceCache.v1"), false, "the older price isn't left to come back next visit");
+});
+
+// A price that ran out leaves the phone on the next visit by itself, with nothing new looked up.
+test("a run-out price is deleted from the phone without a new lookup", async (t) => {
+  store.clear();
+  const compress = globalThis.CompressionStream;
+  delete globalThis.CompressionStream;
+  const realNow = Date.now;
+  try {
+    const cache = await nextVisit();
+    await cache.load();
+    await cache.put(cp, ref(1), info(1), NOW, () => 0);
+    await cache.save();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    Date.now = () => NOW + 90 * DAY;
+    const later = await nextVisit();
+    await later.load();
+    t.mock.timers.tick(5000);
+    assert.deepEqual(Object.keys(stored().c), [], "the run-out price is gone from the phone");
+  } finally {
+    Date.now = realNow;
+    globalThis.CompressionStream = compress;
+  }
 });

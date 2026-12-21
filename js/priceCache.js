@@ -5,7 +5,8 @@
 // one localStorage key. Nothing here is ever sent anywhere.
 //
 // A saved price lives 80 to 100 days, at random so a day's lookups don't all
-// run out together; an expired one is still shown, and re-checked when seen.
+// run out together; then it goes, and the charger is looked up again when
+// next seen. One that runs out while shown is re-checked.
 // A network opts in with forCache(info) -> { own, shared } and
 // fromCache(own, shared) -> info, and saves only what isn't live.
 
@@ -14,8 +15,6 @@ export const PRICE_CACHE_KEY = "sicc.priceCache.v1";
 // smaller cap leaves room in the site's 5 MB for the calculator's own settings.
 const cap = () => (typeof CompressionStream === "function" ? 50000 : 5000);
 const DAY = 864e5;
-// Past expiry plus this, a price nobody looked at again is dropped.
-const GRACE = 30 * DAY;
 
 let loading = null;
 let chargers = new Map(); // "provider:id" -> { o: own, p: price id, t: saved, e: expires, s: last seen }
@@ -43,8 +42,11 @@ async function read(now = Date.now()) {
     const data = JSON.parse(raw.startsWith("z:") ? await gunzip(raw.slice(2)) : raw.slice(2));
     if (data?.v !== 1 || mine !== generation) return;
     prices = new Map(Object.entries(data.p ?? {}));
-    chargers = new Map(Object.entries(data.c ?? {}).filter(([, c]) => prices.has(c?.p) && c.e + GRACE > now));
+    const all = Object.entries(data.c ?? {});
+    chargers = new Map(all.filter(([, c]) => prices.has(c?.p) && c.e > now));
     prune();
+    // What ran out goes from the phone too, not just from memory.
+    if (chargers.size < all.length && !timer) timer = setTimeout(save, 5000);
     byText = new Map([...prices].map(([id, shared]) => [JSON.stringify(shared), id]));
     nextId = Math.max(0, ...[...prices.keys()].map((id) => Number.parseInt(id, 36) + 1).filter(Number.isFinite));
   } catch {

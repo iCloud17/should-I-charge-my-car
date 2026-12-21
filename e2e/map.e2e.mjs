@@ -352,7 +352,7 @@ test("the map keeps the prices it looked up, until turned off", async () => {
   );
 });
 
-// A charger its map marks free shows as free straight away, and its price is checked last, after out-of-date saved ones.
+// A charger its map marks free shows as free straight away, and its price is checked last; a price saved too long ago is looked up like a new one.
 test("chargers marked free are shown free at once and checked last", async () => {
   const old = { id: 44, name2: "OLD", lat: 37.335, rate: 0.1, address1: "5 Old St" };
   const { ctx, page } = await app.open({ storage: { ...STORAGE, ...savedPrices([{ station: old, days: 100 }]) } });
@@ -370,8 +370,8 @@ test("chargers marked free are shown free at once and checked last", async () =>
     .map((u) => new URL(u).searchParams.get("deviceId"));
   assert.deepEqual(
     order,
-    ["42", "43", "44", "41"],
-    "no price first, then an out-of-date one, then the one marked free",
+    ["44", "42", "43", "41"],
+    "the run-out saved price is asked again with the unpriced, nearest first, and the one marked free last",
   );
   assert.ok(
     (await rows(page)).some((r) => /FREEBIE.*free/.test(r)),
