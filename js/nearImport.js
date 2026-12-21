@@ -229,7 +229,7 @@ function consentText(networks) {
   const area = listing([...new Set(networks.map((p) => p.area).filter(Boolean))]);
   return (
     `To list chargers around you, this sends your approximate location (to about 100 m) to ${servers}. ` +
-    `Picking one sends that charger's number. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. ` +
+    `Picking one sends that charger's number. Prices it finds are kept on this device for up to 100 days; Stop using my location deletes them. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. ` +
     `Only when you tap.${area ? ` ${area} only.` : ""}`
   );
 }
@@ -460,7 +460,11 @@ function pick(station, row) {
 // `allowed` is read before the request goes: the nearby yes for a picked
 // charger, or true for a link the user just said yes to.
 async function lookUp(provider, ref, { fromList = null, returnFocus = null, allowed = () => true } = {}) {
-  if (navigator.onLine === false) return fail(OFFLINE, [tryAgain(), ...otherChargers()]);
+  if (navigator.onLine === false) {
+    // Offline, a price this phone saved can still stand in (below).
+    await priceCache.load();
+    if (!priceCache.get(provider, ref)) return fail(OFFLINE, [tryAgain(), ...otherChargers()]);
+  }
   if (!allowed()) return endNear();
   const back = fromList ? () => showList(fromList) : null;
   // The preview first: opening it ends any earlier operation's ticket, and
@@ -484,7 +488,8 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   try {
     info = await provider.stationInfo(ref, { signal: run.controller.signal });
     // Kept for the map and for next time (priceCache.js); always asked live here, at the charger.
-    priceCache.put(provider, ref, info);
+    // Not a pasted link's: with no Stop to tap, nothing there could delete it.
+    if (fromList) priceCache.put(provider, ref, info);
   } catch (error) {
     if (!stillMine(run) || !isCurrent(handle)) return;
     // No answer: the price this phone saved stands in, dated, if there is one.
@@ -565,9 +570,10 @@ function onPaste(event) {
 
 function stop() {
   for (const p of nearbyNetworks()) revokeConsent(p.id);
+  priceCache.clear();
   endNear();
   say(
-    "Stopped. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.",
+    "Stopped, and the prices saved on this device are deleted. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.",
   );
   home()?.focus();
 }
