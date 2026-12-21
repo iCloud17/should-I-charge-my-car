@@ -586,3 +586,59 @@ test("a charger found later takes its group's known price", async () => {
   );
   assert.equal(sent.chargepoint.filter((u) => u.includes("deviceId=12")).length, 0, "without a lookup of its own");
 });
+
+// A new search while prices are still being checked leaves no charger gray: the new search checks what the old one hadn't.
+test("a new search mid-check still prices every charger", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const stations = [1, 2, 3, 4, 5, 6].map((n) => ({
+    id: 70 + n,
+    name2: `SPOT ${n}`,
+    lat: 37.3349 + n * 0.0002,
+    rate: 0.1,
+    address1: `${n} Spot St`,
+    slow: 600,
+  }));
+  await stubbed(ctx, stations);
+  await ctx.route("https://places.shouldichargemycar.workers.dev/**", (route) =>
+    route.fulfill({
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify([{ lat: AT.latitude, lon: AT.longitude }]),
+    }),
+  );
+  const firstLookup = page.waitForRequest((r) => r.url().includes("station/info"));
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await firstLookup;
+  await page.fill("#mapPlace", "here");
+  await page.click("#mapPlaceBtn");
+  await page.waitForFunction(() => /Checking/.test(document.querySelector("#mapStatus").textContent));
+  await settled(page);
+  await page.click("#mapShowAllBtn");
+  const labels = await rows(page);
+  assert.equal(labels.length, 6, "every charger is listed");
+  assert.ok(
+    labels.every((r) => !/not checked/.test(r)),
+    `and every one has its price: ${labels.filter((r) => /not checked/.test(r)).join("; ")}`,
+  );
+});
+
+// While the map is still finding the user, its buttons work and nothing breaks, then or on the next open.
+test("the map's buttons work before it knows where you are", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = () => {};
+  });
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.waitForFunction(() => /Finding where you are/.test(document.querySelector("#mapStatus").textContent));
+  await page.click("#mapFilterBtn");
+  await page.click("#mapFiltersApply");
+  await page.selectOption("#mapSort", "closest");
+  await page.click("#mapClose");
+  await page.click("#mapOpenBtn");
+  assert.match(await text(page, "mapStatus"), /Finding where you are/, "the next open looks for the user again");
+  assert.deepEqual(errors, [], "and nothing broke");
+});

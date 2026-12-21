@@ -123,6 +123,8 @@ const apple = () =>
 // Who the map still needs a yes from before it may send anything.
 const unagreed = () => notAgreed(recipients()).filter((id) => !agreedNow.has(id));
 const isOpen = (opening) => opening === openings && $("mapView").open;
+// Leaflet's own flag: the map has a place and zoom, so it can say what's on screen.
+const ready = () => Boolean(map?._loaded);
 const say = (text) => {
   $("mapStatus").textContent = text;
 };
@@ -279,9 +281,21 @@ function stopRun() {
   run?.controller.abort();
   run = null;
   pricing = false;
+  // Its lookups not yet started are the next search's to make.
+  release([...looking]);
+}
+
+// Claimed but never started, or failed: free to be asked again.
+function release(keys) {
+  for (const key of keys) {
+    const e = entries.get(key);
+    if (e && (!e.info || e.stale) && !e.inflight) looking.delete(key);
+  }
 }
 
 async function search() {
+  // A cluster's zoom can end after the map closed: nothing is sent then.
+  if (!ready() || !$("mapView").open) return;
   stopRun();
   $("mapSearchBtn").hidden = true;
   const c = map.getCenter();
@@ -420,10 +434,7 @@ async function price(stations, center, budget, note = "") {
   if (run !== mine) return;
   pricing = false;
   // Claimed but never started (busy): free for the next one.
-  for (const s of order) {
-    const e = entries.get(keyOf(s));
-    if (e && (!e.info || e.stale) && !e.inflight) looking.delete(keyOf(s));
-  }
+  release(order.map(keyOf));
   render(note);
   say(
     busyNames.length
@@ -553,7 +564,7 @@ function askChoice(provider, choices) {
 // --- Drawing ---------------------------------------------------------------------
 
 function visibleEntries() {
-  if (!map) return [];
+  if (!ready()) return [];
   const b = map.getBounds();
   return [...entries.values()].filter((e) => b.contains([e.station.lat, e.station.lon]));
 }
@@ -599,7 +610,7 @@ const elementFor = (key, within = document) =>
   [...within.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key);
 
 function render(note = "") {
-  if (!map) return;
+  if (!ready()) return;
   // Every price that arrives redraws the pins and list; focus stays on the same charger.
   const focusKey = document.activeElement?.dataset?.key;
   const focusInList = $("mapList").contains(document.activeElement);
@@ -1069,7 +1080,8 @@ export function initMapView(options) {
     "mapList",
     "mapStatus",
   ];
-  if (ids.some((id) => !$(id)) || !mapNetworks().length) return null;
+  // No showModal (Safari before 15.4, Firefox before 98): no map, the rest of the app works.
+  if (ids.some((id) => !$(id)) || !mapNetworks().length || typeof $("mapView").showModal !== "function") return null;
   opts = options;
   $("shotImport").hidden = false;
   $("mapOpenBtn").hidden = false;
