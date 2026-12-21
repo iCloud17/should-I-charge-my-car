@@ -2540,6 +2540,13 @@ dialog:not([open]) {
 .map-view__foot {
   margin-bottom: 18px;
 }
+.map-view__off {
+  display: block;
+  margin-top: 8px;
+}
+.map-view__off .link {
+  display: block;
+}
 .map-list {
   list-style: none;
   margin: 8px 0 0;

@@ -179,7 +179,7 @@ test("the map remembers the filter and the agreement", async () => {
   await page.click("#mapOpenBtn");
   await page.click("#mapStopBtn");
   await page.click("#mapOpenBtn");
-  assert.equal(await isShown(page, "mapAsk"), true, "after Stop sharing the map asks again");
+  assert.equal(await isShown(page, "mapAsk"), true, "after Turn off the price map, the map asks again");
 });
 
 // Changing the gas price in the calculator recolors the map the next time it opens, with no new lookups.

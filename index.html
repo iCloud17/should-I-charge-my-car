@@ -664,7 +664,7 @@
       <p class="map-view__count"><span id="mapCount"></span> <button type="button" class="link" id="mapShowAllBtn">Show all</button> <button type="button" class="link" id="mapMoreBtn" hidden>Check more prices</button>
         <label class="map-sort"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16" /></svg><select id="mapSort" aria-label="Sort chargers"><option value="best">Best of both</option><option value="cheapest">Cheapest</option><option value="closest">Closest</option></select></label></p>
       <ul class="map-list" id="mapList" aria-label="Chargers shown, best first"></ul>
-      <p class="hint map-view__foot">Prices are looked up now from each charger's network and judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <button type="button" class="link" id="mapStopBtn">Stop sharing my location</button></p>
+      <p class="hint map-view__foot">Prices are looked up now from each charger's network and judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
     </div>
   </dialog>
 
