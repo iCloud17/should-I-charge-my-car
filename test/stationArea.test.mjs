@@ -1,0 +1,265 @@
+// The charger map's rules (stationArea.js): what a looked-up price comes to
+// for the user's car, what the filter shows, what a pin says, and the order
+// and pace of lookups. Prices go through ChargePoint's quote and the shared
+// planner first, exactly as a picked charger's do.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as cp from "../js/providers/chargepoint.js";
+import { planStationPrice } from "../js/stationPrice.js";
+import {
+  cleanFilters,
+  DEFAULT_FILTERS,
+  groupOf,
+  judge,
+  lookupOrder,
+  mergeNear,
+  networkFilters,
+  pinOf,
+  priceSig,
+  runQueue,
+  shows,
+} from "../js/stationArea.js";
+
+// 40 mpg, 3 mi/kWh, gas $4: break-even $0.30/kWh. 20% to 80% of 10 kWh.
+const TRIP = {
+  m: { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: 10, startPct: 20, targetPct: 80 },
+  cur: "$",
+  units: "imperial",
+  ceiling: { chargeKw: 6.6 },
+  carChosen: true,
+  nowMin: 12 * 60,
+};
+const AC = { provider: "chargepoint", id: "1", dc: false, limited: false };
+const info = (stationPrice) => ({
+  deviceId: 1,
+  name: ["GARAGE", "STATION 1"],
+  portsInfo: { ports: [{ level: "L2", displayLevel: "AC", powerRange: { max: "6.6", unit: "kW" } }] },
+  sharedPower: false,
+  reducedPower: false,
+  stationPrice,
+});
+const priced = (energyFee, extra = {}) => ({ currencyCode: "USD", priceSetBy: "Owner", energyFee, ...extra });
+const KWH = (amount) => ({ fixedFee: { amount, unit: "KWH" } });
+const ACCOUNT = { start: "account" };
+// A charger's price, judged as the map does: quote, plan, judge.
+const judged = (stationPrice, { choices = ACCOUNT, station = AC, trip = TRIP } = {}) =>
+  judge(planStationPrice(cp.quote(info(stationPrice), { choices }), trip.cur, { speedSettable: true }), station, trip);
+
+// A cheap energy rate is worth it, a dear one is not, and the saving is against gas.
+test("a looked-up price is judged against gas for this car", () => {
+  const cheap = judged(priced(KWH(0.15)));
+  assert.equal(cheap.state, "ok", "a plain per-kWh price should be judged");
+  assert.equal(cheap.verdict, "worth", "$0.15/kWh against a $0.30 break-even should be worth it");
+  assert.ok(
+    Math.abs(cheap.savingsPct - 50) < 0.01,
+    `half the break-even price should be 50% cheaper, got ${cheap.savingsPct}`,
+  );
+  const dear = judged(priced(KWH(0.5)));
+  assert.equal(dear.verdict, "gas", "$0.50/kWh should lose to gas");
+  assert.ok(dear.savingsPct < 0, "a price above break-even should show as pricier");
+});
+
+// The map's verdict is the result card's: the same price gives the same card.
+test("the judged result is the result card the calculator would show", () => {
+  const j = judged(priced(KWH(0.15)));
+  assert.equal(j.result.view.verdict, "worth", "the card behind the pin should be the worth-it card");
+  assert.match(j.result.view.headline, /Charge it/, "the details sheet shows the calculator's own headline");
+});
+
+// Free is a verified zero total, not a rounded 100%.
+test("only a charge that costs nothing is free", () => {
+  const free = judge(
+    { status: "ready", fill: { rateMode: "flat", yourRate: 0, sessionFee: 0, timeTiers: [] }, shown: [], missing: [] },
+    AC,
+    TRIP,
+  );
+  assert.equal(free.free, true, "a zero rate and no fees should be free");
+  assert.equal(judged(priced(KWH(0.001))).free, false, "a tenth of a cent is cheap, not free");
+});
+
+// A question, an unread limit, a price left out, or a DC time price needs a person: no color.
+test("a price that needs a person is not judged", () => {
+  assert.equal(
+    judged(priced(KWH(0.2), { serviceFee: { amount: 0.49, unit: "SESSION" } }), { choices: {} }).state,
+    "choice",
+  );
+  const dcTime = judged(priced({ fixedFee: { amount: 3, unit: "HOUR" } }), { station: { ...AC, dc: true } });
+  assert.equal(dcTime.state, "none", "a DC charger billed by the hour can't be judged at an AC speed");
+  const noCar = judged(priced(KWH(0.2)), { trip: { ...TRIP, m: { ...TRIP.m, gasPrice: Number.NaN } } });
+  assert.equal(noCar.state, "none", "with no gas price there is no verdict to color by");
+  const unread = judge(
+    { status: "ready", fill: { rateMode: "flat", yourRate: 0.2 }, unreadLimits: [{ kind: "floor" }] },
+    AC,
+    TRIP,
+  );
+  assert.equal(unread.state, "none", "a minimum the app couldn't read must stop the verdict");
+});
+
+// Charging partway beats gas when the full charge doesn't: an amber short-stop pin with its time.
+test("a short stop that pays is its own pin", () => {
+  const hourly = {
+    status: "ready",
+    fill: { rateMode: "flat", yourRate: 0.2, sessionFee: 0, timeTiers: [{ start: 120, perHour: 5 }] },
+    shown: [],
+    missing: [],
+  };
+  const trip = { ...TRIP, m: { ...TRIP.m, batteryKwh: 18, startPct: 0, targetPct: 100 }, ceiling: { chargeKw: 3.3 } };
+  const j = judge(hourly, AC, trip);
+  assert.ok(j.short, "a stop at two hours should be offered when the full charge isn't worth it");
+  const pin = pinOf({ judged: j });
+  assert.equal(pin.tone, "close", "a short stop is amber, not a full-charge win");
+  assert.match(pin.text, /⏱/, "the pin says it is a short stop, not by color alone");
+  assert.match(pin.sub, /min|hr/, "the pin says how long the stop is");
+  assert.equal(shows({ judged: j, station: AC }, DEFAULT_FILTERS), true, "Worth it should show a stop that pays");
+});
+
+// Worth it hides losing, unpriced and members-only chargers; All shows everything.
+test("the filter shows what it says", () => {
+  const at = (pct, extra = {}) => ({
+    judged: {
+      state: "ok",
+      verdict: pct >= 5 ? "worth" : pct <= -5 ? "gas" : "close",
+      savingsPct: pct,
+      free: false,
+      ...extra,
+    },
+    station: AC,
+  });
+  const f = (show, more = {}) => ({ ...DEFAULT_FILTERS, show, ...more });
+  assert.equal(shows(at(6), f("worth")), true, "6% cheaper is worth it");
+  assert.equal(shows(at(2), f("worth")), false, "a toss-up is not worth it");
+  assert.equal(shows(at(-30), f("worth")), false, "a loss is not worth it");
+  assert.equal(shows({ judged: { state: "none" }, station: AC }, f("worth")), false, "no verdict is not worth it");
+  assert.equal(
+    shows({ ...at(40), station: { ...AC, limited: true } }, f("worth")),
+    false,
+    "a members-only charger shows only under All",
+  );
+  assert.equal(shows(at(-30), f("all")), true, "All shows the red ones");
+  assert.equal(shows({ judged: null, station: AC }, f("all")), true, "All shows chargers still being checked");
+  assert.equal(shows(at(24.9), f("25")), false, "24.9% is not 25%+");
+  assert.equal(shows(at(31), f("custom", { customPct: 30 })), true, "Custom uses the number set");
+  assert.equal(shows(at(99), f("free")), false, "Free only means a zero total");
+  assert.equal(shows(at(100, { free: true }), f("free")), true, "a zero total is free");
+});
+
+// Filters read back from storage are untrusted.
+test("stored filters out of range fall back to the defaults", () => {
+  assert.deepEqual(cleanFilters({ show: "cheap", customPct: 140, plugs: "yes", available: 1 }), DEFAULT_FILTERS);
+  assert.deepEqual(cleanFilters(null), DEFAULT_FILTERS, "nothing stored is the defaults");
+  assert.equal(cleanFilters({ show: "custom", customPct: 45 }).customPct, 45, "a valid number is kept");
+  assert.deepEqual(
+    networkFilters({ ...DEFAULT_FILTERS, show: "free" }).free,
+    true,
+    "Free only asks the network for free chargers",
+  );
+});
+
+// Every pin carries a symbol and a number or word, so color is never the only signal.
+test("a pin never says it by color alone", () => {
+  for (const judgedAs of [
+    { state: "ok", verdict: "worth", savingsPct: 42 },
+    { state: "ok", verdict: "close", savingsPct: 2 },
+    { state: "ok", verdict: "gas", savingsPct: -30 },
+    { state: "none" },
+    null,
+  ]) {
+    const pin = pinOf({ judged: judgedAs });
+    assert.match(pin.text, /[✓≈✕?…]/, `the ${pin.tone} pin needs a symbol`);
+    assert.ok(pin.say.length > 3, "the pin needs words for a screen reader");
+  }
+});
+
+// One charger of each likely-same-price group goes first, nearest group first, then the rest.
+test("lookups color every group before checking the estimates", () => {
+  const at = (id, km, group) => ({ provider: "chargepoint", id, lat: 37 + km / 111, lon: -122, group });
+  const stations = [at("a1", 0.1, "A"), at("a2", 0.2, "A"), at("b1", 0.3, "B"), at("c1", 0.05, "C")];
+  const order = lookupOrder(stations, { lat: 37, lon: -122 }, new Set(), (s) => s.group).map((s) => s.id);
+  assert.deepEqual(order, ["c1", "a1", "b1", "a2"], "one per group nearest first, then the rest");
+  const later = lookupOrder(stations, { lat: 37, lon: -122 }, new Set(["chargepoint:a1"]), (s) => s.group).map(
+    (s) => s.id,
+  );
+  assert.deepEqual(later, ["c1", "b1", "a2"], "a group already started is not started again");
+  assert.notEqual(
+    groupOf({ provider: "chargepoint", id: "1" }, {}),
+    groupOf({ provider: "chargepoint", id: "2" }, {}),
+    "a network with no groups prices every charger alone",
+  );
+});
+
+// The estimate holds only while the plan that decides the price is the same.
+test("two chargers with the same plan have the same price signature", () => {
+  const a = planStationPrice(cp.quote(info(priced(KWH(0.2))), { choices: ACCOUNT }), "$", {});
+  const b = planStationPrice(cp.quote(info(priced(KWH(0.2))), { choices: ACCOUNT }), "$", {});
+  const c = planStationPrice(cp.quote(info(priced(KWH(0.3))), { choices: ACCOUNT }), "$", {});
+  assert.equal(priceSig(a), priceSig(b), "the same price should match");
+  assert.notEqual(priceSig(a), priceSig(c), "a different rate should not match");
+});
+
+// Lookups are paced and never more than allowed at once; a busy network stops the rest.
+test("the lookup queue keeps its pace and stops when the network is busy", async () => {
+  let t = 0;
+  let running = 0;
+  let most = 0;
+  const starts = [];
+  const opts = {
+    inFlight: 2,
+    perSecond: 2,
+    now: () => t,
+    sleep: async (ms) => {
+      t += ms;
+    },
+  };
+  await runQueue(
+    [1, 2, 3, 4],
+    async () => {
+      starts.push(t);
+      running += 1;
+      most = Math.max(most, running);
+      await Promise.resolve();
+      running -= 1;
+    },
+    opts,
+  );
+  assert.ok(most <= 2, "no more than two lookups at once");
+  for (let i = 1; i < starts.length; i += 1)
+    assert.ok(starts[i] - starts[i - 1] >= 500, "starts at least 500 ms apart");
+  const done = [];
+  const busy = Object.assign(new Error("busy"), { kind: "busy" });
+  const got = await runQueue(
+    [1, 2, 3, 4, 5],
+    async (n) => {
+      done.push(n);
+      if (n === 2) throw busy;
+    },
+    { ...opts, inFlight: 1 },
+  );
+  assert.equal(got.busy, true, "a busy answer should be reported");
+  assert.deepEqual(done, [1, 2], "nothing more starts after a busy answer");
+});
+
+// Pins that would overlap share one, led by the best; pins a pin apart stay separate.
+test("overlapping pins share one, best first", () => {
+  const at = (id, x, y, pct) => ({ id, x, y, pct });
+  const groups = mergeNear(
+    [at("a", 100, 100, 2), at("b", 110, 105, 40), at("c", 300, 100, 10)],
+    (i) => i,
+    (i) => i.pct,
+  );
+  assert.equal(groups.length, 2, "two pins 200 px apart stay two");
+  assert.deepEqual(
+    groups.find((g) => g.length === 2).map((i) => i.id),
+    ["b", "a"],
+    "the best charger leads the shared pin",
+  );
+  assert.equal(
+    mergeNear(
+      [at("a", 0, 0, 1), at("b", 0, 40, 1)],
+      (i) => i,
+      (i) => i.pct,
+    ).length,
+    2,
+    "one pin above the other, not touching, stays two",
+  );
+});
