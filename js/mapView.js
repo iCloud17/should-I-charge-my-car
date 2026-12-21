@@ -27,7 +27,9 @@ import {
   pinOf,
   priceSig,
   runQueue,
+  shadeOf,
   shows,
+  spreadShades,
   tallyOf,
 } from "./stationArea.js";
 
@@ -159,9 +161,12 @@ function makeMap() {
   L.tileLayer(TILES, { maxZoom: 19, className: "map-tiles" }).addTo(map);
   pinLayer = L.layerGroup().addTo(map);
   clusterLayer = L.layerGroup().addTo(map);
-  map.on("moveend", offerSearch);
-  // Pins merge by how close they look, which changes with the zoom.
-  map.on("zoomend", () => render());
+  // Pins merge by how close they look, and shade by what's on screen: both
+  // are worked out again when the map stops, never while it moves.
+  map.on("moveend", () => {
+    offerSearch();
+    render();
+  });
 }
 
 function locate(opening) {
@@ -474,10 +479,14 @@ function countText() {
   return `${shown} shown \u00b7 ${inView.length - shown} hidden${unchecked ? ` \u00b7 ${unchecked} not checked` : ""}`;
 }
 
-function pinElement(entry, here = 1) {
+function pinElement(entry, here = 1, shade = null) {
   const pin = pinOf(entry);
   const el = document.createElement("span");
   el.className = `map-pin map-pin--${pin.tone}${entry.estimated ? " map-pin--estimated" : ""}${entry.station.limited ? " map-pin--limited" : ""}`;
+  if (shade) {
+    el.style.setProperty("--pin", shade.fill);
+    el.style.color = shade.text;
+  }
   el.textContent = pin.text;
   if (pin.sub) {
     const sub = document.createElement("small");
@@ -515,11 +524,17 @@ function render(note = "") {
   const zoomedOut = map.getZoom() < BUBBLES_BELOW;
   if (zoomedOut) drawTallies();
   const shown = zoomedOut ? [] : [...entries.values()].filter((e) => shows(e, filters));
-  for (const site of mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank)) {
+  const sites = mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank);
+  const shades = shadesOnScreen(sites.map((site) => site[0]));
+  for (const site of sites) {
     for (const e of site) pinGroups.set(e, site);
     const best = site[0];
     const label = `${spoken(best)}${site.length > 1 ? `, best of ${site.length} chargers here` : ""}`;
-    const icon = L.divIcon({ html: pinElement(best, site.length), className: "map-pin-wrap", iconSize: null });
+    const icon = L.divIcon({
+      html: pinElement(best, site.length, shades.get(best)),
+      className: "map-pin-wrap",
+      iconSize: null,
+    });
     const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
     onActivate(marker, () => showDetails(best));
     marker.on("add", () => {
@@ -556,6 +571,24 @@ function onActivate(marker, act) {
     e.originalEvent.preventDefault();
     act();
   });
+}
+
+// Each color's pins on screen, shaded by how they compare: greens and ambers
+// darker the cheaper, reds darker the pricier. Estimates keep the usual shade
+// until checked.
+function shadesOnScreen(pins) {
+  const view = map.getBounds();
+  const shades = new Map();
+  for (const tone of ["worth", "close", "gas"]) {
+    const mine = pins.filter(
+      (e) => !e.estimated && pinOf(e).tone === tone && view.contains([e.station.lat, e.station.lon]),
+    );
+    const at = spreadShades(mine.map((e) => (tone === "gas" ? -rank(e) : rank(e))));
+    mine.forEach((e, i) => {
+      shades.set(e, shadeOf(tone, at[i]));
+    });
+  }
+  return shades;
 }
 
 const filterName = () => `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""}`;

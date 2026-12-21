@@ -43,7 +43,7 @@ const info = (s) => ({
   stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
 });
 
-async function stubbed(ctx) {
+async function stubbed(ctx, stations = STATIONS) {
   const sent = { chargepoint: [], tiles: 0 };
   await ctx.grantPermissions(["geolocation"]);
   await ctx.setGeolocation(AT);
@@ -56,8 +56,8 @@ async function stubbed(ctx) {
     sent.chargepoint.push(url);
     const id = Number(new URL(url).searchParams.get("deviceId"));
     const body = url.includes("station/info")
-      ? info(STATIONS.find((s) => s.id === id))
-      : { map_data: { stations: STATIONS.map(mapStation) } };
+      ? info(stations.find((s) => s.id === id))
+      : { map_data: { stations: stations.map(mapStation) } };
     return route.fulfill({
       status: 200,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
@@ -261,4 +261,33 @@ test("the map finds chargers around a place the user types", async () => {
   await page.click("#mapPlaceBtn");
   await page.waitForFunction(() => /wasn't found/.test(document.querySelector("#mapStatus").textContent));
   assert.equal(searches(), before + 2, "an unknown place searches nothing");
+});
+
+// Greens on screen are shaded by how they compare: the cheapest darkest, the dearest palest, the text readable.
+test("the map shades each green by how cheap it is next to the others", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx, [
+    { id: 31, name2: "CHEAP", lat: 37.3349, rate: 0.05 },
+    { id: 32, name2: "MIDDLE", lat: 37.3359, rate: 0.12 },
+    { id: 33, name2: "DEAR", lat: 37.3339, rate: 0.25 },
+  ]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.waitForFunction(() => document.querySelectorAll(".leaflet-marker-icon .map-pin").length === 3, null, {
+    timeout: 10000,
+  });
+  await page.waitForFunction(() => !/Checking/.test(document.querySelector("#mapStatus").textContent));
+  const pins = await page.$$eval(".leaflet-marker-icon", (els) =>
+    Object.fromEntries(
+      els.map((el) => {
+        const pin = el.querySelector(".map-pin");
+        const [r, g, b] = getComputedStyle(pin).backgroundColor.match(/\d+/g).map(Number);
+        return [el.dataset.key, { light: 0.2126 * r + 0.7152 * g + 0.0722 * b, text: getComputedStyle(pin).color }];
+      }),
+    ),
+  );
+  const [cheap, middle, dear] = ["31", "32", "33"].map((id) => pins[`chargepoint:${id}`]);
+  assert.ok(cheap.light < middle.light && middle.light < dear.light, "darkest is the cheapest, palest the dearest");
+  assert.equal(cheap.text, "rgb(255, 255, 255)", "the dark green keeps white text");
+  assert.equal(dear.text, "rgb(0, 0, 0)", "the pale green turns its text black");
 });

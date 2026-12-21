@@ -260,3 +260,78 @@ export function tallyOf(items, f, name) {
 }
 
 const minutes = (min) => (min >= 90 ? `${Math.round((min / 60) * 10) / 10} hr` : `${Math.round(min)} min`);
+
+// --- Shades within a color ----------------------------------------------------
+
+// Where each of one color's pins sits, 0 (palest) to 1 (darkest), from how
+// strong each is (`values`: higher is darker). The whole range is used only
+// when they differ by `full` points or more; closer ones are squeezed toward
+// the middle in proportion, so a small gap never looks big. One pin, or all
+// equal, sits in the middle: the color's usual shade.
+export function spreadShades(values, full = 20) {
+  const lo = Math.min(...values);
+  const spread = Math.max(...values) - lo;
+  if (!(spread > 0)) return values.map(() => 0.5);
+  const squeeze = Math.min(1, spread / full);
+  return values.map((v) => 0.5 + ((v - lo) / spread - 0.5) * squeeze);
+}
+
+// Each color's gradient as OKLCH stops [at, L, C, H]: pale, the shade where
+// the text turns white (both black and white pass 4.5:1 there), the pin's
+// usual color in the middle, and dark.
+const TEXT_TURNS = 0.3;
+const RAMPS = {
+  worth: [
+    [0, 0.92, 0.06, 150.1],
+    [TEXT_TURNS, 0.5514, 0.1234, 150.1],
+    [0.5, 0.5273, 0.1371, 150.1],
+    [1, 0.36, 0.1028, 150.1],
+  ],
+  close: [
+    [0, 0.92, 0.06, 49],
+    [TEXT_TURNS, 0.5751, 0.131, 49],
+    [0.5, 0.5553, 0.1455, 49],
+    [1, 0.36, 0.1091, 49],
+  ],
+  gas: [
+    [0, 0.92, 0.06, 27.3],
+    [TEXT_TURNS, 0.5868, 0.1936, 27.3],
+    [0.5, 0.5771, 0.2152, 27.3],
+    [1, 0.36, 0.1614, 27.3],
+  ],
+};
+
+// A pin's fill and text color at `t` along its color's gradient.
+export function shadeOf(tone, t) {
+  const stops = RAMPS[tone];
+  const i = Math.max(
+    1,
+    stops.findIndex(([at]) => at >= t),
+  );
+  const [a, b] = [stops[i - 1], stops[i]];
+  const u = (t - a[0]) / (b[0] - a[0]);
+  const [L, C, H] = [1, 2, 3].map((k) => a[k] + (b[k] - a[k]) * u);
+  return { fill: oklchHex(L, C, H), text: t >= TEXT_TURNS ? "#fff" : "#000" };
+}
+
+// OKLCH to an sRGB hex color (Björn Ottosson's OKLab matrices).
+function oklchHex(L, C, H) {
+  const a = C * Math.cos((H * Math.PI) / 180);
+  const b = C * Math.sin((H * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const rgb = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+  const gamma = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+  return `#${rgb
+    .map((x) =>
+      Math.round(Math.min(1, Math.max(0, gamma(x))) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}

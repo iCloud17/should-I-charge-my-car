@@ -18,7 +18,9 @@ import {
   pinOf,
   priceSig,
   runQueue,
+  shadeOf,
   shows,
+  spreadShades,
   tallyOf,
 } from "../js/stationArea.js";
 
@@ -339,4 +341,44 @@ test("a zoomed-out bubble counts the chargers the filter shows", () => {
   assert.deepEqual([none.text, none.tone], ["0 of 1", "zero"], "nothing worth it is plain, not green");
   const unchecked = tallyOf([{ judged: null, station: AC }], f("worth"), "Worth it");
   assert.deepEqual([unchecked.text, unchecked.tone], ["1 \u00b7 not checked", "none"], "no price yet says so");
+});
+
+// A pin's shade follows its place among its color's pins on screen; a small gap stays a small shade change.
+test("pins of one color are shaded by how they compare, gaps in proportion", () => {
+  assert.deepEqual(spreadShades([8, 70]), [0, 1], "a 62-point spread uses the whole range");
+  assert.deepEqual(
+    spreadShades([52, 56, 58]).map((t) => Math.round(t * 100) / 100),
+    [0.35, 0.55, 0.65],
+    "a 6-point spread uses 30% of the range, around the middle",
+  );
+  assert.deepEqual(spreadShades([40]), [0.5], "one pin keeps the color's usual shade");
+  assert.deepEqual(spreadShades([12, 12]), [0.5, 0.5], "equal pins share the usual shade");
+  assert.equal(shadeOf("worth", 0.5).fill, "#15803d", "the middle is today's green");
+  assert.equal(shadeOf("gas", 0.5).fill, "#dc2626", "and today's red");
+});
+
+// Every shade of every color keeps its text readable: at least 4.5:1, white on the dark end, black on the pale.
+test("every pin shade keeps its text at 4.5:1 or more", () => {
+  const lum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  for (const tone of ["worth", "close", "gas"]) {
+    let last = Infinity;
+    for (let i = 0; i <= 100; i += 1) {
+      const { fill, text } = shadeOf(tone, i / 100);
+      const full = text === "#fff" ? "#ffffff" : "#000000";
+      assert.ok(
+        ratio(fill, full) >= 4.5,
+        `${tone} at ${i / 100}: ${fill} with ${text} is ${ratio(fill, full).toFixed(2)}:1`,
+      );
+      // 0.002: 8-bit rounding can lift one step a hair, far below what an eye sees.
+      assert.ok(lum(fill) <= last + 0.002, `${tone} gets darker, never noticeably lighter, along its gradient`);
+      last = lum(fill);
+    }
+  }
 });
