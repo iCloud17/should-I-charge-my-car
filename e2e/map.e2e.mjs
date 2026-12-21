@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as cp from "../js/providers/chargepoint.js";
 import { isShown, text, useApp } from "./app.mjs";
 
 const app = useApp();
@@ -55,6 +56,19 @@ const info = (s) => ({
   reducedPower: false,
   stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
 });
+
+// Prices this phone saved `days` ago, as priceCache.js keeps them (plain, as where the browser can't compress).
+const savedPrices = (list) => {
+  const c = {};
+  const p = {};
+  list.forEach(({ station, days }, i) => {
+    const { own, shared } = cp.forCache(info(station));
+    const at = Date.now() - days * 864e5;
+    p[i.toString(36)] = shared;
+    c[`chargepoint:${station.id}`] = { o: own, p: i.toString(36), t: at, e: at + 90 * 864e5, s: at };
+  });
+  return { "sicc.priceCache.v1": `j:${JSON.stringify({ v: 1, c, p })}` };
+};
 
 async function stubbed(ctx, stations = STATIONS) {
   const sent = { chargepoint: [], tiles: 0 };
@@ -338,13 +352,15 @@ test("the map keeps the prices it looked up, until turned off", async () => {
   );
 });
 
-// A charger its map marks free shows as free straight away, and its price is checked after the unpriced ones.
+// A charger its map marks free shows as free straight away, and its price is checked last, after out-of-date saved ones.
 test("chargers marked free are shown free at once and checked last", async () => {
-  const { ctx, page } = await app.open({ storage: STORAGE });
+  const old = { id: 44, name2: "OLD", lat: 37.335, rate: 0.1, address1: "5 Old St" };
+  const { ctx, page } = await app.open({ storage: { ...STORAGE, ...savedPrices([{ station: old, days: 100 }]) } });
   const sent = await stubbed(ctx, [
     { id: 41, name2: "FREEBIE", lat: 37.3349, rate: 0, free: true },
     { id: 42, name2: "NEAR", lat: 37.3352, rate: 0.1 },
     { id: 43, name2: "FAR", lat: 37.337, rate: 0.12, address1: "9 Other St" },
+    old,
   ]);
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
@@ -352,7 +368,11 @@ test("chargers marked free are shown free at once and checked last", async () =>
   const order = sent.chargepoint
     .filter((u) => u.includes("station/info"))
     .map((u) => new URL(u).searchParams.get("deviceId"));
-  assert.equal(order.at(-1), "41", "the charger marked free is checked after the ones with no price at all");
+  assert.deepEqual(
+    order,
+    ["42", "43", "44", "41"],
+    "no price first, then an out-of-date one, then the one marked free",
+  );
   assert.ok(
     (await rows(page)).some((r) => /FREEBIE.*free/.test(r)),
     "and it shows as free",

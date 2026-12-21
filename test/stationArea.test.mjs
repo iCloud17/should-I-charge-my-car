@@ -187,7 +187,7 @@ test("a toss-up pin shows its sign", () => {
   assert.equal(close(-3.1).say, "a toss-up, 3% pricier than gas", "both ways");
 });
 
-// One charger per group is looked up, nearest first: unpriced groups, then ones marked free, then out-of-date saved prices.
+// One charger per group is looked up, nearest first: unpriced groups, then out-of-date saved prices, then ones marked free.
 test("lookups price each group once, most needed and nearest first", () => {
   const at = (id, km, group, need = 1) => ({ provider: "chargepoint", id, lat: 37 + km / 111, lon: -122, group, need });
   const stations = [
@@ -195,8 +195,8 @@ test("lookups price each group once, most needed and nearest first", () => {
     at("a2", 0.2, "A"),
     at("b1", 0.3, "B"),
     at("c1", 0.05, "C"),
-    at("f1", 0.01, "F", 2),
-    at("s1", 0.02, "S", 3),
+    at("f1", 0.01, "F", 3),
+    at("s1", 0.02, "S", 2),
     at("k1", 0.01, "K", 0),
   ];
   const order = (looked) =>
@@ -207,10 +207,10 @@ test("lookups price each group once, most needed and nearest first", () => {
       (s) => s.group,
       (s) => s.need,
     ).map((s) => s.id);
-  assert.deepEqual(order([]), ["c1", "a1", "b1", "f1", "s1"], "unpriced groups nearest first, then free, then stale");
+  assert.deepEqual(order([]), ["c1", "a1", "b1", "s1", "f1"], "unpriced groups nearest first, then stale, then free");
   assert.ok(!order([]).includes("a2"), "a group is looked up once, not charger by charger");
   assert.ok(!order([]).includes("k1"), "a charger with a price isn't looked up again");
-  assert.deepEqual(order(["chargepoint:a1"]), ["c1", "b1", "f1", "s1"], "a group already on its way isn't asked twice");
+  assert.deepEqual(order(["chargepoint:a1"]), ["c1", "b1", "s1", "f1"], "a group already on its way isn't asked twice");
   assert.notEqual(
     groupOf({ provider: "chargepoint", id: "1" }, {}),
     groupOf({ provider: "chargepoint", id: "2" }, {}),

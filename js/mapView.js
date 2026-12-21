@@ -365,11 +365,11 @@ function hydrate(entry) {
 }
 
 // How much a charger needs a lookup (lookupOrder): it has a price, has none,
-// has none but its map says free, or has an out-of-date saved one.
+// has an out-of-date saved one, or has none but its map says free.
 function needOf(s) {
   const e = entries.get(keyOf(s));
-  if (e.judged && !e.guess) return e.stale ? 3 : 0;
-  return e.station.free ? 2 : 1;
+  if (e.judged && !e.guess) return e.stale ? 2 : 0;
+  return e.station.free ? 3 : 1;
 }
 // A group's chargers share a lookup, unless one turned out different.
 const unitOf = (s) => {
@@ -550,7 +550,7 @@ function visibleEntries() {
 function countText() {
   const inView = visibleEntries();
   const shown = inView.filter((e) => shows(e, filters)).length;
-  const unchecked = inView.filter((e) => needOf(e.station) && needOf(e.station) < 3).length;
+  const unchecked = inView.filter((e) => !e.judged || e.guess).length;
   return `${shown} shown \u00b7 ${inView.length - shown} hidden${unchecked ? ` \u00b7 ${unchecked} not checked` : ""}`;
 }
 
