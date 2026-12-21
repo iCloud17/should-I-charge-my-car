@@ -2276,7 +2276,7 @@ dialog:not([open]) {
   max-width: calc(100% - 76px);
 }
 .map-key__btn {
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -2358,12 +2358,15 @@ dialog:not([open]) {
 .map-pin-wrap > .map-pin {
   transform: translate(-50%, -50%);
 }
-/* A 44px target around a small pin. */
-/* A 48px-tall target around a small pin: Android's size, which covers iOS's 44. */
+/* At least a 48px target around a small pin: Android's size, which covers iOS's 44. */
 .map-pin-wrap > .map-pin::after {
   content: "";
   position: absolute;
-  inset: -13px -4px;
+  top: 50%;
+  left: 50%;
+  width: max(100% + 8px, 48px);
+  height: max(100% + 8px, 48px);
+  transform: translate(-50%, -50%);
 }
 .map-pin small {
   display: block;
@@ -2526,12 +2529,16 @@ dialog:not([open]) {
   color: var(--text);
   font-weight: 700;
 }
+/* 16px, or iPhones zoom in on it; a 48px target that overhangs the pill. */
 .map-sort select {
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  padding: 6px 4px;
+  font-size: 16px;
+  min-height: 48px;
+  padding: 0 4px;
+  margin: -6px 0;
   cursor: pointer;
 }
 .map-sort:focus-within {
@@ -2580,8 +2587,8 @@ dialog:not([open]) {
 }
 .map-tip__x {
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   margin: -8px 0;
   display: grid;
   place-items: center;
@@ -2768,6 +2775,7 @@ dialog:not([open]) {
   background: var(--field);
   color: var(--text);
   font: inherit;
+  font-size: 16px;
 }
 .map-filters__go {
   width: 100%;
