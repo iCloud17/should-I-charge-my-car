@@ -23,7 +23,7 @@ import {
 
 // 40 mpg, 3 mi/kWh, gas $4: break-even $0.30/kWh. 20% to 80% of 10 kWh.
 const TRIP = {
-  m: { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: 10, startPct: 20, targetPct: 80 },
+  m: { gasPrice: 4, mpg: 40, miPerKwh: 3, batteryKwh: 10, startPct: 20, targetPct: 80, powerKw: 6.6 },
   cur: "$",
   units: "imperial",
   ceiling: { chargeKw: 6.6 },
@@ -195,6 +195,44 @@ test("two chargers with the same plan have the same price signature", () => {
   const c = planStationPrice(cp.quote(info(priced(KWH(0.3))), { choices: ACCOUNT }), "$", {});
   assert.equal(priceSig(a), priceSig(b), "the same price should match");
   assert.notEqual(priceSig(a), priceSig(c), "a different rate should not match");
+});
+
+// An hourly fee costs more per kWh at a slower speed, so the user's own speed is the one priced.
+test("a charger is priced at the calculator's speed unless Apply would set its own", () => {
+  const hourly = {
+    status: "ready",
+    fill: { rateMode: "flat", yourRate: 0.1, sessionFee: 0, timeTiers: [{ start: 0, perHour: 1 }] },
+    shown: [],
+    missing: [],
+  };
+  const fast = judge(hourly, AC, TRIP);
+  const slow = judge(hourly, AC, { ...TRIP, m: { ...TRIP.m, powerKw: 1.4 } });
+  assert.ok(
+    slow.result.effective > fast.result.effective,
+    "1.4 kW should cost more per kWh than 6.6 kW under an hourly fee",
+  );
+  const own = judge({ ...hourly, speed: { set: true, kw: 6.6 } }, AC, { ...TRIP, m: { ...TRIP.m, powerKw: 1.4 } });
+  assert.equal(
+    own.result.effective,
+    fast.result.effective,
+    "a speed the plan sets, as Apply would, replaces the calculator's",
+  );
+});
+
+// Two chargers whose minimums differ do not share a price, so an estimate from one is withdrawn.
+test("a different minimum or missing price is a different price", () => {
+  const base = { status: "ready", fill: { rateMode: "flat", yourRate: 0.2 }, missing: [] };
+  const floor = (amount) => ({
+    ...base,
+    shown: [{ kind: "floor", item: { amount, unit: "session", days: "all", label: "Minimum" } }],
+  });
+  assert.notEqual(priceSig(floor(2)), priceSig(floor(3)), "a $2 and a $3 minimum are different prices");
+  const missing = (listedAs) => ({ ...base, shown: [], missing: [{ component: "parking", listedAs }] });
+  assert.notEqual(
+    priceSig(missing("$1/hr")),
+    priceSig(missing("$2/hr")),
+    "different parking prices are different prices",
+  );
 });
 
 // Lookups are paced and never more than allowed at once; a busy network stops the rest.

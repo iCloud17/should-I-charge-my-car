@@ -169,7 +169,8 @@ export function judge(plan, station, trip) {
     durTiers,
     timeTiers: fill.timeTiers ?? [],
     taxRate: (fill.taxes ?? []).reduce((sum, t) => sum + (t.pct > 0 ? t.pct : 0), 0) / 100,
-    drawKw: chargeDrawKw(plan.speed?.set ? plan.speed.kw : 6.6, trip.ceiling),
+    // The charger's own speed only where Apply would set it; else the calculator's.
+    drawKw: chargeDrawKw(plan.speed?.set ? plan.speed.kw : trip.m.powerKw, trip.ceiling),
     missingOpen: plan.missing ?? [],
     carChosen: trip.carChosen,
     nowMin: trip.nowMin,
@@ -189,7 +190,14 @@ const none = (reason) => ({ state: "none", reason });
 
 // The part of a plan that decides its price, to tell whether an estimate held.
 export const priceSig = (plan) =>
-  JSON.stringify([plan?.status, plan?.fill, plan?.blocked, plan?.unreadLimits, plan?.missing?.length]);
+  JSON.stringify([
+    plan?.status,
+    plan?.fill,
+    plan?.blocked,
+    plan?.unreadLimits,
+    plan ? limitAmounts(plan) : null,
+    (plan?.missing ?? []).map((m) => [m.component, m.listedAs]),
+  ]);
 
 // --- The pin --------------------------------------------------------------------
 
