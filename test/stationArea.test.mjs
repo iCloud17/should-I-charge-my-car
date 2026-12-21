@@ -278,6 +278,24 @@ test("the lookup queue keeps its pace and stops when the network is busy", async
   assert.deepEqual(done, [1, 2], "nothing more starts after a busy answer");
 });
 
+// Starts are spread at random between the pace and half again, never faster.
+test("the lookup queue jitters its starts but never beats the pace", async () => {
+  let t = 0;
+  const starts = [];
+  const rolls = [0, 1, 0.5, 0];
+  await runQueue([1, 2, 3, 4, 5], async () => starts.push(t), {
+    inFlight: 1,
+    perSecond: 2,
+    now: () => t,
+    sleep: async (ms) => {
+      t += ms;
+    },
+    random: () => rolls.shift(),
+  });
+  const gaps = starts.slice(1).map((s, i) => s - starts[i]);
+  assert.deepEqual(gaps, [500, 750, 625, 500], "each gap is the pace plus a random share of half of it");
+});
+
 // Pins that would overlap share one, led by the best; pins a pin apart stay separate.
 test("overlapping pins share one, best first", () => {
   const at = (id, x, y, pct) => ({ id, x, y, pct });

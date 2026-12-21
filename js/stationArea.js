@@ -87,13 +87,22 @@ export function lookupOrder(stations, center, looked, groupOfStation) {
 }
 
 // Runs `work(item)` over `items`, at most `inFlight` at once and starts
-// spaced `1000 / perSecond` ms apart, until all are done, the signal aborts,
+// at least `1000 / perSecond` ms apart, until all are done, the signal aborts,
 // or a task throws an error whose kind is "busy": then nothing more starts.
-// Other errors are the task's own business. Resolves { busy }.
+// Each gap is up to half again as long, at random, so starts never beat the
+// pace or keep a fixed beat. Other errors are the task's own business.
+// Resolves { busy }.
 export async function runQueue(
   items,
   work,
-  { inFlight = 2, perSecond = 2, signal, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+  {
+    inFlight = 2,
+    perSecond = 2,
+    signal,
+    now = Date.now,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    random = Math.random,
+  } = {},
 ) {
   const gap = 1000 / perSecond;
   let next = 0;
@@ -103,7 +112,7 @@ export async function runQueue(
     while (!busy && !signal?.aborted && next < items.length) {
       const item = items[next++];
       const at = Math.max(now(), nextStart);
-      nextStart = at + gap;
+      nextStart = at + gap * (1 + random() / 2);
       if (at > now()) await sleep(at - now());
       if (busy || signal?.aborted) return;
       try {

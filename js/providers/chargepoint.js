@@ -25,8 +25,9 @@ export const servers = "ChargePoint's US and Canadian servers";
 export const area = "US and Canada";
 export const can = { nearby: true, link: true, map: true };
 // The charger map's price lookups: at most this many at once, and this many
-// started a second. A guess at politeness, not a limit ChargePoint states.
-export const pace = { inFlight: 2, perSecond: 2 };
+// started a second, about 4 with runQueue's jitter. A guess at politeness,
+// not a limit ChargePoint states; one lookup takes about 0.2 s.
+export const pace = { inFlight: 4, perSecond: 5 };
 
 // ChargePoint's map servers. The US one serves the US; Canada has its own,
 // which a public Vancouver project reads its station prices from.
