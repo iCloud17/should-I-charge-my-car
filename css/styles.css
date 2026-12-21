@@ -2545,6 +2545,10 @@ dialog:not([open]) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* The pill shows focus; the picker's own ring, taller than the pill, would be a second one. */
+.map-sort select:focus {
+  outline: none;
+}
 .map-view__foot {
   margin-bottom: 18px;
 }
