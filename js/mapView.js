@@ -188,6 +188,7 @@ function offerSearch() {
 function stopRun() {
   run?.controller.abort();
   run = null;
+  pricing = false;
 }
 
 async function search() {
@@ -290,13 +291,14 @@ async function price(stations, center, budget, note = "") {
       if (got.busy) busyNames.push(p.label);
     }),
   );
+  // A new search or a cleared list owns the claims and the queue by now.
+  if (run !== mine) return;
   pricing = false;
-  // Claimed but never started (busy, or a new search): free for the next one.
+  // Claimed but never started (busy): free for the next one.
   for (const s of order) {
     const e = entries.get(keyOf(s));
-    if (!e.info && !e.inflight) looking.delete(keyOf(s));
+    if (e && !e.info && !e.inflight) looking.delete(keyOf(s));
   }
-  if (run !== mine) return;
   render(note);
   say(
     busyNames.length
@@ -794,7 +796,7 @@ export function initMapView(options) {
     (elementFor(key, $("mapList")) ?? elementFor(key, $("mapBox")) ?? $("mapHead")).focus({ preventScroll: true });
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
-  return { close, rejudge };
+  return { close, rejudge, reset: stopSharing };
 }
 
 function step(by) {

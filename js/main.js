@@ -904,7 +904,7 @@ function resetEverything() {
   nearApi?.reset();
   import("./consent.js").then(({ clearAll }) => clearAll()).catch(() => {});
   // The charger map's agreement and filters too, loaded or not.
-  mapApi?.close();
+  mapApi?.reset();
   import("./mapPrefs.js").then(({ clearMapPrefs }) => clearMapPrefs()).catch(() => {});
   $("carInfoNote").hidden = true;
   $("carInfoBtn").setAttribute("aria-expanded", "false");
