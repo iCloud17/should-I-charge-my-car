@@ -21,6 +21,7 @@ import {
   offerText,
   onSwitch,
   switchTo,
+  PREVIEW_FEATURES,
 } from "./pricePreview.js";
 import { track } from "./analytics.js";
 
@@ -183,7 +184,7 @@ async function onPaste(event) {
 // Returns { reset } for Reset everything, or null on an older cached page
 // without this feature.
 export function initShotImport(options) {
-  if (!$("shotImport") || !$("shotFile") || !$("shotBlockerActions")) return null;
+  if (!(PREVIEW_FEATURES >= 3) || !$("shotImport") || !$("shotFile") || !$("priceSheet")) return null;
   const api = initPricePreview(options);
   $("shotPickBtn").addEventListener("click", pick);
   $("shotFile").addEventListener("change", (event) => {

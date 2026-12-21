@@ -174,8 +174,8 @@ test("a pasted station link fills the rate and can be undone", async () => {
   assert.equal(await val(page, "yourRate"), "0.4", "undo puts the typed rate back");
 });
 
-// Nearby chargers are picked from a sheet over the page that closes back to the Find button.
-test("nearby chargers are picked from a sheet over the page", async () => {
+// A nearby charger is picked, checked and applied in one sheet over the page, which closes back to the page.
+test("nearby chargers are picked and applied in one sheet", async () => {
   const { ctx, page } = await app.open();
   await ctx.grantPermissions(["geolocation"]);
   await ctx.setGeolocation({ latitude: 37.41, longitude: -122 });
@@ -188,14 +188,14 @@ test("nearby chargers are picked from a sheet over the page", async () => {
     }),
   );
   const row = page.locator("#nearSites .near__row");
-  const sheetOpen = () => page.$eval("#nearSheet", (d) => d.matches(":modal"));
+  const sheetOpen = () => page.$eval("#priceSheet", (d) => d.matches(":modal"));
 
   await page.click("#nearFindBtn");
   assert.equal(await sheetOpen(), true, "the location question opens in the sheet");
   await page.click("#nearAskYes");
   await row.waitFor({ state: "visible", timeout: 8000 });
   assert.equal(await sheetOpen(), true, "the chargers are listed in the sheet, over the page");
-  await page.click("#nearSheetClose");
+  await page.click("#priceSheetClose");
   assert.equal(await sheetOpen(), false, "the close button closes the sheet");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "nearFindBtn", "focus goes back to Find");
 
@@ -206,8 +206,16 @@ test("nearby chargers are picked from a sheet over the page", async () => {
 
   await page.click("#nearFindBtn");
   await row.click();
-  await page.locator("#shotPanel").waitFor({ state: "visible", timeout: 8000 });
-  assert.equal(await sheetOpen(), false, "picking a charger closes the sheet and shows its price in the page");
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  assert.equal(await sheetOpen(), true, "the picked charger's price is checked in the same sheet");
+  await page.click("#shotBackBtn");
+  await row.waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(await sheetOpen(), true, "the back arrow goes back to the list, still in the sheet");
+  await row.click();
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  await page.click("#shotApplyBtn");
+  assert.equal(await sheetOpen(), false, "Apply closes the sheet");
+  assert.equal(await isShown(page, "shotUndoBtn"), true, "Undo is offered in the page, by the charger");
 });
 
 // With nothing close by, Look farther searches again wider and lists what it finds.

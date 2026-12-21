@@ -270,35 +270,6 @@
         </div>
         <button type="button" class="link near__stop" id="nearStopBtn" hidden>Stop using my location</button>
         <p class="hint shot__status" id="shotStatus" aria-live="polite" aria-atomic="true"><span class="shot__status-text" id="shotStatusText"></span><button type="button" class="link" id="shotUndoBtn" hidden>Undo</button><button type="button" class="link" id="shotKeepBtn" hidden>Keep the reader for offline</button></p>
-        <div class="shot__panel" id="shotPanel" hidden>
-          <img class="shot__thumb" id="shotThumb" alt="Your screenshot" width="72" height="156" />
-          <div class="shot__body">
-            <!-- Focus lands here when the preview opens, so a screen reader
-                 starts at the top of what it will say. -->
-            <h2 class="shot__heading" id="shotHeading" tabindex="-1">From your screenshot</h2>
-            <!-- The one thing in the way of Apply, and the buttons that fix it
-                 (js/pricePreview.js): prices in another currency, a minimum
-                 the screenshot shows but we couldn't read. -->
-            <div class="shot__blocker" id="shotBlocker" hidden>
-              <p class="shot__blocker-text" id="shotBlockerText"></p>
-              <div class="shot__bar" id="shotBlockerActions"></div>
-            </div>
-            <!-- A question the price depends on ("How do you start a charge
-                 here?"), as radio buttons (js/pricePreview.js). -->
-            <div class="shot__choices" id="shotChoices" hidden></div>
-            <p class="shot__sub" id="shotUsedHead" hidden>Will fill</p>
-            <ul class="shot__list" id="shotUsed" aria-live="polite" aria-atomic="true"></ul>
-            <p class="shot__sub" id="shotShownHead" hidden>Shown only, not used</p>
-            <ul class="shot__list shot__list--muted" id="shotShown"></ul>
-            <ul class="shot__list shot__list--check" id="shotChecks"></ul>
-            <details class="shot__raw"><summary id="shotRawHead">Text we read</summary><pre class="shot__text" id="shotRaw"></pre></details>
-            <div class="shot__actions">
-              <button type="button" class="btn btn--primary" id="shotApplyBtn" disabled>Apply</button>
-              <button type="button" class="btn btn--ghost" id="shotCancelBtn">Cancel</button>
-              <button type="button" class="btn btn--ghost" id="shotBackBtn" hidden>Other chargers</button>
-            </div>
-          </div>
-        </div>
       </div>
       <!-- Prices a looked-up charger lists that the calculator couldn't hold
            (js/main.js renderMissing): each with what the user can do about
@@ -580,33 +551,64 @@
     </form>
   </dialog>
 
-  <!-- Find nearby price's question, the chargers around you to pick from, or
-       what went wrong and what to do next (nearImport.js): a sheet from the
-       bottom on a phone, a box in the middle on a wide screen, so a long list
-       never pushes the calculator down. Out of <main> for the same reason as
-       the dialogs above. The close button, Escape and Back all act as Cancel.
+  <!-- Every way of getting a charger's price, in one sheet (js/sheet.js):
+       Find nearby price's question, the chargers around you to pick from, or
+       what went wrong (nearImport.js), and the preview a price is checked and
+       applied in (pricePreview.js). A sheet from the bottom on a phone, a box
+       in the middle on a wide screen, so nothing pushes the calculator down.
+       Out of <main> for the same reason as the dialogs above. The close
+       button, Escape and Back all cancel; the back arrow goes to the list.
        Buttons only, no inputs. -->
-  <dialog class="dialog sheet" id="nearSheet" aria-labelledby="nearListHead">
+  <dialog class="dialog sheet" id="priceSheet" aria-labelledby="nearListHead">
     <div class="sheet__head">
+      <button type="button" class="sheet__close" id="shotBackBtn" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
       <h2 class="sheet__title" id="nearListHead" tabindex="-1">Chargers near you</h2>
-      <button type="button" class="sheet__close" id="nearSheetClose" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      <button type="button" class="sheet__close" id="priceSheetClose" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
     </div>
     <div class="near sheet__body">
-      <div class="near__ask" id="nearAsk" hidden>
+      <p class="hint shot__status" id="sheetStatus" aria-live="polite" aria-atomic="true"><span class="shot__status-text" id="sheetStatusText"></span></p>
+      <div class="near__ask sheet__part" id="nearAsk" hidden>
         <p class="near__ask-text" id="nearAskText"></p>
         <div class="shot__bar">
           <button type="button" class="btn btn--primary" id="nearAskYes" aria-describedby="nearAskText">Find chargers</button>
           <button type="button" class="btn btn--ghost" id="nearAskNo">Cancel</button>
         </div>
       </div>
-      <div class="near__list" id="nearList" hidden>
+      <div class="near__list sheet__part" id="nearList" hidden>
         <p class="hint near__note" id="nearListNote"></p>
         <ul class="near__sites" id="nearSites" aria-labelledby="nearListHead"></ul>
         <p class="hint near__farther" id="nearFarther" hidden>Not listed? <button type="button" class="pill shot__btn" id="nearFartherBtn"></button></p>
       </div>
-      <div class="near__error" id="nearError" role="alert" hidden>
+      <div class="near__error sheet__part" id="nearError" role="alert" hidden>
         <p class="near__error-text" id="nearErrorText"></p>
         <div class="shot__bar" id="nearErrorActions"></div>
+      </div>
+      <div class="shot__panel sheet__part" id="shotPanel" hidden>
+        <img class="shot__thumb" id="shotThumb" alt="Your screenshot" width="72" height="156" />
+        <div class="shot__body">
+          <!-- Focus lands here when the preview opens, so a screen reader
+               starts at the top of what it will say. -->
+          <h2 class="shot__heading" id="shotHeading" tabindex="-1">From your screenshot</h2>
+          <!-- The one thing in the way of Apply, and the buttons that fix it
+               (js/pricePreview.js): prices in another currency, a minimum
+               the screenshot shows but we couldn't read. -->
+          <div class="shot__blocker" id="shotBlocker" hidden>
+            <p class="shot__blocker-text" id="shotBlockerText"></p>
+            <div class="shot__bar" id="shotBlockerActions"></div>
+          </div>
+          <!-- A question the price depends on ("How do you start a charge
+               here?"), as radio buttons (js/pricePreview.js). -->
+          <div class="shot__choices" id="shotChoices" hidden></div>
+          <p class="shot__sub" id="shotUsedHead" hidden>Will fill</p>
+          <ul class="shot__list" id="shotUsed" aria-live="polite" aria-atomic="true"></ul>
+          <p class="shot__sub" id="shotShownHead" hidden>Shown only, not used</p>
+          <ul class="shot__list shot__list--muted" id="shotShown"></ul>
+          <ul class="shot__list shot__list--check" id="shotChecks"></ul>
+          <details class="shot__raw"><summary id="shotRawHead">Text we read</summary><pre class="shot__text" id="shotRaw"></pre></details>
+          <div class="shot__actions">
+            <button type="button" class="btn btn--primary" id="shotApplyBtn" disabled>Apply</button>
+          </div>
+        </div>
       </div>
     </div>
   </dialog>

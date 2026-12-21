@@ -29,6 +29,7 @@ const REFRESH_FILES = [
   "./js/carSearch.js",
   "./js/shotImport.js",
   "./js/pricePreview.js",
+  "./js/sheet.js",
   "./js/currency.js",
   "./js/priceText.js",
   "./js/screenshotOcr.js",

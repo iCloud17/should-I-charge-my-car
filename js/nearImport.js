@@ -44,6 +44,7 @@ import {
   rememberChoices,
   clearAll,
 } from "./consent.js";
+import { syncSheet } from "./sheet.js";
 
 // Finding chargers around the user needs the station-list request to work
 // from this site; looking up a pasted link needs only the station request.
@@ -118,27 +119,19 @@ const focusLost = () =>
   document.activeElement === document.body ||
   Boolean(document.activeElement.closest("[hidden]"));
 
-// Any part opens the sheet; none closes it.
+// "busy" keeps the sheet open with only its status line, while finding where
+// the user is.
 function showPart(part) {
-  const sheet = $("nearSheet");
+  const sheet = $("priceSheet");
   const hadFocus = sheet.contains(document.activeElement);
   $("nearAsk").hidden = part !== "ask";
   $("nearList").hidden = part !== "list";
   $("nearError").hidden = part !== "error";
   $("nearListHead").textContent = part === "list" ? "Chargers near you" : "Charger price";
-  const open = sheet.hasAttribute("open");
-  // Without <dialog> (before Firefox 98, Safari 15.4) the open attribute still
-  // shows it, as a plain panel rather than a modal.
-  if (part && !open) {
-    if (typeof sheet.showModal === "function") sheet.showModal();
-    else sheet.setAttribute("open", "");
-  } else if (!part && open) {
-    if (typeof sheet.close === "function") sheet.close();
-    else sheet.removeAttribute("open");
-  }
+  syncSheet(part === "busy");
   refreshPanel();
   // Focus on something just hidden would fall to the page; keep it nearby.
-  if (hadFocus && focusLost()) home()?.focus();
+  if (hadFocus && focusLost()) (sheet.hasAttribute("open") ? $("nearListHead") : home())?.focus();
 }
 
 function refreshPanel() {
@@ -160,7 +153,7 @@ function ask(text, yesLabel, onYes) {
 function fail(text, actions = []) {
   say("");
   const ours =
-    focusLost() || document.activeElement === $("nearFindBtn") || $("nearSheet").contains(document.activeElement);
+    focusLost() || document.activeElement === $("nearFindBtn") || $("priceSheet").contains(document.activeElement);
   $("nearErrorText").textContent = text;
   $("nearErrorActions").replaceChildren(
     ...actions.map(({ label, run }) => {
@@ -267,7 +260,7 @@ const allowedFor = (run, provider) => () => stillMine(run) && (run.authorized ||
 // Called straight from a tap, so the browser asks for location permission.
 function locate({ authorized = false, km } = {}) {
   const run = begin({ authorized });
-  showPart(null);
+  showPart("busy");
   say("Finding where you are\u2026");
   let settled = false;
   const settle = () => {
@@ -315,7 +308,7 @@ async function listNearby(here, accuracy, run, km) {
   const networks = covering.filter((p) => allowedFor(run, p)());
   if (!networks.length) {
     say("");
-    return refreshPanel();
+    return showPart(null);
   }
   say("Looking for chargers near you\u2026");
   const answers = await Promise.allSettled(
@@ -450,7 +443,6 @@ function pick(station, row) {
   const allowed = () => hasConsent(provider.id) || (Boolean(list?.authorized) && shown === list);
   if (!allowed()) {
     shown = null;
-    showPart(null);
     return find();
   }
   const fromList = { provider: station.provider, id: station.id };
@@ -469,11 +461,10 @@ function pick(station, row) {
 async function lookUp(provider, ref, { fromList = null, returnFocus = null, allowed = () => true } = {}) {
   if (navigator.onLine === false) return fail(OFFLINE, [tryAgain(), ...otherChargers()]);
   if (!allowed()) return endNear();
-  showPart(null);
   const back = fromList ? () => showList(fromList) : null;
   // The preview first: opening it ends any earlier operation's ticket, and
-  // this lookup's must be the newest. Closing it, by Cancel or by anything
-  // else, stops this lookup; Cancel goes back to the list.
+  // this lookup's must be the newest. Closing it, by the sheet's close button
+  // or by anything else, stops this lookup; the back arrow goes to the list.
   let run = null;
   const handle = openPreview({
     heading: "Getting this charger's prices\u2026",
@@ -483,6 +474,8 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
     },
     onCancel: back,
   });
+  // After the preview opens, so the sheet stays open from the list to it.
+  showPart(null);
   run = begin({ handle, kind: fromList ? "nearby" : "link" });
   say(`Asking ${provider.label} for this charger's prices\u2026`);
   let info;
@@ -491,8 +484,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   } catch (error) {
     if (!stillMine(run) || !isCurrent(handle)) return;
     running = null;
-    closePreview({ restoreFocus: false });
-    return failFor(error, provider);
+    // The error first, so the sheet stays open from the preview to it.
+    failFor(error, provider);
+    return closePreview({ restoreFocus: false });
   }
   if (!stillMine(run) || !isCurrent(handle)) return;
   running = null;
@@ -518,7 +512,6 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
           provider.id,
           Object.fromEntries(Object.entries(choices).filter(([id, option]) => allowedChoices[id]?.includes(option))),
         ),
-      onCancel: back,
       back: back ? { label: "Other chargers", run: back } : null,
       home,
     },
@@ -572,8 +565,7 @@ export function initNearImport(options) {
   const ids = [
     "nearFindBtn",
     "nearFindNote",
-    "nearSheet",
-    "nearSheetClose",
+    "priceSheet",
     "nearAsk",
     "nearAskText",
     "nearAskYes",
@@ -591,7 +583,7 @@ export function initNearImport(options) {
     "shotChoices",
     "shotPanel",
   ];
-  if (!(PREVIEW_FEATURES >= 2) || ids.some((id) => !$(id))) return null;
+  if (!(PREVIEW_FEATURES >= 3) || ids.some((id) => !$(id))) return null;
   opts = options;
   const preview = initPricePreview(options);
   $("nearFindBtn").addEventListener("click", () => find());
@@ -609,12 +601,6 @@ export function initNearImport(options) {
     home()?.focus();
   };
   $("nearAskNo").addEventListener("click", cancel);
-  $("nearSheetClose").addEventListener("click", cancel);
-  // Escape and Back. Not the close event, which a pick's own close fires too.
-  $("nearSheet").addEventListener("cancel", (event) => {
-    event.preventDefault();
-    cancel();
-  });
   $("nearStopBtn").addEventListener("click", stop);
   // New charger: the next stop. A list or a lookup from the last one goes.
   $("newChargerBtn")?.addEventListener("click", endNear);
