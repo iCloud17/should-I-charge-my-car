@@ -639,6 +639,10 @@
         <p class="map-choice__text" id="mapChoiceText"></p>
         <div class="map-choice__options" id="mapChoiceOptions"></div>
       </div>
+      <form class="map-place" id="mapPlaceForm" role="search">
+        <input id="mapPlace" type="text" aria-label="Find a place: address, city or ZIP code" placeholder="Address, city or ZIP code" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button type="submit" class="btn btn--primary" id="mapPlaceBtn">Find</button>
+      </form>
       <div class="map-view__map">
         <div class="map-box" id="mapBox" role="region" aria-label="Map of chargers. The chargers shown are also listed below the map."></div>
         <button type="button" class="map-fab" id="mapFilterBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg><span id="mapFilterBtnText">Worth it</span></button>

@@ -2218,6 +2218,20 @@ dialog:not([open]) {
   height: 62dvh;
   min-height: 300px;
 }
+.map-place {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.map-place input[type="text"] {
+  padding: 10px 12px;
+}
+.map-place .btn {
+  flex: 0 0 auto;
+  padding: 0 18px;
+}
 .map-box {
   position: absolute;
   inset: 0;

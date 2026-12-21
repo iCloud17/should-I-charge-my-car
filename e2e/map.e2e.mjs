@@ -208,3 +208,44 @@ test("zoomed out, the map counts the chargers worth it in each area", async () =
   await page.locator(".leaflet-marker-icon .map-pin").first().waitFor();
   assert.equal(await page.locator(".map-tally--worth").count(), 0, "a tap zooms in to the chargers' own pins");
 });
+
+// A typed place moves the map there and searches it; the same place isn't asked twice, and an unknown one says so.
+test("the map finds chargers around a place the user types", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  const asked = [];
+  await ctx.route("https://nominatim.openstreetmap.org/**", (route) => {
+    const q = new URL(route.request().url()).searchParams.get("q");
+    asked.push(q);
+    const found = q === "95113" ? [{ lat: "37.3352", lon: "-121.8881" }] : [];
+    return route.fulfill({
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify(found),
+    });
+  });
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const searches = () => sent.chargepoint.filter((u) => u.includes("map_data")).length;
+  const before = searches();
+
+  const mapSearch = () => page.waitForRequest((r) => r.url().includes("map_data"));
+  let searched = mapSearch();
+  await page.fill("#mapPlace", "95113");
+  await page.press("#mapPlace", "Enter");
+  await searched;
+  await settled(page);
+  assert.equal(searches(), before + 1, "finding a place searches for chargers there");
+
+  searched = mapSearch();
+  await page.click("#mapPlaceBtn");
+  await searched;
+  await settled(page);
+  assert.deepEqual(asked, ["95113"], "the same place is not sent to the place search twice");
+  assert.equal(searches(), before + 2, "but its chargers are searched again");
+
+  await page.fill("#mapPlace", "nowhere at all");
+  await page.click("#mapPlaceBtn");
+  await page.waitForFunction(() => /wasn't found/.test(document.querySelector("#mapStatus").textContent));
+  assert.equal(searches(), before + 2, "an unknown place searches nothing");
+});
