@@ -99,6 +99,8 @@ let findingPlace = false;
 // No second live check of a charger within a minute of its last lookup.
 const LIVE_WAIT_MS = 60000;
 let liveTimer = null;
+// When each charger was last asked, by any lookup, whether it answered or not; kept past a new list.
+const askedAt = new Map();
 
 // The charger facts' icons: plug, clock, building, people.
 const FACT_ICONS = {
@@ -434,6 +436,7 @@ function lookUp(entry, signal, { force = false } = {}) {
   if (!entry.inflight) {
     entry.inflight = fetchInfo(entry, signal).finally(() => {
       entry.inflight = null;
+      if (shownKey === keyOf(entry.station)) paintSource(entry);
     });
   }
   return entry.inflight;
@@ -448,6 +451,7 @@ async function fetchInfo(entry, signal) {
   }
   looking.add(key);
   entry.failed = false;
+  askedAt.set(key, Date.now());
   try {
     entry.info = await entry.provider.stationInfo(entry.station, { signal });
     const now = Date.now();
@@ -465,7 +469,9 @@ async function fetchInfo(entry, signal) {
   judgeEntry(entry);
   spreadGroupPrice(entry);
   render();
-  if (shownKey === key) showDetails(entry, { refresh: true });
+  // The charger shown, or one sharing its price.
+  const shown = entries.get(shownKey);
+  if (shown && (shownKey === key || shown.group === entry.group)) showDetails(shown, { refresh: true });
 }
 
 // --- Judging ---------------------------------------------------------------------
@@ -867,10 +873,14 @@ function paintSource(entry) {
   if (!box) return;
   const btn = $("mapLiveBtn");
   box.hidden = !entry.judged || entry.guess;
-  if (entry.inflight) return;
+  if (entry.inflight) {
+    btn.setAttribute("aria-busy", "true");
+    $("mapDetailSourceText").textContent = "Checking the live price\u2026";
+    return;
+  }
   btn.removeAttribute("aria-busy");
   $("mapDetailSourceText").textContent = sourceText(entry);
-  const wait = entry.liveAt ? entry.liveAt + LIVE_WAIT_MS - Date.now() : 0;
+  const wait = (askedAt.get(keyOf(entry.station)) ?? 0) + LIVE_WAIT_MS - Date.now();
   btn.setAttribute("aria-disabled", String(wait > 0));
   clearTimeout(liveTimer);
   if (wait > 0) liveTimer = setTimeout(() => btn.setAttribute("aria-disabled", "false"), wait);
@@ -893,14 +903,14 @@ function sourceText(entry) {
 async function checkLive() {
   const entry = entries.get(shownKey);
   if (!entry || entry.inflight) return;
-  if (entry.liveAt && Date.now() - entry.liveAt < LIVE_WAIT_MS) {
+  if (Date.now() - (askedAt.get(shownKey) ?? 0) < LIVE_WAIT_MS) {
     $("mapDetailSourceText").textContent = `${sourceText(entry)} You can check again in a minute.`;
     return;
   }
-  $("mapLiveBtn").setAttribute("aria-busy", "true");
-  $("mapDetailSourceText").textContent = "Checking the live price\u2026";
+  const checking = lookUp(entry, sheetLookups.signal, { force: true });
+  paintSource(entry);
   try {
-    await lookUp(entry, sheetLookups.signal, { force: true });
+    await checking;
   } catch {
     entry.failed = true;
   }

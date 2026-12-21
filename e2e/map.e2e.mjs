@@ -78,15 +78,16 @@ async function stubbed(ctx, stations = STATIONS) {
     sent.tiles += 1;
     return route.fulfill({ contentType: "image/png", body: TILE });
   });
-  await ctx.route("https://mc-*.chargepoint.com/**", (route) => {
+  await ctx.route("https://mc-*.chargepoint.com/**", async (route) => {
     const url = route.request().url();
     sent.chargepoint.push(url);
     const id = Number(new URL(url).searchParams.get("deviceId"));
-    const body = url.includes("station/info")
-      ? info(stations.find((s) => s.id === id))
-      : { map_data: { stations: stations.map(mapStation) } };
+    const station = stations.find((s) => s.id === id);
+    // `slow`: answers after that many ms; `fails`: answers with that error.
+    if (url.includes("station/info") && station?.slow) await new Promise((r) => setTimeout(r, station.slow));
+    const body = url.includes("station/info") ? info(station) : { map_data: { stations: stations.map(mapStation) } };
     return route.fulfill({
-      status: 200,
+      status: (url.includes("station/info") && station?.fails) || 200,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
       body: JSON.stringify(body),
     });
@@ -495,4 +496,43 @@ test("Android offers other map apps instead of Apple Maps", async () => {
     /^geo:37\.335\d*,-121\.888\d*\?q=/,
     "and opens Android's map apps",
   );
+});
+
+// A charger tapped before its price arrives says where the price came from once it does.
+test("the sheet says where a price came from once it arrives", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx, [{ id: 61, name2: "SLOW", lat: 37.3349, rate: 0.1, slow: 3000 }]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.click("#mapShowAllBtn");
+  await page.locator("#mapList .map-row", { hasText: "SLOW" }).click();
+  assert.match(
+    await text(page, "mapDetailNote"),
+    /Checking this charger's price/,
+    "tapped while its price is on its way",
+  );
+  await page.waitForFunction(
+    () => /^Live price, checked just now/.test(document.querySelector("#mapDetailSourceText").textContent),
+    null,
+    { timeout: 5000 },
+  );
+  assert.equal(await page.getAttribute("#mapLiveBtn", "aria-busy"), null, "and the live button stops spinning");
+});
+
+// A live check that fails waits a minute too, so a failing charger isn't asked again and again.
+test("a failed live check also waits a minute", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx, [STATIONS[0], { ...STATIONS[1], fails: 500 }]);
+  const asked = () => sent.chargepoint.filter((u) => u.includes("station/info?deviceId=12")).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.locator("#mapList .map-row", { hasText: "STATION 2" }).click();
+  await page.locator("#mapDetailSource").waitFor({ state: "visible" });
+  await page.click("#mapLiveBtn");
+  await page.waitForFunction(() => /couldn't be checked/.test(document.querySelector("#mapDetailNote").textContent));
+  // Forced: a test browser won't tap an aria-disabled button, though a person can, and is told why.
+  await page.click("#mapLiveBtn", { force: true });
+  assert.match(await text(page, "mapDetailSourceText"), /check again in a minute/, "a second try right away waits");
+  assert.equal(asked(), 1, "and sends nothing");
 });
