@@ -454,13 +454,16 @@ test("a charger's facts come from its price lookup, with the map's live ones fil
   assert.equal(mergeFacts(null, fromMap), fromMap, "a charger not looked up says what its map says");
 });
 
-// Best of both lists first what nothing beats on both price and distance, nearest first; the other sorts do one each.
+// Best of both lists first what nothing beats on both price and distance, then the rest nearest first; the other sorts do one each.
 test("the list sorts by best of both, cheapest or closest", () => {
   const r = (id, pct, km) => ({ id, pct, km });
   const rows = [
     r("free5mi", 100, 5),
     r("77at1", 77, 1.2),
     r("45at0", 45, 0.3),
+    r("45at0twin", 45, 0.3),
+    r("10at0.4", 10, 0.4),
+    r("5at0.5", 5, 0.5),
     r("45at2", 45, 2),
     r("none", -Infinity, 0.1),
   ];
@@ -473,14 +476,18 @@ test("the list sorts by best of both, cheapest or closest", () => {
     ).map((x) => x.id);
   assert.deepEqual(
     order("best"),
-    ["45at0", "77at1", "free5mi", "45at2", "none"],
-    "each of the first three wins on something; 45% at 2 mi loses to 77% at 1.2 mi on both; no price goes last",
+    ["45at0", "45at0twin", "77at1", "free5mi", "10at0.4", "5at0.5", "45at2", "none"],
+    "the ones nothing beats lead, a twin beside its match; the rest follow nearest first; no price goes last",
   );
   assert.deepEqual(
     order("cheapest"),
-    ["free5mi", "77at1", "45at0", "45at2", "none"],
+    ["free5mi", "77at1", "45at0", "45at0twin", "45at2", "10at0.4", "5at0.5", "none"],
     "cheapest first, nearer on a tie",
   );
-  assert.deepEqual(order("closest"), ["none", "45at0", "77at1", "45at2", "free5mi"], "nearest first, priced or not");
+  assert.deepEqual(
+    order("closest"),
+    ["none", "45at0", "45at0twin", "10at0.4", "5at0.5", "77at1", "45at2", "free5mi"],
+    "nearest first, priced or not",
+  );
   assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");
 });

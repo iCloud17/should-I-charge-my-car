@@ -47,20 +47,18 @@ export function sortRows(rows, how, rankOf, kmOf) {
   const priced = byKm.filter((r) => rankOf(r) > -Infinity);
   const unpriced = byKm.filter((r) => rankOf(r) === -Infinity);
   if (how === "cheapest") return [...priced.sort((a, b) => rankOf(b) - rankOf(a) || kmOf(a) - kmOf(b)), ...unpriced];
-  const out = [];
-  // Nearest first, a charger is on the front if it's cheaper than every nearer one left.
-  for (let left = priced; left.length; ) {
-    const front = [];
-    let best = -Infinity;
-    for (const r of left) {
-      if (rankOf(r) <= best) continue;
-      front.push(r);
-      best = rankOf(r);
-    }
-    out.push(...front);
-    left = left.filter((r) => !front.includes(r));
+  // Nearest first, a charger leads unless one nearer is as cheap or cheaper (an
+  // equally near twin at the same price leads with it); the rest follow, nearest first.
+  const front = new Set();
+  let best = -Infinity;
+  let bestKm = 0;
+  for (const r of priced) {
+    if (rankOf(r) < best || (rankOf(r) === best && kmOf(r) > bestKm)) continue;
+    if (rankOf(r) > best) bestKm = kmOf(r);
+    best = rankOf(r);
+    front.add(r);
   }
-  return [...out, ...unpriced];
+  return [...front, ...priced.filter((r) => !front.has(r)), ...unpriced];
 }
 
 // The filters as a network is asked them: neutral words each network maps
