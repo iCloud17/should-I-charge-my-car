@@ -1,0 +1,731 @@
+// mapView.js - the charger map: chargers around the user on an OpenStreetMap
+// map, each pin colored by whether charging there beats gas for the user's
+// car, gas price and stop, with a filter, a list, and each charger's result
+// card and directions. Loaded on its own by main.js, so a failure here leaves
+// the calculator working.
+//
+// Nothing is sent until the user agrees, here, to the map tiles and to each
+// price network the map asks (mapPrefs.js, read again before every search).
+// A search asks each network for the chargers in the map's box, once, when
+// the user asks; moving the map only shows "Search here". Prices are looked
+// up a few at a time (stationArea.js), kept in memory for this visit only,
+// and judged by chargeResult.js, the calculator's own pricing.
+
+import { $ } from "./ui.js";
+import { PROVIDERS, planStationPrice } from "./stationPrice.js";
+import { rememberedChoices, rememberChoices } from "./consent.js";
+import { distanceText } from "./units.js";
+import { agree, loadFilters, notAgreed, saveFilters, stopMapConsent } from "./mapPrefs.js";
+import {
+  SHOW,
+  groupOf,
+  judge,
+  kmBetween,
+  lookupOrder,
+  mergeNear,
+  networkFilters,
+  pinOf,
+  priceSig,
+  runQueue,
+  shows,
+} from "./stationArea.js";
+
+// One place to change the tile server (OSMF asks for that).
+const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a>';
+// Price lookups started by one search; more by "Check more" or a tap.
+const PER_SEARCH = 20;
+const START_ZOOM = 16;
+const NORTH_AMERICA = [45, -100];
+const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 };
+const SHOW_NAMES = {
+  worth: "Worth it",
+  25: "25%+ cheaper",
+  50: "50%+ cheaper",
+  free: "Free only",
+  custom: "Custom",
+  all: "All chargers",
+};
+
+let opts = null;
+let L = null; // Leaflet, loaded on first open
+let map = null;
+let pinLayer = null;
+let filters = loadFilters();
+const entries = new Map(); // provider:id -> { station, provider, group, info, plan, judged, estimated, from }
+const groups = new Map(); // group -> { lead, sig, varies }
+const looking = new Set(); // provider:id looked up or on the way
+let run = null; // { controller, center }
+let searchedAt = null; // { lat, lon, zoom } of the last search
+let clusterLayer = null;
+let shownKey = null; // the charger in the details sheet
+let pinGroups = new Map(); // entry -> the entries sharing its pin
+
+const keyOf = (s) => `${s.provider}:${s.id}`;
+const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
+const recipients = () => ["osm", ...mapNetworks().map((p) => p.id)];
+const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const say = (text) => {
+  $("mapStatus").textContent = text;
+};
+
+// --- Opening and agreeing ----------------------------------------------------------
+
+function open() {
+  $("mapBasis").textContent = `For ${trip().basis}`;
+  $("mapView").showModal();
+  const ask = notAgreed(recipients());
+  if (ask.length) return showAsk(ask);
+  start();
+}
+
+function showAsk(ids) {
+  const networks = mapNetworks().filter((p) => ids.includes(p.id));
+  const parts = [];
+  if (ids.includes("osm"))
+    parts.push("the map's pictures come from OpenStreetMap's servers, which see the area you look at");
+  if (networks.length)
+    parts.push(
+      `to find chargers and their prices, this sends the map's area (to about 100 m) and the chargers' numbers to ${networks.map((p) => p.servers ?? p.recipient).join(" and ")}`,
+    );
+  $("mapAskText").textContent =
+    `To show the map, ${parts.join("; and ")}. Only while the map is open. ${[...new Set(networks.map((p) => p.area).filter(Boolean))].join(", ")} only.`;
+  $("mapAsk").hidden = false;
+  $("mapBody").hidden = true;
+  $("mapAskYes").focus();
+}
+
+function start() {
+  $("mapAsk").hidden = true;
+  $("mapBody").hidden = false;
+  if (navigator.onLine === false) return say("You're offline. The map needs a connection; the calculator still works.");
+  say("Loading the map\u2026");
+  loadLeaflet()
+    .then(() => {
+      makeMap();
+      locate();
+    })
+    .catch(() => say("The map couldn't load. Check your connection and try again."));
+}
+
+async function loadLeaflet() {
+  if (L) return;
+  if (!document.querySelector("link[data-leaflet]")) {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "./vendor/leaflet/leaflet.css";
+    css.dataset.leaflet = "";
+    document.head.append(css);
+  }
+  L = await import("../vendor/leaflet/leaflet.esm.min.js");
+}
+
+function makeMap() {
+  if (map) {
+    map.invalidateSize();
+    return;
+  }
+  map = L.map($("mapBox"), { zoomControl: false, attributionControl: false, zoomSnap: 1 });
+  L.control.zoom({ position: "topright" }).addTo(map);
+  L.control.attribution({ prefix: false }).addAttribution(ATTRIBUTION).addTo(map);
+  L.tileLayer(TILES, { maxZoom: 19, className: "map-tiles" }).addTo(map);
+  pinLayer = L.layerGroup().addTo(map);
+  clusterLayer = L.layerGroup().addTo(map);
+  map.on("moveend", offerSearch);
+  // Pins merge by how close they look, which changes with the zoom.
+  map.on("zoomend", () => render());
+}
+
+function locate() {
+  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return nowhere();
+  say("Finding where you are\u2026");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      map.setView([pos.coords.latitude, pos.coords.longitude], START_ZOOM, { animate: false });
+      search();
+    },
+    () => nowhere(),
+    LOCATION,
+  );
+}
+
+function nowhere() {
+  map.setView(NORTH_AMERICA, 4, { animate: false });
+  say("Your location didn't come through. Move the map to where you want to charge, then tap Search here.");
+  $("mapSearchBtn").hidden = false;
+}
+
+// "Search here" appears once the map shows a different place than was searched.
+function offerSearch() {
+  if (!searchedAt) return;
+  const c = map.getCenter();
+  const moved = kmBetween(searchedAt, { lat: c.lat, lon: c.lng }) > 0.3 || map.getZoom() !== searchedAt.zoom;
+  $("mapSearchBtn").hidden = !moved;
+}
+
+// --- Searching and pricing ---------------------------------------------------------
+
+function stopRun() {
+  run?.controller.abort();
+  run = null;
+}
+
+async function search() {
+  stopRun();
+  $("mapSearchBtn").hidden = true;
+  const c = map.getCenter();
+  const center = { lat: c.lat, lon: c.lng };
+  searchedAt = { ...center, zoom: map.getZoom() };
+  const networks = mapNetworks().filter((p) => p.covers(center));
+  if (!networks.length) {
+    const areas = [
+      ...new Set(
+        mapNetworks()
+          .map((p) => p.area)
+          .filter(Boolean),
+      ),
+    ].join(", ");
+    return say(`Charger prices on the map work in the ${areas || "networks' areas"} only.`);
+  }
+  if (notAgreed(recipients()).length) return showAsk(notAgreed(recipients()));
+  const controller = new AbortController();
+  run = { controller, center };
+  const mine = run;
+  const b = map.getBounds();
+  const bounds = { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+  const size = map.getSize();
+  say("Finding chargers\u2026");
+  const allowed = () => run === mine && !notAgreed(recipients()).length;
+  const answers = await Promise.allSettled(
+    networks.map((p) =>
+      p.mapSearch(bounds, networkFilters(filters), {
+        signal: controller.signal,
+        allowed,
+        size: { width: size.x, height: size.y },
+      }),
+    ),
+  );
+  if (run !== mine) return;
+  const found = [];
+  const clusters = [];
+  let partial = false;
+  answers.forEach((a, i) => {
+    if (a.status !== "fulfilled") {
+      partial = true;
+      return;
+    }
+    clusters.push(...a.value.clusters);
+    partial = partial || a.value.partial;
+    for (const s of a.value.stations) {
+      const provider = networks[i];
+      const key = keyOf(s);
+      if (!entries.has(key)) entries.set(key, { station: s, provider, group: groupOf(s, provider) });
+      found.push(entries.get(key).station);
+    }
+  });
+  drawClusters(clusters);
+  if (answers.every((a) => a.status === "rejected")) {
+    const busy = answers.some((a) => a.reason?.kind === "busy");
+    return say(busy ? "The network is busy. Try again in a minute." : "Chargers couldn't be found. Try again.");
+  }
+  if (!found.length) {
+    render();
+    return say(clusters.length ? "Zoom in to see chargers and their prices." : "No chargers were found here.");
+  }
+  const note = partial ? " Some chargers may be missing." : "";
+  render(note);
+  await price(found, center, PER_SEARCH, note);
+}
+
+// Looks up to `budget` of `stations`, each network at its own pace; a busy
+// network stops only its own lookups.
+async function price(stations, center, budget, note = "") {
+  const mine = run;
+  const order = lookupOrder(stations, center, looking, (s) => entries.get(keyOf(s)).group).slice(0, budget);
+  if (!order.length) {
+    say(note.trim());
+    return render(note);
+  }
+  let done = 0;
+  const progress = () => say(`Checking prices: ${done} of ${order.length}\u2026${note}`);
+  progress();
+  const busyNames = [];
+  await Promise.all(
+    mapNetworks().map(async (p) => {
+      const mineOnly = order.filter((s) => s.provider === p.id);
+      if (!mineOnly.length) return;
+      const got = await runQueue(
+        mineOnly,
+        async (s) => {
+          await lookUp(entries.get(keyOf(s)), mine.controller.signal);
+          done += 1;
+          if (run === mine) progress();
+        },
+        { ...p.pace, signal: mine.controller.signal },
+      );
+      if (got.busy) busyNames.push(p.label);
+    }),
+  );
+  if (run !== mine) return;
+  render(note);
+  say(
+    busyNames.length
+      ? `${busyNames.join(" and ")} is busy, so some prices weren't checked. Tap a gray charger to try it.${note}`
+      : note.trim(),
+  );
+}
+
+// One charger's own price. Errors other than busy leave it gray.
+async function lookUp(entry, signal) {
+  const key = keyOf(entry.station);
+  if (looking.has(key) && entry.info) return;
+  looking.add(key);
+  try {
+    entry.info = await entry.provider.stationInfo(entry.station, { signal });
+  } catch (error) {
+    looking.delete(key);
+    if (error?.kind === "busy") throw error;
+    entry.failed = true;
+    return;
+  }
+  judgeEntry(entry);
+  spreadEstimate(entry);
+  render();
+  if (shownKey === key) showDetails(entry);
+}
+
+// --- Judging ---------------------------------------------------------------------
+
+function trip() {
+  return opts.context();
+}
+
+function choicesFor(provider) {
+  const allowed = {};
+  for (const c of provider.START ? [provider.START] : []) allowed[c.id] = c.options.map((o) => o.id);
+  return rememberedChoices(provider.id, allowed);
+}
+
+function judgeEntry(entry) {
+  if (!entry.info) return;
+  const t = trip();
+  const quote = entry.provider.quote(entry.info, { choices: choicesFor(entry.provider) });
+  entry.plan = planStationPrice(quote, t.cur, { speedSettable: t.speedSettable });
+  entry.judged = judge(entry.plan, entry.station, t);
+  entry.estimated = false;
+  entry.from = null;
+  if (entry.judged.state === "choice") askChoice(entry.provider, quote.choices);
+}
+
+// A group's first price colors the rest of it as an estimate, until each is
+// checked; one that turns out different takes the estimates away.
+function spreadEstimate(entry) {
+  const g = groups.get(entry.group) ?? { lead: null, sig: null, varies: false };
+  groups.set(entry.group, g);
+  const sig = priceSig(entry.plan);
+  if (!g.lead) Object.assign(g, { lead: keyOf(entry.station), sig });
+  else if (g.sig !== sig) g.varies = true;
+  for (const other of entries.values()) {
+    if (other.group !== entry.group || other.info) continue;
+    const lead = entries.get(g.lead);
+    if (g.varies || !lead?.judged) Object.assign(other, { judged: null, estimated: false, from: null });
+    else Object.assign(other, { judged: lead.judged, plan: lead.plan, estimated: true, from: lead.station });
+  }
+}
+
+// Everything judged again from what's kept: the car, gas price, stop or way
+// of paying changed. No request is sent.
+function rejudge() {
+  groups.clear();
+  for (const e of entries.values()) if (e.info) judgeEntry(e);
+  for (const e of entries.values()) if (e.info) spreadEstimate(e);
+  render();
+}
+
+function askChoice(provider, choices) {
+  const c = choices?.[0];
+  const box = $("mapChoice");
+  if (!c || !box.hidden) return;
+  $("mapChoiceText").textContent = `${c.label} (${provider.label})`;
+  const buttons = c.options.map((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pill shot__btn";
+    b.textContent = o.label;
+    b.addEventListener("click", () => {
+      rememberChoices(provider.id, { [c.id]: o.id });
+      box.hidden = true;
+      rejudge();
+    });
+    return b;
+  });
+  $("mapChoiceOptions").replaceChildren(...buttons);
+  box.hidden = false;
+}
+
+// --- Drawing ---------------------------------------------------------------------
+
+function visibleEntries() {
+  if (!map) return [];
+  const b = map.getBounds();
+  return [...entries.values()].filter((e) => b.contains([e.station.lat, e.station.lon]));
+}
+
+function countText() {
+  const inView = visibleEntries();
+  const shown = inView.filter((e) => shows(e, filters)).length;
+  const unchecked = inView.filter((e) => !e.info).length;
+  return `${shown} shown \u00b7 ${inView.length - shown} hidden${unchecked ? ` \u00b7 ${unchecked} not checked` : ""}`;
+}
+
+function pinElement(entry, here = 1) {
+  const pin = pinOf(entry);
+  const el = document.createElement("span");
+  el.className = `map-pin map-pin--${pin.tone}${entry.estimated ? " map-pin--estimated" : ""}${entry.station.limited ? " map-pin--limited" : ""}`;
+  el.textContent = pin.text;
+  if (pin.sub) {
+    const sub = document.createElement("small");
+    sub.textContent = pin.sub;
+    el.append(sub);
+  }
+  if (here > 1) {
+    const n = document.createElement("span");
+    n.className = "map-pin__n";
+    n.textContent = `\u00d7${here}`;
+    el.append(n);
+  }
+  return el;
+}
+
+function spoken(entry) {
+  const s = entry.station;
+  const pin = pinOf(entry);
+  return `${s.site}${s.label ? ` ${s.label}` : ""}, ${pin.say}${entry.estimated ? ", estimated" : ""}${s.limited ? ", not open to everyone" : ""}`;
+}
+
+function render(note = "") {
+  if (!map) return;
+  pinLayer.clearLayers();
+  // Pins that would overlap share one, led by the best, so a garage isn't a pile.
+  pinGroups = new Map();
+  const shown = [...entries.values()].filter((e) => shows(e, filters));
+  for (const site of mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank)) {
+    for (const e of site) pinGroups.set(e, site);
+    const best = site[0];
+    const label = `${spoken(best)}${site.length > 1 ? `, best of ${site.length} chargers here` : ""}`;
+    const icon = L.divIcon({ html: pinElement(best, site.length), className: "map-pin-wrap", iconSize: null });
+    const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
+    marker.on("click", () => showDetails(best));
+    marker.on("add", () => marker.getElement()?.setAttribute("aria-label", label));
+    pinLayer.addLayer(marker);
+  }
+  renderList();
+  $("mapFilterBtnText").textContent =
+    `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
+  $("mapCount").textContent = countText() + note;
+  const unchecked = visibleEntries().filter((e) => !e.info && !looking.has(keyOf(e.station))).length;
+  $("mapMoreBtn").hidden = !unchecked || !run;
+  $("mapShowAllBtn").hidden = filters.show === "all";
+}
+
+function renderList() {
+  const rows = visibleEntries()
+    .filter((e) => shows(e, filters))
+    .sort((a, b) => rank(b) - rank(a) || kmFrom(a) - kmFrom(b));
+  $("mapList").replaceChildren(
+    ...rows.map((e) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "map-row";
+      const pin = pinElement(e);
+      const name = document.createElement("span");
+      name.className = "map-row__name";
+      name.textContent = `${e.station.site}${e.station.label ? ` \u00b7 ${e.station.label}` : ""}`;
+      const far = document.createElement("span");
+      far.className = "map-row__far";
+      far.textContent = distanceText(kmFrom(e), trip().units);
+      btn.append(pin, name, far);
+      btn.setAttribute("aria-label", `${spoken(e)}, ${far.textContent}`);
+      btn.addEventListener("click", () => showDetails(e));
+      li.append(btn);
+      return li;
+    }),
+  );
+}
+
+const rank = (e) =>
+  e.judged?.state === "ok" ? (e.judged.short ? e.judged.short.pct : e.judged.savingsPct) : -Infinity;
+const kmFrom = (e) => (run?.center || searchedAt ? kmBetween(run?.center ?? searchedAt, e.station) : Number.NaN);
+
+function drawClusters(clusters) {
+  clusterLayer.clearLayers();
+  for (const c of clusters) {
+    const el = document.createElement("span");
+    el.className = "map-cluster";
+    el.textContent = String(c.count);
+    const marker = L.marker([c.lat, c.lon], {
+      icon: L.divIcon({ html: el, className: "map-pin-wrap", iconSize: null }),
+      keyboard: true,
+      title: `${c.count} chargers here, zoom in`,
+    });
+    // A tap on a cluster is a request to look there: zoom in and search.
+    marker.on("click", () => {
+      map.setView([c.lat, c.lon], Math.max(map.getZoom() + 2, START_ZOOM), { animate: !reduceMotion() });
+      map.once("moveend", search);
+    });
+    clusterLayer.addLayer(marker);
+  }
+}
+
+// --- The charger's details -------------------------------------------------------
+
+function showDetails(entry) {
+  shownKey = keyOf(entry.station);
+  const s = entry.station;
+  $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
+  const far = distanceText(kmFrom(entry), trip().units);
+  $("mapDetailWhere").textContent = [s.address, far, s.network || entry.provider.label]
+    .filter(Boolean)
+    .join(" \u00b7 ");
+  $("mapDetailBasis").textContent = `For ${trip().basis}, starting now`;
+  const j = entry.judged;
+  const card = $("mapDetailCard");
+  const note = $("mapDetailNote");
+  card.hidden = !j?.result;
+  if (j?.result) paintCard(card, j.result.view);
+  const notes = [];
+  if (!entry.info && !entry.failed) notes.push("Checking this charger's price\u2026");
+  if (entry.failed) notes.push("Its price couldn't be checked. Try again in a minute.");
+  if (entry.estimated && entry.from)
+    notes.push(`Estimated from ${entry.from.site} ${entry.from.label}, nearby; checking this one\u2026`);
+  if (j?.state === "none" && j.reason) notes.push(j.reason);
+  if (j?.state === "choice") notes.push("Answer how you pay, above the map, to see this price.");
+  if (s.limited) notes.push("Its network marks it as not open to everyone.");
+  note.textContent = notes.join(" ");
+  note.hidden = !notes.length;
+  const others = (pinGroups.get(entry) ?? []).filter((e) => e !== entry);
+  $("mapDetailMates").hidden = !others.length;
+  $("mapDetailMatesHead").textContent = `${others.length + 1} chargers here`;
+  $("mapDetailMatesList").replaceChildren(
+    ...others.map((e) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "map-row";
+      const name = document.createElement("span");
+      name.className = "map-row__name";
+      name.textContent = `${e.station.site}${e.station.label ? ` \u00b7 ${e.station.label}` : ""}`;
+      btn.append(pinElement(e), name);
+      btn.setAttribute("aria-label", spoken(e));
+      btn.addEventListener("click", () => showDetails(e));
+      li.append(btn);
+      return li;
+    }),
+  );
+  const at = `${s.lat},${s.lon}`;
+  $("mapGoogle").href =
+    `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(at)}&travelmode=driving`;
+  $("mapApple").href = `https://maps.apple.com/directions?destination=${at}&mode=driving`;
+  const sheet = $("mapDetail");
+  if (!sheet.open) sheet.showModal();
+  $("mapDetailTitle").focus();
+  if ((!entry.info || entry.estimated) && !looking.has(shownKey)) {
+    const signal = run?.controller.signal ?? new AbortController().signal;
+    lookUp(entry, signal).catch(() => {
+      if (shownKey === keyOf(s)) {
+        note.textContent = `${entry.provider.label} is busy. Try again in a minute.`;
+        note.hidden = false;
+      }
+    });
+  }
+}
+
+// The calculator's result card, drawn from the same view value.
+function paintCard(card, view) {
+  card.dataset.verdict = view.verdict;
+  const line = (id, part) => {
+    const el = card.querySelector(id);
+    el.hidden = part.hidden;
+    if (part.text !== null) el.textContent = part.text;
+  };
+  card.querySelector(".result__headline").textContent = view.headline;
+  card.querySelector(".result__sub").textContent = view.sub;
+  line(".map-card__detail", view.detailLine);
+  line(".map-card__time", view.timeline);
+  line(".map-card__tou", view.touNote);
+  const tip = card.querySelector(".map-card__tip");
+  tip.hidden = view.worthTip.hidden;
+  if (view.worthTip.lead !== null) tip.querySelector(".result__tip-lead").textContent = view.worthTip.lead;
+  if (view.worthTip.sub !== null) tip.querySelector(".result__tip-sub").textContent = view.worthTip.sub;
+}
+
+// --- The filter panel ------------------------------------------------------------
+
+function openFilters() {
+  for (const input of document.querySelectorAll('input[name="mapShow"]')) input.checked = input.value === filters.show;
+  $("mapCustomPct").value = String(filters.customPct);
+  $("mapPlugs").checked = filters.plugs;
+  $("mapAvailable").checked = filters.available;
+  $("mapAccessible").checked = filters.accessible;
+  const pays = mapNetworks().filter((p) => p.START);
+  $("mapPaySection").hidden = !pays.length;
+  $("mapPay").replaceChildren(
+    ...pays.map((p) => {
+      const label = document.createElement("label");
+      label.className = "map-pay";
+      label.textContent = `${p.label}: `;
+      const select = document.createElement("select");
+      select.dataset.provider = p.id;
+      const now = choicesFor(p)[p.START.id] ?? "";
+      for (const o of [{ id: "", label: "Ask me" }, ...p.START.options]) {
+        const opt = document.createElement("option");
+        opt.value = o.id;
+        opt.textContent = o.label;
+        opt.selected = o.id === now;
+        select.append(opt);
+      }
+      label.append(select);
+      return label;
+    }),
+  );
+  updateCounts();
+  $("mapFilters").showModal();
+}
+
+// How many chargers each choice would show, and the button's own count.
+function updateCounts() {
+  const inView = visibleEntries();
+  const draft = readFilters();
+  for (const el of document.querySelectorAll("#mapFilters [data-count]")) {
+    const show = el.dataset.count;
+    el.textContent = String(inView.filter((e) => shows(e, { ...draft, show })).length);
+  }
+  const n = inView.filter((e) => shows(e, draft)).length;
+  $("mapFiltersApply").textContent = `Show ${n} charger${n === 1 ? "" : "s"}`;
+}
+
+function readFilters() {
+  const show = document.querySelector('input[name="mapShow"]:checked')?.value;
+  const pct = Math.round(Number($("mapCustomPct").value));
+  return {
+    show: SHOW.includes(show) ? show : filters.show,
+    customPct: Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : filters.customPct,
+    plugs: $("mapPlugs").checked,
+    available: $("mapAvailable").checked,
+    accessible: $("mapAccessible").checked,
+  };
+}
+
+function applyFilters() {
+  const before = JSON.stringify(networkFilters(filters));
+  filters = readFilters();
+  saveFilters(filters);
+  let payChanged = false;
+  for (const select of $("mapPay").querySelectorAll("select")) {
+    const p = mapNetworks().find((x) => x.id === select.dataset.provider);
+    if (!p) continue;
+    const was = choicesFor(p)[p.START.id] ?? "";
+    if (select.value === was) continue;
+    rememberChoices(p.id, select.value ? { [p.START.id]: select.value } : {});
+    payChanged = true;
+  }
+  $("mapFilters").close();
+  if (payChanged) rejudge();
+  // A filter the network applies needs a new search; the rest are drawn here.
+  if (JSON.stringify(networkFilters(filters)) !== before && map) {
+    entries.clear();
+    groups.clear();
+    looking.clear();
+    search();
+  } else render();
+}
+
+// --- Wiring ----------------------------------------------------------------------
+
+function close() {
+  stopRun();
+  if ($("mapDetail").open) $("mapDetail").close();
+  if ($("mapFilters").open) $("mapFilters").close();
+  if ($("mapView").open) $("mapView").close();
+  $("mapOpenBtn").focus();
+}
+
+// Ends the map's agreement and forgets everything the map looked up.
+function stopSharing() {
+  stopMapConsent();
+  entries.clear();
+  groups.clear();
+  looking.clear();
+  searchedAt = null;
+  if (map) {
+    pinLayer.clearLayers();
+    clusterLayer.clearLayers();
+  }
+  close();
+}
+
+export function initMapView(options) {
+  const ids = [
+    "mapOpenBtn",
+    "mapView",
+    "mapBox",
+    "mapAsk",
+    "mapBody",
+    "mapDetail",
+    "mapFilters",
+    "mapList",
+    "mapStatus",
+  ];
+  if (ids.some((id) => !$(id)) || !mapNetworks().length) return null;
+  opts = options;
+  $("shotImport").hidden = false;
+  $("mapOpenBtn").hidden = false;
+  $("mapOpenBtn").addEventListener("click", open);
+  $("mapAskYes").addEventListener("click", () => {
+    agree(notAgreed(recipients()));
+    start();
+  });
+  $("mapAskNo").addEventListener("click", close);
+  $("mapClose").addEventListener("click", close);
+  $("mapView").addEventListener("cancel", (e) => {
+    e.preventDefault();
+    if (!$("mapDetail").open && !$("mapFilters").open) close();
+  });
+  $("mapView").addEventListener("close", stopRun);
+  $("mapSearchBtn").addEventListener("click", search);
+  $("mapMoreBtn").addEventListener("click", () => {
+    if (!run) return;
+    const left = visibleEntries().map((e) => e.station);
+    price(left, run.center, PER_SEARCH);
+  });
+  $("mapShowAllBtn").addEventListener("click", () => {
+    filters = { ...filters, show: "all" };
+    saveFilters(filters);
+    render();
+  });
+  $("mapFilterBtn").addEventListener("click", openFilters);
+  $("mapFiltersApply").addEventListener("click", applyFilters);
+  $("mapFiltersClose").addEventListener("click", () => $("mapFilters").close());
+  $("mapCustomMinus").addEventListener("click", () => step(-5));
+  $("mapCustomPlus").addEventListener("click", () => step(5));
+  $("mapCustomPct").addEventListener("input", () => {
+    $("mapShowCustom").checked = true;
+  });
+  $("mapFilters").addEventListener("input", updateCounts);
+  $("mapFilters").addEventListener("change", updateCounts);
+  $("mapDetailClose").addEventListener("click", () => $("mapDetail").close());
+  $("mapDetail").addEventListener("close", () => {
+    shownKey = null;
+  });
+  $("mapStopBtn").addEventListener("click", stopSharing);
+  return { close, rejudge };
+}
+
+function step(by) {
+  const n = Math.round(Number($("mapCustomPct").value)) || 0;
+  $("mapCustomPct").value = String(Math.min(100, Math.max(0, n + by)));
+  $("mapShowCustom").checked = true;
+  updateCounts();
+}

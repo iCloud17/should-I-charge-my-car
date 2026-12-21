@@ -1,0 +1,160 @@
+// The charger map in a browser: it asks before sending anything, colors and
+// filters chargers by whether charging beats gas for the user's car, shows a
+// charger's card with directions, and remembers the filter. ChargePoint and
+// the map tiles are stubbed; nothing leaves the test.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isShown, text, useApp } from "./app.mjs";
+
+const app = useApp();
+const AT = { latitude: 37.3349, longitude: -121.8881 };
+const TILE = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4/fs3AAXIAuOZvmS8AAAAAElFTkSuQmCC",
+  "base64",
+);
+const STORAGE = { "sicc.prefs.v1": JSON.stringify({ carId: "toyota-rav4-prime-4wd-2024", gasPrice: 4.59 }) };
+
+// Two chargers in one bank and one dear charger across the street.
+const STATIONS = [
+  { id: 11, name2: "STATION 1", lat: 37.3351, rate: 0.1 },
+  { id: 12, name2: "STATION 2", lat: 37.33512, rate: 0.1 },
+  { id: 20, name2: "EXPENSIVE 1", lat: 37.3365, rate: 0.6, address1: "9 Other St" },
+];
+const mapStation = (s) => ({
+  device_id: s.id,
+  lat: s.lat,
+  lon: -121.8881,
+  name1: "GARAGE",
+  name2: s.name2,
+  address1: s.address1 ?? "1 Main St",
+  city: "San Jose",
+  max_power: { max: 6.6 },
+  display_level: "AC",
+  payment_type: "paid",
+  access_restriction: "NONE",
+});
+const info = (s) => ({
+  deviceId: s.id,
+  name: ["GARAGE", s.name2],
+  portsInfo: { ports: [{ level: "L2", displayLevel: "AC", powerRange: { max: "6.6", unit: "kW" } }] },
+  sharedPower: false,
+  reducedPower: false,
+  stationPrice: { currencyCode: "USD", priceSetBy: "Owner", energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } } },
+});
+
+async function stubbed(ctx) {
+  const sent = { chargepoint: [], tiles: 0 };
+  await ctx.grantPermissions(["geolocation"]);
+  await ctx.setGeolocation(AT);
+  await ctx.route("https://tile.openstreetmap.org/**", (route) => {
+    sent.tiles += 1;
+    return route.fulfill({ contentType: "image/png", body: TILE });
+  });
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) => {
+    const url = route.request().url();
+    sent.chargepoint.push(url);
+    const id = Number(new URL(url).searchParams.get("deviceId"));
+    const body = url.includes("station/info")
+      ? info(STATIONS.find((s) => s.id === id))
+      : { map_data: { stations: STATIONS.map(mapStation) } };
+    return route.fulfill({
+      status: 200,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify(body),
+    });
+  });
+  return sent;
+}
+const rows = (page) => page.$$eval("#mapList .map-row", (r) => r.map((b) => b.getAttribute("aria-label")));
+const settled = (page) =>
+  page.waitForFunction(
+    () =>
+      document.querySelectorAll("#mapList .map-row").length > 0 &&
+      !/Checking/.test(document.querySelector("#mapStatus").textContent),
+    null,
+    { timeout: 10000 },
+  );
+
+// Nothing goes to the tile server or ChargePoint until the user agrees.
+test("the map asks before it sends anything", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  assert.equal(await isShown(page, "mapAsk"), true, "the map first says who it will send to");
+  assert.match(await text(page, "mapAskText"), /OpenStreetMap/, "it names the map tiles' server");
+  assert.match(await text(page, "mapAskText"), /ChargePoint/, "it names the price network");
+  await page.click("#mapAskNo");
+  assert.deepEqual([sent.tiles, sent.chargepoint.length], [0, 0], "Cancel sends nothing at all");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "mapOpenBtn", "focus goes back to the button");
+});
+
+// Worth it shows the cheap chargers, All shows the dear one too, and a charger's card gives directions.
+test("the map shows the chargers worth charging at, and the rest on request", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+
+  const worth = await rows(page);
+  assert.equal(worth.length, 2, "Worth it lists the two cheap chargers and hides the dear one");
+  assert.ok(
+    worth.every((r) => /worth it, \d+% cheaper than gas/.test(r)),
+    "each row says why in words, not color alone",
+  );
+  assert.equal(
+    await page.locator(".leaflet-marker-icon .map-pin").count(),
+    1,
+    "the two chargers side by side share one pin",
+  );
+  const lookups = sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  assert.equal(lookups, 3, "every charger's own price is checked, the estimate included");
+  assert.ok(
+    sent.chargepoint.some((u) => u.includes("map_data")),
+    "one map search finds the chargers",
+  );
+
+  await page.click("#mapFilterBtn");
+  await page.check('input[name="mapShow"][value="all"]');
+  await page.click("#mapFiltersApply");
+  const all = await rows(page);
+  assert.equal(all.length, 3, "All shows the dear charger too");
+  assert.ok(
+    all.some((r) => /use gas/.test(r)),
+    "the dear charger says it loses to gas",
+  );
+
+  await page.locator("#mapList .map-row").first().click();
+  await page.locator("#mapDetailCard").waitFor({ state: "visible" });
+  assert.match(await text(page, "mapDetailCard"), /Charge it/, "the details show the calculator's own card");
+  const google = await page.getAttribute("#mapGoogle", "href");
+  assert.match(google, /google\.com\/maps\/dir\/\?api=1&destination=37\.335/, "Google Maps gets the charger's place");
+  assert.match(
+    await page.getAttribute("#mapApple", "href"),
+    /maps\.apple\.com\/directions\?destination=37\.335/,
+    "so does Apple Maps",
+  );
+});
+
+// The filter set last time is there next time, and the agreement is not asked again.
+test("the map remembers the filter and the agreement", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.click("#mapFilterBtn");
+  await page.check('input[name="mapShow"][value="all"]');
+  await page.click("#mapFiltersApply");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click("#mapOpenBtn");
+  assert.equal(await isShown(page, "mapAsk"), false, "an agreement given once is not asked again");
+  await settled(page);
+  assert.match(await text(page, "mapFilterBtnText"), /All chargers/, "the filter is the one set last time");
+  await page.click("#mapClose");
+  await page.click("#mapOpenBtn");
+  await page.click("#mapStopBtn");
+  await page.click("#mapOpenBtn");
+  assert.equal(await isShown(page, "mapAsk"), true, "after Stop sharing the map asks again");
+});

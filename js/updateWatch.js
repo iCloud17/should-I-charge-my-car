@@ -38,6 +38,11 @@ const REFRESH_FILES = [
   "./js/stationPrice.js",
   "./js/consent.js",
   "./js/providers/chargepoint.js",
+  "./js/mapView.js",
+  "./js/mapPrefs.js",
+  "./js/stationArea.js",
+  "./vendor/leaflet/leaflet.esm.min.js",
+  "./vendor/leaflet/leaflet.css",
   "./vendor/tesseract/tesseract.esm.min.js",
   "./data/phevs.json",
 ];

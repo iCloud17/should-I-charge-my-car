@@ -903,6 +903,9 @@ function resetEverything() {
   // Location consent goes too, even when Find nearby price did not load this time.
   nearApi?.reset();
   import("./consent.js").then(({ clearAll }) => clearAll()).catch(() => {});
+  // The charger map's agreement and filters too, loaded or not.
+  mapApi?.close();
+  import("./mapPrefs.js").then(({ clearMapPrefs }) => clearMapPrefs()).catch(() => {});
   $("carInfoNote").hidden = true;
   $("carInfoBtn").setAttribute("aria-expanded", "false");
   boot();
@@ -1212,6 +1215,7 @@ let priceUndo = null;
 let pricePreviewApi = null;
 // Find nearby price's handle, once it has loaded: { reset }.
 let nearApi = null;
+let mapApi = null; // the charger map, once mapView.js has loaded
 
 // What the result says about a filled price until New charger, Undo or the next
 // Apply: unread limits, a currency switched without converting the gas price,
@@ -2157,6 +2161,38 @@ async function init() {
         if (!pricePreviewApi) pricePreviewApi = nearApi;
       })
       .catch(() => {});
+  import("./mapView.js")
+    .then(({ initMapView }) => {
+      mapApi = initMapView({ context: mapTrip });
+    })
+    .catch(() => {});
+}
+
+// What the charger map prices each charger for: the car, gas price and stop
+// the calculator holds now, in canonical units.
+function mapTrip() {
+  const m = readInputs();
+  const gas = $("gasPrice").value.trim();
+  const per = U.labels(prefs.units).gasVolume === "gallon" ? "gal" : "L";
+  const car = $("carName").textContent.trim() || "your car";
+  return {
+    m: {
+      gasPrice: m.gasPrice,
+      mpg: m.mpg,
+      miPerKwh: m.miPerKwh,
+      batteryKwh: m.batteryKwh,
+      startPct: m.startPct,
+      targetPct: m.targetPct,
+    },
+    cur: prefs.currency,
+    units: prefs.units,
+    ceiling: ceilingCar(),
+    carChosen: Boolean(prefs.carId),
+    // As Apply: a charger's own speed is used only for a car from the list.
+    speedSettable: Boolean(prefs.carId && prefs.carId !== CUSTOM_CAR_ID && getCar(prefs.carId)),
+    nowMin: nowMinutes(),
+    basis: `${car}, gas ${gas ? `${prefs.currency}${gas}/${per}` : "not set"}, ${m.startPct}% to ${m.targetPct}%`,
+  };
 }
 
 init();
