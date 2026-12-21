@@ -2161,11 +2161,14 @@ async function init() {
         if (!pricePreviewApi) pricePreviewApi = nearApi;
       })
       .catch(() => {});
-  import("./mapView.js")
-    .then(({ initMapView }) => {
-      mapApi = initMapView({ context: mapTrip });
-    })
-    .catch(() => {});
+  // The map judges looked-up prices with limits and missing prices too, so it
+  // needs the same result card as Find nearby price.
+  if (typeof Card.missingCard === "function" && typeof Card.limitBound === "function")
+    import("./mapView.js")
+      .then(({ initMapView }) => {
+        mapApi = initMapView({ context: mapTrip });
+      })
+      .catch(() => {});
 }
 
 // What the charger map prices each charger for: the car, gas price and stop
@@ -2183,13 +2186,14 @@ function mapTrip() {
       batteryKwh: m.batteryKwh,
       startPct: m.startPct,
       targetPct: m.targetPct,
+      powerKw: m.powerKw,
     },
     cur: prefs.currency,
     units: prefs.units,
     ceiling: ceilingCar(),
     carChosen: Boolean(prefs.carId),
-    // As Apply: a charger's own speed is used only for a car from the list.
-    speedSettable: Boolean(prefs.carId && prefs.carId !== CUSTOM_CAR_ID && getCar(prefs.carId)),
+    // As Apply: a charger's own speed only for a car from the list, speed untouched.
+    speedSettable: speedSettable(),
     nowMin: nowMinutes(),
     basis: `${car}, gas ${gas ? `${prefs.currency}${gas}/${per}` : "not set"}, ${m.startPct}% to ${m.targetPct}%`,
   };

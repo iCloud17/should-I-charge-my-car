@@ -158,3 +158,28 @@ test("the map remembers the filter and the agreement", async () => {
   await page.click("#mapOpenBtn");
   assert.equal(await isShown(page, "mapAsk"), true, "after Stop sharing the map asks again");
 });
+
+// Changing the gas price in the calculator recolors the map the next time it opens, with no new lookups.
+test("the map follows the calculator's gas price", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal((await rows(page)).length, 2, "at $4.59 gas the two $0.10 chargers are worth it");
+  const lookups = sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  await page.click("#mapClose");
+  await page.fill("#gasPrice", "1.00");
+  await page.dispatchEvent("#gasPrice", "input");
+  await page.click("#mapOpenBtn");
+  await page.waitForFunction(() => /\$1(\.00)?\/gal/.test(document.querySelector("#mapBasis").textContent));
+  await page.waitForFunction(() => document.querySelectorAll("#mapList .map-row").length === 0, null, {
+    timeout: 10000,
+  });
+  assert.match(await text(page, "mapCount"), /^0 shown/, "at $1.00 gas no charger is worth it any more");
+  assert.equal(
+    sent.chargepoint.filter((u) => u.includes("station/info")).length,
+    lookups,
+    "the prices already looked up are judged again, not fetched again",
+  );
+});

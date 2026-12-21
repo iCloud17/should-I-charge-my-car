@@ -61,11 +61,21 @@ let searchedAt = null; // { lat, lon, zoom } of the last search
 let clusterLayer = null;
 let shownKey = null; // the charger in the details sheet
 let pinGroups = new Map(); // entry -> the entries sharing its pin
+// Each opening of the map, so a location or Leaflet arriving after a close does nothing.
+let openings = 0;
+// Agreed this visit when the yes couldn't be stored: it still counts until the page closes.
+const agreedNow = new Set();
+let pricing = false; // a price queue is running; "Check more" waits for it
+// Lookups from the details sheet, outside any search: stopped on close or stop.
+let sheetLookups = new AbortController();
 
 const keyOf = (s) => `${s.provider}:${s.id}`;
 const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
 const recipients = () => ["osm", ...mapNetworks().map((p) => p.id)];
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// Who the map still needs a yes from before it may send anything.
+const unagreed = () => notAgreed(recipients()).filter((id) => !agreedNow.has(id));
+const isOpen = (opening) => opening === openings && $("mapView").open;
 const say = (text) => {
   $("mapStatus").textContent = text;
 };
@@ -73,9 +83,13 @@ const say = (text) => {
 // --- Opening and agreeing ----------------------------------------------------------
 
 function open() {
+  openings += 1;
+  sheetLookups = new AbortController();
   $("mapBasis").textContent = `For ${trip().basis}`;
   $("mapView").showModal();
-  const ask = notAgreed(recipients());
+  // The car, gas price or stop may have changed since the map was last open.
+  rejudge();
+  const ask = unagreed();
   if (ask.length) return showAsk(ask);
   start();
 }
@@ -101,10 +115,12 @@ function start() {
   $("mapBody").hidden = false;
   if (navigator.onLine === false) return say("You're offline. The map needs a connection; the calculator still works.");
   say("Loading the map\u2026");
+  const opening = openings;
   loadLeaflet()
     .then(() => {
+      if (!isOpen(opening)) return;
       makeMap();
-      locate();
+      locate(opening);
     })
     .catch(() => say("The map couldn't load. Check your connection and try again."));
 }
@@ -137,15 +153,18 @@ function makeMap() {
   map.on("zoomend", () => render());
 }
 
-function locate() {
+function locate(opening) {
   if (typeof navigator.geolocation?.getCurrentPosition !== "function") return nowhere();
   say("Finding where you are\u2026");
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      if (!isOpen(opening)) return;
       map.setView([pos.coords.latitude, pos.coords.longitude], START_ZOOM, { animate: false });
       search();
     },
-    () => nowhere(),
+    () => {
+      if (isOpen(opening)) nowhere();
+    },
     LOCATION,
   );
 }
@@ -188,7 +207,7 @@ async function search() {
     ].join(", ");
     return say(`Charger prices on the map work in the ${areas || "networks' areas"} only.`);
   }
-  if (notAgreed(recipients()).length) return showAsk(notAgreed(recipients()));
+  if (unagreed().length) return showAsk(unagreed());
   const controller = new AbortController();
   run = { controller, center };
   const mine = run;
@@ -196,7 +215,7 @@ async function search() {
   const bounds = { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
   const size = map.getSize();
   say("Finding chargers\u2026");
-  const allowed = () => run === mine && !notAgreed(recipients()).length;
+  const allowed = () => run === mine && !unagreed().length;
   const answers = await Promise.allSettled(
     networks.map((p) =>
       p.mapSearch(bounds, networkFilters(filters), {
@@ -247,9 +266,13 @@ async function price(stations, center, budget, note = "") {
     say(note.trim());
     return render(note);
   }
+  // Claimed now, not when each starts, so nothing is queued twice.
+  for (const s of order) looking.add(keyOf(s));
+  pricing = true;
   let done = 0;
   const progress = () => say(`Checking prices: ${done} of ${order.length}\u2026${note}`);
   progress();
+  render(note);
   const busyNames = [];
   await Promise.all(
     mapNetworks().map(async (p) => {
@@ -267,6 +290,12 @@ async function price(stations, center, budget, note = "") {
       if (got.busy) busyNames.push(p.label);
     }),
   );
+  pricing = false;
+  // Claimed but never started (busy, or a new search): free for the next one.
+  for (const s of order) {
+    const e = entries.get(keyOf(s));
+    if (!e.info && !e.inflight) looking.delete(keyOf(s));
+  }
   if (run !== mine) return;
   render(note);
   say(
@@ -276,23 +305,42 @@ async function price(stations, center, budget, note = "") {
   );
 }
 
-// One charger's own price. Errors other than busy leave it gray.
-async function lookUp(entry, signal) {
+// One charger's own price, asked once: a second call waits on the first.
+// Busy is thrown, for the queue to stop; any other failure leaves it gray.
+function lookUp(entry, signal) {
+  if (entry.info) return Promise.resolve();
+  if (!entry.inflight) {
+    entry.inflight = fetchInfo(entry, signal).finally(() => {
+      entry.inflight = null;
+    });
+  }
+  return entry.inflight;
+}
+
+async function fetchInfo(entry, signal) {
   const key = keyOf(entry.station);
-  if (looking.has(key) && entry.info) return;
+  // The agreement is read again before every send, as for the map search.
+  if (signal.aborted || !$("mapView").open || unagreed().length) {
+    looking.delete(key);
+    return;
+  }
   looking.add(key);
+  entry.failed = false;
   try {
     entry.info = await entry.provider.stationInfo(entry.station, { signal });
   } catch (error) {
     looking.delete(key);
     if (error?.kind === "busy") throw error;
-    entry.failed = true;
+    // A lookup stopped by a new search or a close didn't fail.
+    if (!signal.aborted) entry.failed = true;
+    render();
+    if (shownKey === key) showDetails(entry, { refresh: true });
     return;
   }
   judgeEntry(entry);
   spreadEstimate(entry);
   render();
-  if (shownKey === key) showDetails(entry);
+  if (shownKey === key) showDetails(entry, { refresh: true });
 }
 
 // --- Judging ---------------------------------------------------------------------
@@ -404,8 +452,15 @@ function spoken(entry) {
   return `${s.site}${s.label ? ` ${s.label}` : ""}, ${pin.say}${entry.estimated ? ", estimated" : ""}${s.limited ? ", not open to everyone" : ""}`;
 }
 
+// The pin or row for a charger, found by key, to keep or give back focus.
+const elementFor = (key, within = document) =>
+  [...within.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key);
+
 function render(note = "") {
   if (!map) return;
+  // Every price that arrives redraws the pins and list; focus stays on the same charger.
+  const focusKey = document.activeElement?.dataset?.key;
+  const focusInList = $("mapList").contains(document.activeElement);
   pinLayer.clearLayers();
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
@@ -417,7 +472,11 @@ function render(note = "") {
     const icon = L.divIcon({ html: pinElement(best, site.length), className: "map-pin-wrap", iconSize: null });
     const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
     marker.on("click", () => showDetails(best));
-    marker.on("add", () => marker.getElement()?.setAttribute("aria-label", label));
+    marker.on("add", () => {
+      const el = marker.getElement();
+      el?.setAttribute("aria-label", label);
+      if (el) el.dataset.key = keyOf(best.station);
+    });
     pinLayer.addLayer(marker);
   }
   renderList();
@@ -425,8 +484,9 @@ function render(note = "") {
     `${SHOW_NAMES[filters.show]}${filters.show === "custom" ? ` ${filters.customPct}%+` : ""} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => !e.info && !looking.has(keyOf(e.station))).length;
-  $("mapMoreBtn").hidden = !unchecked || !run;
+  $("mapMoreBtn").hidden = !unchecked || !run || pricing;
   $("mapShowAllBtn").hidden = filters.show === "all";
+  if (focusKey) elementFor(focusKey, focusInList ? $("mapList") : $("mapBox"))?.focus({ preventScroll: true });
 }
 
 function renderList() {
@@ -448,6 +508,7 @@ function renderList() {
       far.textContent = distanceText(kmFrom(e), trip().units);
       btn.append(pin, name, far);
       btn.setAttribute("aria-label", `${spoken(e)}, ${far.textContent}`);
+      btn.dataset.key = keyOf(e.station);
       btn.addEventListener("click", () => showDetails(e));
       li.append(btn);
       return li;
@@ -471,9 +532,10 @@ function drawClusters(clusters) {
       title: `${c.count} chargers here, zoom in`,
     });
     // A tap on a cluster is a request to look there: zoom in and search.
+    // Listened for first: a jump that doesn't animate ends inside setView.
     marker.on("click", () => {
-      map.setView([c.lat, c.lon], Math.max(map.getZoom() + 2, START_ZOOM), { animate: !reduceMotion() });
       map.once("moveend", search);
+      map.setView([c.lat, c.lon], Math.max(map.getZoom() + 2, START_ZOOM), { animate: !reduceMotion() });
     });
     clusterLayer.addLayer(marker);
   }
@@ -481,7 +543,8 @@ function drawClusters(clusters) {
 
 // --- The charger's details -------------------------------------------------------
 
-function showDetails(entry) {
+// `refresh`: a price arrived for the charger already shown, so redraw only.
+function showDetails(entry, { refresh = false } = {}) {
   shownKey = keyOf(entry.station);
   const s = entry.station;
   $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
@@ -529,10 +592,13 @@ function showDetails(entry) {
     `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(at)}&travelmode=driving`;
   $("mapApple").href = `https://maps.apple.com/directions?destination=${at}&mode=driving`;
   const sheet = $("mapDetail");
-  if (!sheet.open) sheet.showModal();
-  $("mapDetailTitle").focus();
-  if ((!entry.info || entry.estimated) && !looking.has(shownKey)) {
-    const signal = run?.controller.signal ?? new AbortController().signal;
+  if (!sheet.open) {
+    sheet.showModal();
+    $("mapDetailTitle").focus();
+  } else if (!refresh) $("mapDetailTitle").focus();
+  // A tapped charger is looked up now, ahead of the queue; a queued lookup then finds it done.
+  if (!refresh && !entry.info) {
+    const signal = run?.controller.signal ?? sheetLookups.signal;
     lookUp(entry, signal).catch(() => {
       if (shownKey === keyOf(s)) {
         note.textContent = `${entry.provider.label} is busy. Try again in a minute.`;
@@ -618,10 +684,20 @@ function readFilters() {
   };
 }
 
-function applyFilters() {
+// A filter the network applies needs a new search; the rest are drawn here.
+function setFilters(next) {
   const before = JSON.stringify(networkFilters(filters));
-  filters = readFilters();
+  filters = next;
   saveFilters(filters);
+  if (JSON.stringify(networkFilters(filters)) !== before && map) {
+    entries.clear();
+    groups.clear();
+    looking.clear();
+    search();
+  } else render();
+}
+
+function applyFilters() {
   let payChanged = false;
   for (const select of $("mapPay").querySelectorAll("select")) {
     const p = mapNetworks().find((x) => x.id === select.dataset.provider);
@@ -633,18 +709,14 @@ function applyFilters() {
   }
   $("mapFilters").close();
   if (payChanged) rejudge();
-  // A filter the network applies needs a new search; the rest are drawn here.
-  if (JSON.stringify(networkFilters(filters)) !== before && map) {
-    entries.clear();
-    groups.clear();
-    looking.clear();
-    search();
-  } else render();
+  setFilters(readFilters());
 }
 
 // --- Wiring ----------------------------------------------------------------------
 
 function close() {
+  openings += 1;
+  sheetLookups.abort();
   stopRun();
   if ($("mapDetail").open) $("mapDetail").close();
   if ($("mapFilters").open) $("mapFilters").close();
@@ -655,6 +727,7 @@ function close() {
 // Ends the map's agreement and forgets everything the map looked up.
 function stopSharing() {
   stopMapConsent();
+  agreedNow.clear();
   entries.clear();
   groups.clear();
   looking.clear();
@@ -684,7 +757,9 @@ export function initMapView(options) {
   $("mapOpenBtn").hidden = false;
   $("mapOpenBtn").addEventListener("click", open);
   $("mapAskYes").addEventListener("click", () => {
-    agree(notAgreed(recipients()));
+    const ids = unagreed();
+    // A yes the browser wouldn't store still counts for this visit.
+    if (!agree(ids)) for (const id of ids) agreedNow.add(id);
     start();
   });
   $("mapAskNo").addEventListener("click", close);
@@ -700,11 +775,7 @@ export function initMapView(options) {
     const left = visibleEntries().map((e) => e.station);
     price(left, run.center, PER_SEARCH);
   });
-  $("mapShowAllBtn").addEventListener("click", () => {
-    filters = { ...filters, show: "all" };
-    saveFilters(filters);
-    render();
-  });
+  $("mapShowAllBtn").addEventListener("click", () => setFilters({ ...filters, show: "all" }));
   $("mapFilterBtn").addEventListener("click", openFilters);
   $("mapFiltersApply").addEventListener("click", applyFilters);
   $("mapFiltersClose").addEventListener("click", () => $("mapFilters").close());
@@ -716,8 +787,11 @@ export function initMapView(options) {
   $("mapFilters").addEventListener("input", updateCounts);
   $("mapFilters").addEventListener("change", updateCounts);
   $("mapDetailClose").addEventListener("click", () => $("mapDetail").close());
+  // Focus goes back to the charger's row or pin, which a redraw may have replaced.
   $("mapDetail").addEventListener("close", () => {
+    const key = shownKey;
     shownKey = null;
+    (elementFor(key, $("mapList")) ?? elementFor(key, $("mapBox")) ?? $("mapHead")).focus({ preventScroll: true });
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
   return { close, rejudge };
