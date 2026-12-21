@@ -47,13 +47,14 @@ export function sortRows(rows, how, rankOf, kmOf) {
   const priced = byKm.filter((r) => rankOf(r) > -Infinity);
   const unpriced = byKm.filter((r) => rankOf(r) === -Infinity);
   if (how === "cheapest") return [...priced.sort((a, b) => rankOf(b) - rankOf(a) || kmOf(a) - kmOf(b)), ...unpriced];
-  // Nearest first, a charger leads unless one nearer is as cheap or cheaper (an
-  // equally near twin at the same price leads with it); the rest follow, nearest first.
+  // Nearest first, a charger leads unless one nearer is as cheap or cheaper (a
+  // twin at the same price within 50 m, as at one garage, leads with it); the
+  // rest follow, nearest first.
   const front = new Set();
   let best = -Infinity;
   let bestKm = 0;
   for (const r of priced) {
-    if (rankOf(r) < best || (rankOf(r) === best && kmOf(r) > bestKm)) continue;
+    if (rankOf(r) < best || (rankOf(r) === best && kmOf(r) > bestKm + 0.05)) continue;
     if (rankOf(r) > best) bestKm = kmOf(r);
     best = rankOf(r);
     front.add(r);
