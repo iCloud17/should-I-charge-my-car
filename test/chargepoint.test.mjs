@@ -735,6 +735,10 @@ test("chargers group by place, type and name less their number", () => {
     !g(s("A", "STATION 1", { plugTypes: "3" }), s("A", "STATION 2", { plugTypes: "1+3" })),
     "different plugs stay apart",
   );
+  assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { limited: true })), "public and restricted stay apart");
+  assert.ok(!g(s("A", "STATION 1"), s("A", "STATION 2", { network: "Other" })), "different networks stay apart");
+  assert.equal(cp.priceGroup(s("A", "STATION 1", { address: "" })), null, "no address, no group");
+  assert.equal(cp.priceGroup(s("ChargePoint charger", "")), null, "no name, no group");
 });
 
 // The map search asks each covering server once, merges, and says when one failed.

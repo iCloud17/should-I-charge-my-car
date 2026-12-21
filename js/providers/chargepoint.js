@@ -51,6 +51,8 @@ export function hostsFor({ lat, lon }) {
 
 export const covers = (here) => hostsFor(here).length > 0;
 
+// A charger its map gives no name.
+const NO_NAME = "ChargePoint charger";
 const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 // The map's filter, all off: every network, connector and payment type.
@@ -141,7 +143,7 @@ export function readStationList(json, here, host) {
       provider: id,
       id: deviceId,
       host,
-      site: text(s.name1) || "ChargePoint charger",
+      site: text(s.name1) || NO_NAME,
       label: text(s.name2),
       address: [text(s.address1), text(s.city)].filter(Boolean).join(", "),
       km: Number.isFinite(lat) && Number.isFinite(lon) ? kmBetween(here, { lat, lon }) : null,
@@ -360,7 +362,7 @@ export function readMapData(json, host) {
       host,
       lat,
       lon,
-      site: text(s.name1) || "ChargePoint charger",
+      site: text(s.name1) || NO_NAME,
       label: text(s.name2),
       address: [text(s.address1), text(s.city)].filter(Boolean).join(", "),
       powerKw: power > 0 && power < 1000 ? power : null,
@@ -401,12 +403,23 @@ export const nameStem = (name) =>
     .toUpperCase();
 
 // Chargers likely to share a price: the same address, type, speed, plugs,
-// free or paid, and name less its number. A check of 93 chargers at 20
-// places found this rule right for all 93; without the name it was wrong for 5.
+// free or paid, who may use it, network, and name less its number. A check
+// of 93 chargers at 20 places found this rule right for all 93; without the
+// name it was wrong for 5. No address or name: no evidence, so no group.
 export const priceGroup = (s) =>
-  [s.host, s.address.toLowerCase(), s.dc, s.powerKw, s.plugTypes ?? "", s.free, nameStem(`${s.site} ${s.label}`)].join(
-    "|",
-  );
+  s.address && s.site !== NO_NAME
+    ? [
+        s.host,
+        s.address.toLowerCase(),
+        s.dc,
+        s.powerKw,
+        s.plugTypes ?? "",
+        s.free,
+        Boolean(s.limited),
+        s.network ?? "",
+        nameStem(`${s.site} ${s.label}`),
+      ].join("|")
+    : null;
 
 // Every charger in `bounds`, from each server that covers its middle. As for
 // nearby(): one server may fail as long as one answers, `partial` says one
