@@ -59,7 +59,8 @@ async function read(now = Date.now()) {
 // A charger's saved details, or null: { info, savedAt }. Read after load().
 export function get(provider, ref, now = Date.now()) {
   const c = typeof provider?.fromCache === "function" ? chargers.get(keyOf(provider, ref)) : null;
-  if (!c) return null;
+  // One that ran out during a long visit is as good as gone.
+  if (!c || c.e <= now) return null;
   c.s = now;
   return { info: provider.fromCache(c.o, prices.get(c.p)), savedAt: c.t };
 }
@@ -104,16 +105,19 @@ function prune() {
 
 // Writes now, unless cleared meanwhile or a newer save started. A full or
 // refused store drops the older copy, which would bring back older prices.
-export async function save() {
+export async function save(now = Date.now()) {
   clearTimeout(timer);
   timer = null;
   const mine = generation;
   const turn = ++saves;
+  for (const [key, c] of chargers) if (c.e <= now) chargers.delete(key);
+  prune();
   const text = JSON.stringify({ v: 1, c: Object.fromEntries(chargers), p: Object.fromEntries(prices) });
   try {
     const value = typeof CompressionStream === "function" ? `z:${await gzip(text)}` : `j:${text}`;
     if (mine === generation && turn === saves) localStorage.setItem(PRICE_CACHE_KEY, value);
   } catch {
+    if (mine !== generation || turn !== saves) return;
     try {
       localStorage.removeItem(PRICE_CACHE_KEY);
     } catch {

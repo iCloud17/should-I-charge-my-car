@@ -21,7 +21,7 @@ globalThis.addEventListener = (type, fn) => {
 let visits = 0;
 const nextVisit = () => import(`../js/priceCache.js?visit=${(visits += 1)}`);
 const DAY = 864e5;
-const NOW = 1_800_000_000_000;
+const NOW = Date.now();
 
 const info = (id, amount = 0.25) => ({
   deviceId: id,
@@ -104,7 +104,12 @@ test("a saved price lasts 80 to 100 days, then is dropped", async () => {
       Date.now = realNow;
     }
   };
-  await visit(79, (c) => assert.ok(c.get(cp, ref(1)), "the shortest life is 80 days"));
+  await visit(79, async (c) => {
+    assert.ok(c.get(cp, ref(1)), "the shortest life is 80 days");
+    assert.equal(c.get(cp, ref(1), NOW + 81 * DAY), null, "and it's gone once that runs out, even mid-visit");
+    await c.save(NOW + 81 * DAY);
+    assert.deepEqual(Object.keys(stored().c), ["chargepoint:2"], "a save then leaves it off the phone");
+  });
   await visit(99, (c) => assert.ok(c.get(cp, ref(2)), "the longest is 100 days"));
   await visit(81, async (c) => {
     assert.equal(c.get(cp, ref(1)), null, "past its life, a price is dropped");
