@@ -314,7 +314,7 @@ test("a zoomed-out bubble counts the chargers the filter shows", () => {
   const worth = tallyOf(mixed, f("worth"), "Worth it");
   assert.equal(worth.text, "\u2713 2 of 4", "two of the four known here are worth it");
   assert.equal(worth.tone, "worth", "a bubble with a charger worth it is green");
-  assert.match(worth.say, /2 of 4 chargers here match Worth it/, "the count is said in words too");
+  assert.equal(worth.say, "2 of 4 chargers here: Worth it", "the count is said in words too");
   assert.equal(tallyOf(mixed, f("25"), "25%+").text, "\u2713 1 of 4", "a stricter filter counts fewer");
   assert.equal(tallyOf(mixed, f("all"), "All").text, "\u2713 2 of 4", "All counts the worth-it ones, not everything");
   const none = tallyOf([at(-30)], f("worth"), "Worth it");
