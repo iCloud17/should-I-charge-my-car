@@ -418,7 +418,7 @@ test("the map's key starts open and remembers being hidden", async () => {
   await page.click("#mapAskYes");
   await settled(page);
   assert.equal(await isShown(page, "mapKeyBody"), true, "the key is open the first time");
-  assert.match(await text(page, "mapKeyBody"), /Worth it.*Toss-up.*Use gas.*Not checked/s, "it names every pin");
+  assert.match(await text(page, "mapKeyBody"), /Worth it.*Toss-up.*Use gas.*Not checked.*No verdict/s, "it names every pin");
   await page.click("#mapKeyBtn");
   assert.equal(await isShown(page, "mapKeyBody"), false, "Hide key hides it");
   assert.equal(await page.getAttribute("#mapKeyBtn", "aria-expanded"), "false", "and says so to a screen reader");
