@@ -64,6 +64,8 @@ const START_ZOOM = 16;
 const BUBBLES_BELOW = 14;
 const NORTH_AMERICA = [45, -100];
 const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 };
+const LOCATE_ICON =
+  '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>';
 const SHOW_NAMES = {
   worth: "Worth it",
   25: "25%+ cheaper",
@@ -85,6 +87,8 @@ const looking = new Set(); // provider:id looked up or on the way
 let run = null; // { controller, center }
 let searchedAt = null; // { lat, lon, zoom } of the last search
 let clusterLayer = null;
+// The blue dot where the phone last said it is.
+let you = null;
 let shownKey = null; // the charger in the details sheet
 let pinGroups = new Map(); // entry -> the entries sharing its pin
 // Each opening of the map, so a location or Leaflet arriving after a close does nothing.
@@ -205,6 +209,22 @@ function makeMap() {
   }
   map = L.map($("mapBox"), { zoomControl: false, attributionControl: false, zoomSnap: 1 });
   L.control.zoom({ position: "topright" }).addTo(map);
+  // Back to where the phone is, and a search there; Leaflet stacks it under + and -.
+  const back = L.control({ position: "topright" });
+  back.onAdd = () => {
+    const bar = L.DomUtil.create("div", "leaflet-bar");
+    const btn = L.DomUtil.create("button", "map-locate", bar);
+    btn.type = "button";
+    btn.id = "mapLocateBtn";
+    btn.title = "Show where I am";
+    btn.setAttribute("aria-label", "Show where I am and search there");
+    btn.innerHTML = LOCATE_ICON;
+    L.DomEvent.disableClickPropagation(bar);
+    // Not found, the map stays put, unlike on opening, where it has nowhere to be.
+    btn.addEventListener("click", () => locate(openings, () => say("Your location didn't come through.")));
+    return bar;
+  };
+  back.addTo(map);
   L.control.attribution({ prefix: false }).addAttribution(ATTRIBUTION).addTo(map);
   L.tileLayer(TILES, { maxZoom: 19, className: "map-tiles" }).addTo(map);
   pinLayer = L.layerGroup().addTo(map);
@@ -217,20 +237,37 @@ function makeMap() {
   });
 }
 
-function locate(opening) {
-  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return nowhere();
+function locate(opening, failed = nowhere) {
+  if (typeof navigator.geolocation?.getCurrentPosition !== "function") return failed();
   say("Finding where you are\u2026");
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       if (!isOpen(opening)) return;
-      map.setView([pos.coords.latitude, pos.coords.longitude], START_ZOOM, { animate: false });
+      const at = [pos.coords.latitude, pos.coords.longitude];
+      showYou(at);
+      map.setView(at, START_ZOOM, { animate: false });
       search();
     },
     () => {
-      if (isOpen(opening)) nowhere();
+      if (isOpen(opening)) failed();
     },
     LOCATION,
   );
+}
+
+// Under the pins, and not a target: taps go through to the map.
+function showYou(at) {
+  if (you) return you.setLatLng(at);
+  you = L.marker(at, {
+    icon: L.divIcon({
+      html: '<span class="map-you" role="img" aria-label="You are here"></span>',
+      className: "map-pin-wrap",
+      iconSize: null,
+    }),
+    interactive: false,
+    keyboard: false,
+    zIndexOffset: -1000,
+  }).addTo(map);
 }
 
 function nowhere() {

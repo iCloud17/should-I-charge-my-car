@@ -2932,6 +2932,40 @@ dialog:not([open]) {
   color: var(--text);
   border-color: var(--line);
 }
+/* Show where I am: under the zoom buttons, in the blue of the dot it finds. */
+.map-box .map-locate {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: var(--card);
+  color: #2563eb;
+  cursor: pointer;
+}
+.map-you {
+  display: block;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow:
+    0 0 0 7px rgb(37 99 235 / 22%),
+    0 1px 3px rgb(0 0 0 / 45%);
+  transform: translate(-50%, -50%);
+}
+:root[data-theme="dark"] .map-box .map-locate {
+  color: #60a5fa;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .map-box .map-locate {
+    color: #60a5fa;
+  }
+}
 .map-box .leaflet-control-attribution {
   background: var(--card);
   color: var(--text);

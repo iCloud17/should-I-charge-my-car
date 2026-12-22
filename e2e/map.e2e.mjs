@@ -322,7 +322,7 @@ test("the map shades each green by how cheap it is next to the others", async ()
     timeout: 10000,
   });
   await page.waitForFunction(() => !/Checking/.test(document.querySelector("#mapStatus").textContent));
-  const pins = await page.$$eval(".leaflet-marker-icon", (els) =>
+  const pins = await page.$$eval(".leaflet-marker-icon:has(.map-pin)", (els) =>
     Object.fromEntries(
       els.map((el) => {
         const pin = el.querySelector(".map-pin");
@@ -991,4 +991,44 @@ test("zoomed out, a search checks no prices until zoomed in", async () => {
   await page.click("#mapSearchBtn");
   await priced;
   assert.ok(lookups() > before, "back at street level, it is");
+});
+
+// A blue dot marks where the phone is; Show where I am brings the map back there and searches, and stays put if the phone can't say.
+test("the map shows where you are and brings you back", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  const searches = () => sent.chargepoint.filter((u) => u.includes("map_data")).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal(await page.locator(".map-you").count(), 1, "a blue dot marks where the phone is");
+  for (const button of [".leaflet-control-zoom-in", "#mapLocateBtn"]) {
+    const { width, height } = await page.locator(button).boundingBox();
+    assert.deepEqual([width, height], [44, 44], `${button} is a 44 px touch target`);
+  }
+
+  const box = await page.locator("#mapBox").boundingBox();
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x - 150, middle.y - 150, { steps: 5 });
+  await page.mouse.up();
+  await page.locator("#mapSearchBtn").waitFor({ state: "visible" });
+  const before = searches();
+  const searched = page.waitForResponse((r) => r.url().includes("map_data"));
+  await page.click("#mapLocateBtn");
+  await searched;
+  assert.equal(searches(), before + 1, "Show where I am searches around you again");
+  const dot = await page.locator(".map-you").boundingBox();
+  assert.ok(
+    Math.abs(dot.x + dot.width / 2 - middle.x) < 3 && Math.abs(dot.y + dot.height / 2 - middle.y) < 3,
+    "with you in the middle of the map",
+  );
+
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (_found, failed) => failed({ code: 1 });
+  });
+  await page.click("#mapLocateBtn");
+  await page.waitForFunction(() => /didn't come through/.test(document.querySelector("#mapStatus").textContent));
+  assert.ok((await rows(page)).length > 0, "a location that doesn't come through leaves the map where it was");
 });
