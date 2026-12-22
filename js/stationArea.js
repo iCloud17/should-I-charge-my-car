@@ -132,38 +132,57 @@ export function lookupOrder(stations, center, looked, unitOf, needOf) {
 }
 
 // Runs `work(item)` over `items`, at most `inFlight` at once and starts
-// at least `1000 / perSecond` ms apart, until all are done, the signal aborts,
-// or a task throws an error whose kind is "busy": then nothing more starts.
-// Each gap is up to half again as long, at random, so starts never beat the
-// pace or keep a fixed beat. Other errors are the task's own business.
-// Resolves { busy }.
+// at least `1000 / perSecond` ms apart, until all are done or the signal
+// aborts. Each gap is up to half again as long, at random, so starts never
+// beat the pace or keep a fixed beat. A task that throws an error whose kind
+// is "busy" is tried again after everything waits `waits[0]` ms, then
+// `waits[1]`; one more and nothing more starts. Other errors are the task's
+// own business. Resolves { busy }.
 export async function runQueue(
   items,
   work,
   {
     inFlight = 2,
     perSecond = 2,
+    waits = [5000, 10000],
     signal,
     now = Date.now,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     random = Math.random,
   } = {},
 ) {
+  const queue = [...items];
   const gap = 1000 / perSecond;
   let next = 0;
   let nextStart = now();
   let busy = false;
+  let tries = 0;
+  let waitFrom = Number.NEGATIVE_INFINITY;
+  let waitUntil = Number.NEGATIVE_INFINITY;
   const lane = async () => {
-    while (!busy && !signal?.aborted && next < items.length) {
-      const item = items[next++];
-      const at = Math.max(now(), nextStart);
-      nextStart = at + gap * (1 + random() / 2);
-      if (at > now()) await sleep(at - now());
+    while (!busy && !signal?.aborted && next < queue.length) {
+      const item = queue[next++];
+      // A wait that began while this lane slept: it takes a new turn after it.
+      do {
+        const at = Math.max(now(), nextStart, waitUntil);
+        nextStart = at + gap * (1 + random() / 2);
+        if (at > now()) await sleep(at - now());
+      } while (now() < waitUntil);
       if (busy || signal?.aborted) return;
+      const started = now();
       try {
         await work(item);
       } catch (error) {
-        if (error?.kind === "busy") busy = true;
+        if (error?.kind !== "busy") continue;
+        // Busy answers to tasks already out when a wait began are that wait's.
+        if (started > waitFrom) {
+          if (tries === waits.length) busy = true;
+          else {
+            waitFrom = now();
+            waitUntil = waitFrom + waits[tries++];
+          }
+        }
+        if (!busy) queue.push(item);
       }
     }
   };

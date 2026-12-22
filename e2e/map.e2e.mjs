@@ -1016,6 +1016,19 @@ test("a phone checks prices one zoom step further out than a laptop", async () =
   }
 });
 
+// ChargePoint saying it's busy raises an alarm: the map may be asking too fast.
+test("a busy ChargePoint raises its alarm", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await ctx.route(/map_data/, (route) =>
+    route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" } }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.waitForFunction(() => /busy/.test(document.querySelector("#mapStatus").textContent));
+  assert.ok((await counted(page)).includes("e-chargepoint-busy"), "the busy answer is counted");
+});
+
 // A blue dot marks where the phone is; Show where I am brings the map back there and searches, and stays put if the phone can't say.
 test("the map shows where you are and brings you back", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });

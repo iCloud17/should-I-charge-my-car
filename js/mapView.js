@@ -393,8 +393,10 @@ async function search() {
     ),
   );
   if (run !== mine) return;
-  // An alarm: its unofficial API may have changed (shortcut: one network, as in nearImport.js).
+  // Alarms: its unofficial API may have changed, or it is slowing this site down
+  // (shortcut: one network, as in nearImport.js).
   if (answers.some((a) => a.reason?.kind === "shape")) track("chargepoint-unreadable");
+  if (answers.some((a) => a.reason?.kind === "busy")) track("chargepoint-busy");
   const found = [];
   const clusters = [];
   let partial = false;
@@ -466,7 +468,7 @@ const unitOf = (s) => {
 };
 
 // Looks up to `budget` of `stations`, each network at its own pace; a busy
-// network stops only its own lookups.
+// network is waited out twice (runQueue), then stops only its own lookups.
 async function price(stations, center, budget, note = "") {
   const mine = run;
   // Zoomed out, where pins give way to counts, no prices are looked up.
@@ -550,7 +552,10 @@ async function fetchInfo(entry, signal) {
     if (!unagreed().length) priceCache.put(entry.provider, entry.station, entry.info);
   } catch (error) {
     looking.delete(key);
-    if (error?.kind === "busy") throw error;
+    if (error?.kind === "busy") {
+      track("chargepoint-busy");
+      throw error;
+    }
     if (error?.kind === "shape") track("chargepoint-unreadable");
     // A lookup stopped by a new search or a close didn't fail.
     if (!signal.aborted) entry.failed = true;

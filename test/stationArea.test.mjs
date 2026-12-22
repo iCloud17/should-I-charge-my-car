@@ -305,10 +305,79 @@ test("the lookup queue keeps its pace and stops when the network is busy", async
       done.push(n);
       if (n === 2) throw busy;
     },
-    { ...opts, inFlight: 1 },
+    { ...opts, inFlight: 1, waits: [] },
   );
   assert.equal(got.busy, true, "a busy answer should be reported");
-  assert.deepEqual(done, [1, 2], "nothing more starts after a busy answer");
+  assert.deepEqual(done, [1, 2], "with no waits left, nothing more starts after a busy answer");
+});
+
+// A busy network gets two more chances: everything waits 5 s, then 10 s, and a third busy stops the rest.
+test("the lookup queue waits out a busy network twice, then stops", async () => {
+  let t = 0;
+  const busy = Object.assign(new Error("busy"), { kind: "busy" });
+  const clock = { inFlight: 1, perSecond: 2, random: () => 0, now: () => t, sleep: async (ms) => (t += ms) };
+  const starts = [];
+  let first = true;
+  const once = await runQueue(
+    [1, 2, 3],
+    async (n) => {
+      starts.push([n, t]);
+      if (first) {
+        first = false;
+        throw busy;
+      }
+    },
+    clock,
+  );
+  assert.equal(once.busy, false, "one busy answer is waited out, not reported");
+  assert.deepEqual(
+    starts,
+    [
+      [1, 0],
+      [2, 5000],
+      [3, 5500],
+      [1, 6000],
+    ],
+    "everything waits 5 s, then carries on at its pace and tries the busy one again",
+  );
+  t = 0;
+  const tried = [];
+  const always = await runQueue(
+    [1, 2, 3, 4],
+    async () => {
+      tried.push(t);
+      throw busy;
+    },
+    clock,
+  );
+  assert.equal(always.busy, true, "still busy after two waits is reported");
+  assert.deepEqual(tried, [0, 5000, 15000], "it waits 5 s, then 10 s, then nothing more starts");
+});
+
+// Lookups already out when a wait began answer busy too: that is the same busy spell, not a second.
+test("busy answers from lookups already out count as one", async () => {
+  let t = 0;
+  const busy = Object.assign(new Error("busy"), { kind: "busy" });
+  let out = 0;
+  let open;
+  const gate = new Promise((r) => {
+    open = r;
+  });
+  const tries = new Map();
+  const got = await runQueue(
+    [1, 2],
+    async (n) => {
+      tries.set(n, (tries.get(n) ?? 0) + 1);
+      if (tries.get(n) > 1) return;
+      out += 1;
+      if (out === 2) open();
+      await gate;
+      throw busy;
+    },
+    { inFlight: 2, perSecond: 1000, waits: [5000], random: () => 0, now: () => t, sleep: async (ms) => (t += ms) },
+  );
+  assert.equal(got.busy, false, "two answers in one busy spell use one wait, and both are tried again");
+  assert.deepEqual([...tries.values()], [2, 2], "each was tried a second time");
 });
 
 // Starts are spread at random between the pace and half again, never faster.

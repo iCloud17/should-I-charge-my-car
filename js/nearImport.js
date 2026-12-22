@@ -184,6 +184,8 @@ function failFor(error, provider) {
   // An alarm: its unofficial API may have changed. shortcut: one network, so one
   // name; name each network's when a second is added.
   if (error?.kind === "shape") track("chargepoint-unreadable");
+  // An alarm too: it is slowing this site down.
+  if (error?.kind === "busy") track("chargepoint-busy");
   const who = provider?.label ?? "The network";
   const next = [tryAgain(), ...otherChargers()];
   switch (error?.kind) {

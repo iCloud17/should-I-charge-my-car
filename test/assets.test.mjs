@@ -304,12 +304,19 @@ test("the nearby lookup and the map count only the events the README names", () 
   const sent = (file) => [...new Set(trackArgs(read(file)))].sort();
   assert.deepEqual(
     sent("../js/nearImport.js"),
-    ['"chargepoint-unreadable"', '"near-listed"', '"near-tapped"'],
+    ['"chargepoint-busy"', '"chargepoint-unreadable"', '"near-listed"', '"near-tapped"'],
     "nearImport.js counts something README's Privacy doesn't say",
   );
   assert.deepEqual(
     sent("../js/mapView.js"),
-    ['"chargepoint-unreadable"', '"map-directions"', '"map-priced"', '"map-started"', '"map-tapped"'],
+    [
+      '"chargepoint-busy"',
+      '"chargepoint-unreadable"',
+      '"map-directions"',
+      '"map-priced"',
+      '"map-started"',
+      '"map-tapped"',
+    ],
     "mapView.js counts something README's Privacy doesn't say",
   );
 });
