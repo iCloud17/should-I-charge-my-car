@@ -38,26 +38,27 @@ export function cleanFilters(raw) {
   };
 }
 
-// The list's order. "best": best of both, the chargers cheaper than gas that
-// nothing beats on both price and distance, nearest first, then the rest of
-// the cheaper ones, then the pricier ones, each nearest first; "cheapest";
+// The list's order. "best": best of both, the worth-it chargers that nothing
+// beats on both price and distance, nearest first, then the other worth-it
+// ones, then toss-ups, then the pricier ones, each nearest first; "cheapest";
 // "closest". `rankOf` is how much cheaper than gas (-Infinity: no price),
-// `kmOf` how far. Chargers with no price go last, nearest first.
-export function sortRows(rows, how, rankOf, kmOf) {
+// `kmOf` how far, `toneOf` its pin's tone (pinOf). Chargers with no price go
+// last, nearest first.
+export function sortRows(rows, how, rankOf, kmOf, toneOf) {
   const byKm = [...rows].sort((a, b) => kmOf(a) - kmOf(b) || rankOf(b) - rankOf(a));
   if (how === "closest") return byKm;
   const priced = byKm.filter((r) => rankOf(r) > -Infinity);
   const unpriced = byKm.filter((r) => rankOf(r) === -Infinity);
   if (how === "cheapest") return [...priced.sort((a, b) => rankOf(b) - rankOf(a) || kmOf(a) - kmOf(b)), ...unpriced];
   // Nearest first, a charger leads unless one nearer is as cheap or cheaper (a
-  // twin at the same price within 50 m, as at one garage, leads with it). One
-  // pricier than gas never leads, though nothing nearer beats it.
-  // As the pin shows it: one that rounds to 0% isn't cheaper.
-  const cheaper = priced.filter((r) => Math.round(rankOf(r)) > 0);
+  // twin at the same price within 50 m, as at one garage, leads with it). A
+  // toss-up or one pricier than gas never leads, though nothing nearer beats it.
+  const worth = priced.filter((r) => toneOf(r) === "worth" || toneOf(r) === "short");
+  const tossUps = priced.filter((r) => toneOf(r) === "close");
   const front = new Set();
   let best = -Infinity;
   let bestKm = 0;
-  for (const r of cheaper) {
+  for (const r of worth) {
     if (rankOf(r) < best || (rankOf(r) === best && kmOf(r) > bestKm + 0.05)) continue;
     if (rankOf(r) > best) bestKm = kmOf(r);
     best = rankOf(r);
@@ -65,8 +66,9 @@ export function sortRows(rows, how, rankOf, kmOf) {
   }
   return [
     ...front,
-    ...cheaper.filter((r) => !front.has(r)),
-    ...priced.filter((r) => !cheaper.includes(r)),
+    ...worth.filter((r) => !front.has(r)),
+    ...tossUps,
+    ...priced.filter((r) => !worth.includes(r) && !tossUps.includes(r)),
     ...unpriced,
   ];
 }

@@ -487,7 +487,7 @@ test("a charger's facts come from its price lookup, with the map's live ones fil
   assert.equal(mergeFacts(null, fromMap), fromMap, "a charger not looked up says what its map says");
 });
 
-// Best of both lists first what nothing beats on both price and distance, then the rest nearest first; the other sorts do one each.
+// Best of both lists first the worth-it ones nothing beats on both price and distance, then the rest of them, toss-ups, then pricier, each nearest first; the other sorts do one each.
 test("the list sorts by best of both, cheapest or closest", () => {
   const r = (id, pct, km) => ({ id, pct, km });
   const rows = [
@@ -499,6 +499,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
     r("dearest, nearest", -46, 0.05),
     r("as gas", 0, 0.2),
     r("shows 0%", 0.3, 0.01),
+    r("3% toss-up", 3, 0.15),
     r("10at0.4", 10, 0.4),
     r("5at0.5", 5, 0.5),
     r("45at2", 45, 2),
@@ -510,6 +511,8 @@ test("the list sorts by best of both, cheapest or closest", () => {
       how,
       (x) => x.pct,
       (x) => x.km,
+      // As verdict() and pinOf() tell them apart: 5% either side of gas is a toss-up.
+      (x) => (x.pct === -Infinity ? "none" : x.pct >= 5 ? "worth" : x.pct > -5 ? "close" : "gas"),
     ).map((x) => x.id);
   assert.deepEqual(
     order("best"),
@@ -523,11 +526,12 @@ test("the list sorts by best of both, cheapest or closest", () => {
       "5at0.5",
       "45at2",
       "shows 0%",
-      "dearest, nearest",
+      "3% toss-up",
       "as gas",
+      "dearest, nearest",
       "none",
     ],
-    "the cheaper ones nothing beats lead, twins within 50 m beside their match; the other cheaper ones follow nearest first, then any no cheaper than gas (one that shows 0% too), though nearest; no price goes last",
+    "the worth-it ones nothing beats lead, twins within 50 m beside their match; the other worth-it ones follow nearest first, then toss-ups, though nearer and a little cheaper than gas, then pricier ones; no price goes last",
   );
   assert.deepEqual(
     order("cheapest"),
@@ -540,6 +544,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
       "45at2",
       "10at0.4",
       "5at0.5",
+      "3% toss-up",
       "shows 0%",
       "as gas",
       "dearest, nearest",
@@ -553,6 +558,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
       "shows 0%",
       "dearest, nearest",
       "none",
+      "3% toss-up",
       "as gas",
       "45at0",
       "45at0twin",

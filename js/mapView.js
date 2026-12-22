@@ -782,6 +782,7 @@ function renderList() {
     filters.sort,
     rank,
     kmFrom,
+    (e) => pinOf(e).tone,
   );
   $("mapList").replaceChildren(
     ...rows.map((e) => {
