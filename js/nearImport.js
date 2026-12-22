@@ -44,6 +44,7 @@ import {
   rememberChoices,
   clearAll,
 } from "./consent.js";
+import * as priceCache from "./priceCache.js";
 import { syncSheet } from "./sheet.js";
 
 // Finding chargers around the user needs the station-list request to work
@@ -228,7 +229,7 @@ function consentText(networks) {
   const area = listing([...new Set(networks.map((p) => p.area).filter(Boolean))]);
   return (
     `To list chargers around you, this sends your approximate location (to about 100 m) to ${servers}. ` +
-    `Picking one sends that charger's number. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. ` +
+    `Picking one sends that charger's number. Prices it finds are kept on this device for up to 100 days; Stop using my location deletes them. ${who} also ${networks.length > 1 ? "see" : "sees"} your internet address and this site's name. ` +
     `Only when you tap.${area ? ` ${area} only.` : ""}`
   );
 }
@@ -248,7 +249,7 @@ function find({ km } = {}) {
   if (!networks.every((p) => hasConsent(p.id))) {
     return ask(consentText(networks), "Find chargers", () => {
       // A yes the browser wouldn't store still counts for this one tap.
-      const kept = networks.map((p) => giveConsent(p.id)).every(Boolean);
+      const kept = networks.map((p) => giveConsent(p.id, true)).every(Boolean);
       locate({ authorized: !kept, km });
     });
   }
@@ -459,7 +460,11 @@ function pick(station, row) {
 // `allowed` is read before the request goes: the nearby yes for a picked
 // charger, or true for a link the user just said yes to.
 async function lookUp(provider, ref, { fromList = null, returnFocus = null, allowed = () => true } = {}) {
-  if (navigator.onLine === false) return fail(OFFLINE, [tryAgain(), ...otherChargers()]);
+  if (navigator.onLine === false) {
+    // Offline, a price this phone saved can still stand in (below).
+    await priceCache.load();
+    if (!priceCache.get(provider, ref)) return fail(OFFLINE, [tryAgain(), ...otherChargers()]);
+  }
   if (!allowed()) return endNear();
   const back = fromList ? () => showList(fromList) : null;
   // The preview first: opening it ends any earlier operation's ticket, and
@@ -479,14 +484,27 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
   run = begin({ handle, kind: fromList ? "nearby" : "link" });
   say(`Asking ${provider.label} for this charger's prices\u2026`);
   let info;
+  let savedAt = null;
   try {
     info = await provider.stationInfo(ref, { signal: run.controller.signal });
+    // Kept for the map and for next time (priceCache.js); always asked live here, at the charger.
+    // Not a pasted link's: with no Stop to tap, nothing there could delete it.
+    // Nor once Stop was tapped meanwhile, in another tab. Nor beside a consent.js
+    // from before v2 (an update half loaded): its yes didn't cover saving.
+    if (fromList && allowed() && CONSENT_KEY === "sicc.consent.v2") priceCache.put(provider, ref, info);
   } catch (error) {
     if (!stillMine(run) || !isCurrent(handle)) return;
-    running = null;
-    // The error first, so the sheet stays open from the preview to it.
-    failFor(error, provider);
-    return closePreview({ restoreFocus: false });
+    // No answer: the price this phone saved stands in, dated, if there is one.
+    await priceCache.load();
+    const saved = priceCache.get(provider, ref);
+    if (!stillMine(run) || !isCurrent(handle)) return;
+    if (!saved) {
+      running = null;
+      // The error first, so the sheet stays open from the preview to it.
+      failFor(error, provider);
+      return closePreview({ restoreFocus: false });
+    }
+    ({ info, savedAt } = saved);
   }
   if (!stillMine(run) || !isCurrent(handle)) return;
   running = null;
@@ -502,7 +520,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
     source: {
       track: "near",
       heading: `${name}, from ${provider.label}`,
-      check: "Check these against the charger's screen, then Apply.",
+      check: savedAt
+        ? `${provider.label} didn't answer, so this is the price this phone saved on ${new Date(savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}. Check it against the charger's screen, then Apply.`
+        : "Check these against the charger's screen, then Apply.",
       nothing: `${provider.label} lists no price we can fill. Enter it by hand.`,
       filled: `Filled from ${provider.label}.`,
       kept: `Not listed by ${provider.label}, so kept as you entered`,
@@ -552,9 +572,10 @@ function onPaste(event) {
 
 function stop() {
   for (const p of nearbyNetworks()) revokeConsent(p.id);
+  priceCache.clear();
   endNear();
   say(
-    "Stopped. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.",
+    "Stopped, and the prices saved on this device are deleted. This app won't send your location again unless you tap Find nearby price and agree. Your browser's own location permission is separate; change it in the browser's site settings.",
   );
   home()?.focus();
 }

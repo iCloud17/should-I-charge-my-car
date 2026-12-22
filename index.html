@@ -268,6 +268,7 @@
           <button type="button" class="pill shot__btn shot__btn--two" id="shotPickBtn" aria-labelledby="shotPickTitle" aria-describedby="shotPickNote" hidden><span class="shot__btn-title" id="shotPickTitle"><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>Read a screenshot</span><span class="shot__btn-sub" id="shotPickNote">Any charger app</span></button>
           <button type="button" class="pill shot__btn shot__btn--two" id="nearFindBtn" aria-haspopup="dialog" aria-labelledby="nearFindTitle" aria-describedby="nearFindNote" hidden><span class="shot__btn-title" id="nearFindTitle"><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>Find nearby price</span><span class="shot__btn-sub" id="nearFindNote" hidden>ChargePoint &middot; US and Canada</span></button>
         </div>
+        <button type="button" class="pill shot__btn map-open" id="mapOpenBtn" aria-haspopup="dialog" aria-labelledby="mapOpenTitle" aria-describedby="mapOpenNote" hidden><span class="shot__btn-title" id="mapOpenTitle"><svg class="shot__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>Price map</span><span class="shot__btn-sub" id="mapOpenNote">Where to charge &middot; ChargePoint &middot; US and Canada</span></button>
         <button type="button" class="link near__stop" id="nearStopBtn" hidden>Stop using my location</button>
         <p class="hint shot__status" id="shotStatus" aria-live="polite" aria-atomic="true"><span class="shot__status-text" id="shotStatusText"></span><button type="button" class="link" id="shotUndoBtn" hidden>Undo</button><button type="button" class="link" id="shotKeepBtn" hidden>Keep the reader for offline</button></p>
       </div>
@@ -610,6 +611,143 @@
             <button type="button" class="btn btn--primary" id="shotApplyBtn" disabled>Apply</button>
           </div>
         </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- The charger map (mapView.js): chargers around you on an OpenStreetMap
+       map, colored by whether charging there beats gas for your car. Full
+       screen, out of <main> like the dialogs above; the filter panel and a
+       charger's details open over it. Hidden until mapView.js loads. -->
+  <dialog class="dialog map-view" id="mapView" aria-labelledby="mapHead">
+    <div class="map-view__head">
+      <button type="button" class="sheet__close" id="mapClose" aria-label="Back to the calculator"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+      <div class="map-view__heading">
+        <h2 class="sheet__title" id="mapHead" tabindex="-1">Chargers near you</h2>
+        <p class="hint map-view__basis" id="mapBasis"></p>
+      </div>
+    </div>
+    <div class="map-ask" id="mapAsk" hidden>
+      <p class="near__ask-text" id="mapAskText"></p>
+      <div class="shot__bar">
+        <button type="button" class="btn btn--primary" id="mapAskYes" aria-describedby="mapAskText">Show the map</button>
+        <button type="button" class="btn btn--ghost" id="mapAskNo">Cancel</button>
+      </div>
+    </div>
+    <div class="map-view__body" id="mapBody" hidden>
+      <div class="map-choice" id="mapChoice" hidden>
+        <p class="map-choice__text" id="mapChoiceText"></p>
+        <div class="map-choice__options" id="mapChoiceOptions"></div>
+      </div>
+      <form class="map-place" id="mapPlaceForm" role="search">
+        <input id="mapPlace" type="text" aria-label="Find a place: address, city or ZIP code" placeholder="Address, city or ZIP code" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button type="submit" class="btn btn--primary" id="mapPlaceBtn">Find</button>
+      </form>
+      <div class="map-view__map">
+        <div class="map-box" id="mapBox" role="region" aria-label="Map of chargers. The chargers shown are also listed below the map."></div>
+        <button type="button" class="map-fab" id="mapFilterBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg><span id="mapFilterBtnText">All chargers</span></button>
+        <button type="button" class="map-search" id="mapSearchBtn" hidden>Search here</button>
+        <div class="map-key" id="mapKey">
+          <button type="button" class="map-key__btn" id="mapKeyBtn" aria-expanded="true" aria-controls="mapKeyBody">Hide key</button>
+          <div class="map-key__body" id="mapKeyBody">
+            <ul class="map-key__list">
+              <li><span class="map-pin map-pin--worth" aria-hidden="true">&#x2713;</span> Worth it</li>
+              <li><span class="map-pin map-pin--close" aria-hidden="true">&#x2248;</span> Toss-up</li>
+              <li><span class="map-pin map-pin--gas" aria-hidden="true">&#x2715;</span> Use gas</li>
+              <li><span class="map-pin map-pin--none" aria-hidden="true">&hellip;</span> Not checked</li>
+              <li><span class="map-pin map-pin--none" aria-hidden="true">?</span> No verdict</li>
+            </ul>
+            <p class="map-key__note">Darker green: cheaper. Deeper red: pricier.</p>
+          </div>
+        </div>
+      </div>
+      <p class="hint map-view__status" id="mapStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+      <p class="map-chips" id="mapChips" hidden>Showing only: <span class="map-chips__list" id="mapChipsList"></span></p>
+      <p class="map-view__count"><span id="mapCount"></span> <button type="button" class="link" id="mapShowAllBtn">Show all</button> <button type="button" class="link" id="mapMoreBtn" hidden>Check more prices</button>
+        <label class="map-sort"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16" /></svg><select id="mapSort" aria-label="Sort chargers"><option value="best">Recommended</option><option value="cheapest">Cheapest</option><option value="closest">Closest</option></select></label></p>
+      <div class="map-tip" id="mapInstallTip" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13" /></svg>
+        <p class="map-tip__text"><b>Keep the prices you find.</b> Add this app to your Home Screen (tap Share, then Add to Home Screen) and use it from there. In the browser, iPhones and iPads clear them after a week away.</p>
+        <button type="button" class="map-tip__x" id="mapInstallTipX" aria-label="Don't show this again"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </div>
+      <ul class="map-list" id="mapList" aria-label="Chargers shown"></ul>
+      <p class="hint map-view__foot">Prices come from each charger's network, live or saved on this phone (a charger's card says which), and are judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog sheet" id="mapFilters" aria-labelledby="mapFiltersHead">
+    <div class="sheet__head">
+      <h2 class="sheet__title" id="mapFiltersHead" tabindex="-1">Show chargers</h2>
+      <button type="button" class="sheet__close" id="mapFiltersClose" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <div class="sheet__body map-filters">
+      <fieldset class="map-filters__group">
+        <legend class="map-filters__legend">Which chargers</legend>
+        <label class="map-opt"><input type="radio" name="mapShow" value="worth" /><span>Worth it <span class="hint">5% or more cheaper than gas</span></span><span class="map-opt__n" data-count="worth"></span></label>
+        <label class="map-opt"><input type="radio" name="mapShow" value="25" /><span>25% or more cheaper</span><span class="map-opt__n" data-count="25"></span></label>
+        <label class="map-opt"><input type="radio" name="mapShow" value="50" /><span>50% or more cheaper</span><span class="map-opt__n" data-count="50"></span></label>
+        <label class="map-opt"><input type="radio" name="mapShow" value="free" /><span>Free only</span><span class="map-opt__n" data-count="free"></span></label>
+        <div class="map-opt map-opt--custom">
+          <label class="map-opt__custom-label"><input type="radio" name="mapShow" value="custom" id="mapShowCustom" /><span>Custom: at least</span></label>
+          <span class="map-step">
+            <button type="button" class="map-step__btn" id="mapCustomMinus" aria-label="5% less">&minus;</button>
+            <input class="map-step__num" id="mapCustomPct" type="text" inputmode="numeric" maxlength="3" aria-label="Custom: at least this many percent cheaper than gas" />
+            <button type="button" class="map-step__btn" id="mapCustomPlus" aria-label="5% more">+</button>
+            <span aria-hidden="true">%</span>
+          </span>
+          <span class="map-opt__n" data-count="custom"></span>
+        </div>
+        <label class="map-opt"><input type="radio" name="mapShow" value="all" /><span>All chargers</span><span class="map-opt__n" data-count="all"></span></label>
+      </fieldset>
+      <fieldset class="map-filters__group">
+        <legend class="map-filters__legend">Plugs</legend>
+        <label class="map-switch"><span>Plugs my car can use <span class="hint">Level 1 and 2 (J1772). Hides DC-only and Tesla-only.</span></span><input type="checkbox" id="mapPlugs" /></label>
+      </fieldset>
+      <fieldset class="map-filters__group">
+        <legend class="map-filters__legend">More</legend>
+        <label class="map-switch"><span>Available now</span><input type="checkbox" id="mapAvailable" /></label>
+        <label class="map-switch"><span>Accessible parking</span><input type="checkbox" id="mapAccessible" /></label>
+      </fieldset>
+      <fieldset class="map-filters__group" id="mapPaySection">
+        <legend class="map-filters__legend">How you pay</legend>
+        <div id="mapPay"></div>
+      </fieldset>
+      <button type="button" class="btn btn--primary map-filters__go" id="mapFiltersApply">Show chargers</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog sheet" id="mapDetail" aria-labelledby="mapDetailTitle">
+    <div class="sheet__head">
+      <h2 class="sheet__title" id="mapDetailTitle" tabindex="-1">Charger</h2>
+      <button type="button" class="sheet__close" id="mapDetailClose" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <div class="sheet__body map-detail">
+      <p class="hint map-detail__line" id="mapDetailWhere"></p>
+      <p class="hint map-detail__line" id="mapDetailBasis"></p>
+      <p class="map-detail__note" id="mapDetailNote" hidden></p>
+      <section class="card result map-card" id="mapDetailCard" data-verdict="none" hidden>
+        <p class="result__headline"></p>
+        <p class="result__sub"></p>
+        <p class="result__detail map-card__detail" hidden></p>
+        <p class="result__time map-card__time" hidden></p>
+        <p class="result__time result__tou map-card__tou" hidden></p>
+        <div class="result__tip map-card__tip" hidden>
+          <p class="result__tip-lead"></p>
+          <p class="result__tip-sub"></p>
+        </div>
+      </section>
+      <div class="map-source" id="mapDetailSource" hidden>
+        <p class="map-source__text" id="mapDetailSourceText" role="status"></p>
+        <button type="button" class="map-live" id="mapLiveBtn" aria-label="Check live price"><span class="map-live__ring"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></svg></span></button>
+      </div>
+      <ul class="map-facts" id="mapDetailFacts" aria-label="About this charger" hidden></ul>
+      <div class="map-detail__mates" id="mapDetailMates" hidden>
+        <h3 class="map-filters__legend" id="mapDetailMatesHead">Chargers here</h3>
+        <ul class="map-list" id="mapDetailMatesList" aria-labelledby="mapDetailMatesHead"></ul>
+      </div>
+      <div class="map-detail__go">
+        <a class="btn btn--ghost" id="mapGoogle" href="https://www.google.com/maps/" target="_blank" rel="noopener">Google Maps</a>
+        <a class="btn btn--ghost" id="mapApple" href="https://maps.apple.com/" target="_blank" rel="noopener">Apple Maps</a>
       </div>
     </div>
   </dialog>

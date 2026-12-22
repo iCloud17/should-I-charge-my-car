@@ -1,0 +1,12 @@
+// The place search Worker, published by .github/workflows/deploy.yml on every push to main.
+{
+  "name": "places",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "LINE", "class_name": "Line" }] },
+  "exports": { "Line": { "type": "durable-object", "storage": "sqlite" } },
+  // Per internet address, per Cloudflare location: far above one person's searches.
+  "ratelimits": [{ "name": "PER_ADDRESS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }]
+}

@@ -2,6 +2,7 @@
 // reload keeps. These guard the wiring in js/main.js while it is reorganised.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as cp from "../js/providers/chargepoint.js";
 import {
   answerDialog,
   fillRow,
@@ -21,6 +22,24 @@ import {
 } from "./app.mjs";
 
 const app = useApp();
+
+// Station 1's price, saved on this phone a day ago (by the map or the nearby list), as priceCache.js keeps it.
+const savedStation = () => {
+  const { own, shared } = cp.forCache(station());
+  const at = Date.now() - 864e5;
+  const saved = {
+    v: 1,
+    c: { "chargepoint:1": { o: own, p: "0", t: at, e: at + 90 * 864e5, s: at } },
+    p: { 0: shared },
+  };
+  return { "sicc.priceCache.v1": `j:${JSON.stringify(saved)}` };
+};
+const pasteLink = (page) =>
+  page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "https://driver.chargepoint.com/stations/1");
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
 
 // A listed car, a gas price and a flat rate give the hand-calculated verdict.
 test("a cheaper rate than break-even says Charge it", async () => {
@@ -172,6 +191,91 @@ test("a pasted station link fills the rate and can be undone", async () => {
   assert.match(await text(page, "headline"), /Charge it/, "the verdict uses it");
   await page.click("#shotUndoBtn");
   assert.equal(await val(page, "yourRate"), "0.4", "undo puts the typed rate back");
+  await page.waitForTimeout(6000);
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("sicc.priceCache.v1")),
+    null,
+    "a pasted link's price isn't kept: nothing there could delete it",
+  );
+});
+
+// When ChargePoint doesn't answer, a price this phone saved before stands in, and says it's a saved one.
+test("a pasted station link falls back to the saved price when ChargePoint doesn't answer", async () => {
+  const { ctx, page } = await app.open({ storage: savedStation() });
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
+    route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "busy" }),
+  );
+  await pasteLink(page);
+  await page.click("#nearAskYes");
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  assert.match(
+    await text(page, "sheetStatusText"),
+    /ChargePoint didn't answer, so this is the price this phone saved on/,
+    "the saved price is offered, and says it is one",
+  );
+});
+
+// Offline, the price this phone saved still stands in, instead of only "You're offline".
+test("offline, a pasted station link uses the saved price", async () => {
+  const { ctx, page } = await app.open({ storage: savedStation() });
+  await pickCar(page, PRIUS);
+  await type(page, "gasPrice", "4");
+  await ctx.setOffline(true);
+  await pasteLink(page);
+  await page.click("#nearAskYes");
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  assert.match(
+    await text(page, "sheetStatusText"),
+    /this is the price this phone saved on/,
+    "the saved price is offered, and says it is one",
+  );
+});
+
+// Someone who agreed before Find nearby kept prices is asked once more, and told it keeps them now.
+test("a yes from before saved prices is asked again", async () => {
+  const { page } = await app.open({ storage: { "sicc.consent.v1": '{"v":1,"providers":{"chargepoint":true}}' } });
+  await page.click("#nearFindBtn");
+  assert.equal(await isShown(page, "nearAsk"), true, "the question comes back instead of a search");
+  assert.match(
+    await text(page, "nearAskText"),
+    /kept on this device for up to 100 days/,
+    "and says prices are kept now",
+  );
+});
+
+// A charger picked from the nearby list keeps its price on this device, as the question says, until Stop deletes it.
+test("nearby prices are kept until Stop using my location", async () => {
+  const { ctx, page } = await app.open();
+  await ctx.grantPermissions(["geolocation"]);
+  await ctx.setGeolocation({ latitude: 37.41, longitude: -122 });
+  const list = { station_list: { stations: [{ device_id: 1, name1: "SITE", name2: "A", lat: 37.4101, lon: -122 }] } };
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify(route.request().url().includes("station/info") ? station() : list),
+    }),
+  );
+  await page.click("#nearFindBtn");
+  assert.match(
+    await text(page, "nearAskText"),
+    /kept on this device for up to 100 days; Stop using my location deletes them/,
+    "the question says prices are kept, and how to delete them",
+  );
+  await page.click("#nearAskYes");
+  await page.locator("#nearSites .near__row").click();
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  await page.waitForFunction(() => localStorage.getItem("sicc.priceCache.v1"), null, { timeout: 10000 });
+  await page.click("#priceSheetClose");
+  await page.click("#nearStopBtn");
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("sicc.priceCache.v1")),
+    null,
+    "Stop deletes the saved prices",
+  );
+  assert.match(await text(page, "shotStatusText"), /prices saved on this device are deleted/, "and says so");
 });
 
 // A nearby charger is picked, checked and applied in one sheet over the page, which closes back to the page.

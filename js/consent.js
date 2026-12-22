@@ -9,8 +9,20 @@
 // and anything else reads as "not given". Read again before every request,
 // never cached, so a stop in another tab counts at once.
 
-export const CONSENT_KEY = "sicc.consent.v1";
+// v2: Find nearby price now keeps the prices it finds, so a yes given before
+// it said so (v1) is asked for again, and the old key is deleted.
+export const CONSENT_KEY = "sicc.consent.v2";
 export const CHOICES_KEY = "sicc.choices.v1";
+const OLD_KEY = "sicc.consent.v1";
+
+function dropOld() {
+  try {
+    localStorage.removeItem(OLD_KEY);
+  } catch {
+    /* nothing kept to drop */
+  }
+}
+dropOld();
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -56,9 +68,11 @@ function given() {
 export const hasConsent = (provider) => given()[provider] === true;
 
 // False when the yes couldn't be kept: the caller may still act on this
-// one tap, but nothing later can count it.
-export function giveConsent(provider) {
-  if (!ID.test(provider)) return false;
+// one tap, but nothing later can count it. `keepsPrices`: the words the user
+// agreed to said found prices are kept (v2). Without it, from a caller left
+// over from before (an update half loaded), the yes isn't kept.
+export function giveConsent(provider, keepsPrices) {
+  if (!ID.test(provider) || keepsPrices !== true) return false;
   return write(CONSENT_KEY, { ...given(), [provider]: true }) && hasConsent(provider);
 }
 
@@ -66,6 +80,7 @@ export function revokeConsent(provider) {
   const now = given();
   delete now[provider];
   write(CONSENT_KEY, now);
+  dropOld();
 }
 
 // The remembered answers for one provider, as { [choiceId]: optionId }, kept
@@ -100,6 +115,7 @@ export function rememberChoices(provider, choices) {
 export function clearAll() {
   try {
     localStorage.removeItem(CONSENT_KEY);
+    localStorage.removeItem(OLD_KEY);
     localStorage.removeItem(CHOICES_KEY);
   } catch {
     /* nothing kept to clear */

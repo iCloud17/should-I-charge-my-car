@@ -2159,3 +2159,821 @@ dialog:not([open]) {
     flex: 1 1 88px;
   }
 }
+
+/* --- The charger map (mapView.js) ------------------------------------------------
+   Full screen over the calculator. Pins follow one price scale (stationArea.js):
+   greens solid in both themes, with a white ring and a dark hairline, so each
+   reads against any map color (3:1 or more); toss-ups, reds and grays quieter
+   tints with a colored edge, dim on the dark map. The symbol and number say
+   the same as the color. */
+.map-open {
+  width: 100%;
+  margin-top: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 16px 8px 14px;
+  text-align: left;
+}
+.map-view[open] {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.map-view__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px 4px 4px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.map-view__heading {
+  min-width: 0;
+}
+.map-view__basis {
+  margin: 1px 0 0;
+  overflow-wrap: anywhere;
+}
+.map-ask {
+  padding: 18px;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.map-view__body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.map-view__map {
+  position: relative;
+  height: 62vh;
+  height: 62dvh;
+  min-height: 300px;
+}
+.map-place {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.map-place input[type="text"] {
+  padding: 10px 12px;
+}
+.map-place .btn {
+  flex: 0 0 auto;
+  padding: 0 18px;
+}
+.map-box {
+  position: absolute;
+  inset: 0;
+  background: var(--field);
+}
+.map-fab,
+.map-search {
+  position: absolute;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  cursor: pointer;
+}
+.map-fab {
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 76px);
+}
+/* A filter is hiding chargers. Fixed colors: white on dark mode's bright green is 2.28:1. */
+.map-fab.map-fab--on {
+  border-color: #15803d;
+  background: #15803d;
+  color: #fff;
+}
+.map-search {
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+/* The key sits under the filter button, clear of "Search here" and the credit. */
+.map-key {
+  position: absolute;
+  z-index: 1000;
+  top: 62px;
+  left: 10px;
+  max-width: calc(100% - 76px);
+}
+.map-key__btn {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  cursor: pointer;
+}
+.map-key__body {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+}
+/* Two columns: half the height over the map, which matters on a phone. */
+.map-key__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 5px 14px;
+}
+.map-key__list .map-pin {
+  min-width: 26px;
+  margin-right: 6px;
+}
+.map-key__note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.map-key__btn:focus-visible,
+.map-fab:focus-visible,
+.map-search:focus-visible,
+.map-row:focus-visible,
+.map-step__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* OpenStreetMap's tiles are light; in the dark theme only the tiles are
+   turned dark, never the pins or the credit. */
+:root[data-theme="dark"] .map-tiles {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .map-tiles {
+    filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+  }
+}
+.map-pin-wrap {
+  background: none;
+  border: none;
+}
+.map-pin {
+  --pin: #64748b;
+  --ink: #fff;
+  position: relative;
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: var(--pin);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3px #1f2937;
+}
+.map-pin-wrap > .map-pin {
+  transform: translate(-50%, -50%);
+}
+/* At least a 48px target around a small pin: Android's size, which covers iOS's 44. */
+.map-pin-wrap > .map-pin::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100% + 8px, 48px);
+  height: max(100% + 8px, 48px);
+  transform: translate(-50%, -50%);
+}
+.map-pin small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.map-pin--worth {
+  --pin: #15803d;
+}
+/* Worth it for a short stop: the light end of the greens. */
+.map-pin--short {
+  --pin: #94cf9f;
+  --ink: #000;
+}
+/* The quieter tints; these are the middle shades, for the list and the key.
+   Outside the colored edge a thin white and dark line: one of the two always
+   stands 3:1 against the map, light or dark. */
+.map-pin--close,
+.map-pin--gas,
+.map-pin--none {
+  --ink: #000;
+  padding: 1.5px 6.5px;
+  border: 1.5px solid var(--edge);
+  box-shadow:
+    0 0 0 1px #fff,
+    0 0 0 2px #1f2937;
+}
+.map-pin--close {
+  --pin: #f6efd5;
+  --pin-dim: #35301f;
+  --ink-dim: #ebe2bc;
+  --edge: #b45309;
+}
+.map-pin--gas {
+  --pin: #ffada2;
+  --pin-dim: #541d19;
+  --ink-dim: #ffd5cf;
+  --edge: #dc2626;
+}
+.map-pin--none {
+  --pin: #eef1f5;
+  --ink: #334155;
+  --pin-dim: #262b33;
+  --ink-dim: #cbd5e1;
+  --edge: #64748b;
+}
+:root[data-theme="dark"] .map-pin--close,
+:root[data-theme="dark"] .map-pin--gas,
+:root[data-theme="dark"] .map-pin--none {
+  background: var(--pin-dim);
+  color: var(--ink-dim);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .map-pin--close,
+  :root:not([data-theme]) .map-pin--gas,
+  :root:not([data-theme]) .map-pin--none {
+    background: var(--pin-dim);
+    color: var(--ink-dim);
+  }
+}
+.map-cluster {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #475569;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3px #1f2937;
+  transform: translate(-50%, -50%);
+  position: relative;
+}
+.map-cluster::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+/* A zoomed-out area: green when a charger there passes the filter. */
+.map-tally--worth {
+  background: #15803d;
+}
+.map-tally--zero {
+  background: #fff;
+  color: #475569;
+}
+/* Where a charger's price came from, and how old it is; the live check sits
+   in its corner with a 48 px target, Android's size (iOS asks 44). */
+.map-source {
+  position: relative;
+  margin: 10px 0 0;
+  padding: 10px 52px 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  font-size: 14px;
+}
+.map-source__text {
+  margin: 0;
+}
+.map-live {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.map-live__ring {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: var(--card);
+}
+.map-live[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.map-live[aria-busy="true"] svg {
+  animation: map-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-live[aria-busy="true"] svg {
+    animation: none;
+  }
+}
+@keyframes map-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.map-live:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+.map-facts {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.map-facts li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.map-facts svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
+.map-choice {
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.map-choice__text {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+.map-choice__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.map-view__status,
+.map-view__count,
+.map-view__foot {
+  margin: 8px 14px 0;
+}
+.map-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 14px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-chips[hidden] {
+  display: none;
+}
+.map-chips__list {
+  display: contents;
+}
+.map-chip {
+  position: relative;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+/* A 48px-tall target; the chips wrap, never clip. */
+.map-chip::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+}
+.map-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.map-view__count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+/* The sort shows its choice in words, with the browser's own picker. */
+.map-sort {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-weight: 700;
+}
+/* 16px, or iPhones zoom in on it; a 48px target that overhangs the pill. */
+.map-sort select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  min-height: 48px;
+  padding: 0 4px;
+  margin: -6px 0;
+  cursor: pointer;
+}
+.map-sort:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The pill shows focus; the picker's own ring, taller than the pill, would be a second one. */
+.map-sort select:focus {
+  outline: none;
+}
+.map-view__foot {
+  margin-bottom: 18px;
+}
+.map-view__off {
+  display: block;
+  margin-top: 8px;
+}
+.map-view__off .link {
+  display: block;
+}
+.map-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 8px;
+}
+/* The one-time Home Screen tip on iPhones and iPads, above the list. */
+.map-tip {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 12px 0;
+  padding: 8px 4px 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--text);
+  font-size: 13px;
+}
+.map-tip[hidden] {
+  display: none;
+}
+.map-tip > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.map-tip__text {
+  margin: 0;
+  flex: 1;
+}
+.map-tip__x {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: -8px 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+/* Laptops: the list beside a full-height map, as map apps do; phones keep
+   the map above the list. Rows are fixed so a hidden part leaves no gap. */
+@media (min-width: 900px) {
+  .map-view__body {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .map-view__body > .map-choice {
+    grid-row: 1;
+  }
+  .map-view__body > .map-place {
+    grid-row: 2;
+  }
+  .map-view__body > .map-view__status {
+    grid-row: 3;
+  }
+  .map-view__body > .map-chips {
+    grid-row: 4;
+  }
+  .map-view__body > .map-view__count {
+    grid-row: 5;
+  }
+  .map-view__body > .map-tip {
+    grid-row: 6;
+  }
+  .map-view__body > .map-list {
+    grid-row: 7;
+    overflow-y: auto;
+  }
+  .map-view__body > .map-view__foot {
+    grid-row: 8;
+  }
+  .map-view__body > .map-view__map {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    height: auto;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+.map-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.map-row .map-pin {
+  flex: none;
+  min-width: 64px;
+}
+.map-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-row__far {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-filters__group {
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+}
+.map-filters__legend {
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.map-opt,
+.map-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  cursor: pointer;
+}
+.map-opt input[type="radio"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.map-opt .hint {
+  display: block;
+  margin: 0;
+}
+.map-opt__n {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-opt--custom {
+  flex-wrap: wrap;
+  cursor: default;
+}
+.map-opt__custom-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.map-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-step__btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.map-step__num {
+  width: 52px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-weight: 800;
+  text-align: center;
+}
+.map-switch > span {
+  flex: 1;
+}
+.map-switch .hint {
+  display: block;
+  margin: 0;
+}
+.map-switch input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.map-pay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.map-pay select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.map-filters__go {
+  width: 100%;
+  min-height: 48px;
+}
+.map-detail__line {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.map-detail__note {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.map-card {
+  margin: 10px 0;
+}
+.map-detail__go {
+  display: flex;
+  gap: 8px;
+}
+.map-detail__go .btn {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.map-pin__n {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 10.5px;
+}
+.map-opt,
+.map-switch {
+  color: var(--text);
+}
+.map-step .map-step__num {
+  flex: none;
+  width: 56px;
+}
+.map-detail__mates {
+  margin: 6px 0 10px;
+}
+.map-detail__mates .map-list {
+  padding: 0;
+}
+/* Leaflet's zoom buttons and map credit on the app's surfaces, in both themes;
+   .leaflet-container outranks Leaflet's 30px .leaflet-touch size, loaded later. */
+.map-box.leaflet-container .leaflet-bar a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--line);
+}
+/* Show where I am: under the zoom buttons, in the blue of the dot it finds. */
+.map-box .map-locate {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: var(--card);
+  color: #2563eb;
+  cursor: pointer;
+}
+.map-you {
+  display: block;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow:
+    0 0 0 7px rgb(37 99 235 / 22%),
+    0 1px 3px rgb(0 0 0 / 45%);
+  transform: translate(-50%, -50%);
+}
+:root[data-theme="dark"] .map-box .map-locate {
+  color: #60a5fa;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .map-box .map-locate {
+    color: #60a5fa;
+  }
+}
+.map-box .leaflet-control-attribution {
+  background: var(--card);
+  color: var(--text);
+}
+.map-box .leaflet-control-attribution a {
+  color: var(--accent-ink);
+}
+.map-opt__custom-label,
+.map-pay {
+  color: var(--text);
+}
