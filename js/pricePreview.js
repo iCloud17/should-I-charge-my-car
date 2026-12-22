@@ -327,6 +327,8 @@ function render() {
   // A looked-up price has no text of its own to show.
   $("shotRaw").closest("details").hidden = !raw;
   $("shotApplyBtn").disabled = !canApply;
+  // A screenshot or pasted text gave a price that can be applied.
+  if (canApply && source.track !== "near") track("shot-ready");
   // A blocker with buttons is read with the button that gets focus; one with
   // none (two currencies) has only the status line to say it.
   say(

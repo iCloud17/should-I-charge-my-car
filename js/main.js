@@ -1,6 +1,5 @@
 // main.js - wire inputs → calc → render. Persist to localStorage.
 
-import { verdict } from "./calc.js";
 import { chargeResult } from "./chargeResult.js";
 import * as U from "./units.js";
 import {
@@ -88,6 +87,7 @@ import * as Card from "./cardUi.js";
 import * as MyCars from "./myCars.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
+import { errorAlarm } from "./errorAlarm.js";
 import {
   addTouRow,
   addDurRow,
@@ -101,6 +101,11 @@ import {
 import { createDropdown } from "./dropdown.js";
 import { setupUpdateWatch } from "./updateWatch.js";
 import { initCarPicker } from "./carPicker.js";
+
+// Alarms, once a visit each: where our own code broke, as the module and line
+// (errorAlarm.js), never the message; and a rejected promise nobody handled.
+window.addEventListener("error", (e) => track(errorAlarm(e.filename, e.lineno)));
+window.addEventListener("unhandledrejection", () => track("error-promise"));
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -249,7 +254,7 @@ function render() {
     carChosen: Boolean(prefs.carId),
     nowMin,
   });
-  const { be, session, limits, hasRate, hasTimeTiers, hasTax, timeFee, effective, view } = r;
+  const { session, limits, hasRate, hasTimeTiers, hasTax, timeFee, effective, view } = r;
   updateChargeSlider(r.showChargeFor, r.full.fullMinutes, session.minutes, session.soc, hasTimeTiers);
   ({ capTouched, chargeCapMin } = rememberedChargeFor(r.showChargeFor, capTouched, chargeCapMin));
 
@@ -268,20 +273,9 @@ function render() {
   if (hasTimeTiers) track("fees-time");
   if (hasTax) track("fees-tax");
 
-  // track() is impure, so it stays out of cardFor.
-  if (view.counted) {
-    const v = verdict(effective, be);
-    track("verdict-shown");
-    track(
-      view.showBriefly
-        ? "verdict-charge-briefly"
-        : v === "worth"
-          ? "verdict-charge-it"
-          : v === "gas"
-            ? "verdict-use-gas"
-            : "verdict-toss-up",
-    );
-  }
+  // track() is impure, so it stays out of cardFor. Which verdict isn't sent:
+  // one visit shows several as the numbers change, so the counts overlapped.
+  if (view.counted) track("verdict-shown");
 
   card.dataset.verdict = view.verdict;
   headline.textContent = view.headline;
@@ -875,10 +869,7 @@ function askReset() {
 
   // The same fallback as askRemoveCar. No re-read: the reset empties the store anyway.
   if (typeof dlg.showModal !== "function") {
-    if (!window.confirm(question)) {
-      trackWhenReady("reset-kept");
-      return;
-    }
+    if (!window.confirm(question)) return;
     resetEverything();
     return;
   }
@@ -2017,13 +2008,12 @@ function attachEvents() {
   });
 
   // --- Resetting everything ---
-  // As with removing a car, the dialog's close answers. "Kept" is counted to
-  // gauge demand for a charger-only clear. No click listener, so no backdrop dismiss.
+  // As with removing a car, the dialog's close answers. No click listener, so
+  // no backdrop dismiss.
   $("resetBtn").addEventListener("click", askReset);
 
   $("resetDialog").addEventListener("close", (e) => {
     if (e.target.returnValue === "reset") resetEverything();
-    else trackWhenReady("reset-kept");
   });
 }
 
@@ -2151,7 +2141,7 @@ async function init() {
       .then(({ initShotImport }) => {
         pricePreviewApi = initShotImport(priceOpts) ?? pricePreviewApi;
       })
-      .catch(() => {});
+      .catch(() => track("error-load-shot"));
   // Only a cardUi.js with missingCard withholds the verdict for a looked-up
   // price the calculator cannot hold.
   if (typeof Card.missingCard === "function")
@@ -2160,7 +2150,7 @@ async function init() {
         nearApi = initNearImport(priceOpts);
         if (!pricePreviewApi) pricePreviewApi = nearApi;
       })
-      .catch(() => {});
+      .catch(() => track("error-load-near"));
   // The map judges looked-up prices with limits and missing prices too, so it
   // needs the same result card as Find nearby price.
   if (typeof Card.missingCard === "function" && typeof Card.limitBound === "function")
@@ -2168,7 +2158,7 @@ async function init() {
       .then(({ initMapView }) => {
         mapApi = initMapView({ context: mapTrip });
       })
-      .catch(() => {});
+      .catch(() => track("error-load-map"));
 }
 
 // What the charger map prices each charger for: the car, gas price and stop

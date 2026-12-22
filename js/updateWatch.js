@@ -23,6 +23,7 @@ const REFRESH_FILES = [
   "./js/chargeResult.js",
   "./js/theme.js",
   "./js/analytics.js",
+  "./js/errorAlarm.js",
   "./js/editorRows.js",
   "./js/dropdown.js",
   "./js/updateWatch.js",

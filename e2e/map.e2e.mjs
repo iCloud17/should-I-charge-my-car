@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as cp from "../js/providers/chargepoint.js";
-import { answerDialog, isShown, text, useApp } from "./app.mjs";
+import { answerDialog, counted, isShown, text, useApp } from "./app.mjs";
 
 const app = useApp();
 const AT = { latitude: 37.3349, longitude: -121.8881 };
@@ -1108,4 +1108,44 @@ test("zooming out mid-check sends no more lookups", async () => {
   });
   assert.ok(lookups() <= 4, `only those already under way finish (${lookups()} of ${list.length} sent)`);
   assert.match(await text(page, "mapStatus"), /Zoom in to check prices/, "and the map says why the rest wait");
+});
+
+// The map counts that it was tapped, started, showed a price and gave directions; nothing about a place.
+test("the map counts its use, never a place", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskNo");
+  assert.deepEqual(
+    (await counted(page)).filter((p) => p.startsWith("e-map")),
+    ["e-map-tapped"],
+    "the tap is counted before agreeing, and a No starts nothing",
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.locator("#mapList .map-row").first().click();
+  await page.$eval("#mapGoogle", (a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await page.click("#mapGoogle");
+  const sent = await counted(page);
+  for (const name of ["e-map-started", "e-map-priced", "e-map-directions"])
+    assert.ok(sent.includes(name), `${name} is counted`);
+  assert.deepEqual(
+    sent.filter((p) => /\d/.test(p)),
+    [],
+    "no count carries a number, so no place, charger or price",
+  );
+});
+
+// An answer from ChargePoint the app can't read raises an alarm: its unofficial map API may have changed.
+test("an unreadable map answer raises its alarm", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await ctx.route(/map_data/, (route) =>
+    route.fulfill({ headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: "{}" }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.waitForFunction(() => /couldn't be found/.test(document.querySelector("#mapStatus").textContent));
+  assert.ok((await counted(page)).includes("e-chargepoint-unreadable"), "the unreadable answer is counted");
 });
