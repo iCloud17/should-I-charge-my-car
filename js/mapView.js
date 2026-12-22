@@ -487,7 +487,7 @@ async function price(stations, center, budget, note = "") {
         mineOnly,
         async (s) => {
           // Zoomed out meanwhile: the rest wait for a search closer in.
-          if (map.getZoom() < BUBBLES_BELOW) return;
+          if (map.getZoom() < BUBBLES_BELOW) return say(`Zoom in to check prices.${note}`);
           await lookUp(entries.get(keyOf(s)), mine.controller.signal);
           done += 1;
           if (run === mine) progress();

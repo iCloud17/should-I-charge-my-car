@@ -1107,4 +1107,5 @@ test("zooming out mid-check sends no more lookups", async () => {
     timeout: 20000,
   });
   assert.ok(lookups() <= 4, `only those already under way finish (${lookups()} of ${list.length} sent)`);
+  assert.match(await text(page, "mapStatus"), /Zoom in to check prices/, "and the map says why the rest wait");
 });
