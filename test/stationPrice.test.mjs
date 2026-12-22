@@ -303,6 +303,17 @@ test("a yes from before prices were kept is asked for again", () => {
   assert.equal(hasConsent("chargepoint"), false, "nor the new one");
 });
 
+// The old yes is deleted, not just ignored: when the app loads and on Stop.
+test("the yes from before prices were kept is deleted on load and on Stop", async () => {
+  const OLD = { "sicc.consent.v1": '{"v":1,"providers":{"chargepoint":true}}' };
+  globalThis.localStorage = fakeStorage(OLD);
+  await import("../js/consent.js?fresh=load");
+  assert.equal(globalThis.localStorage.getItem("sicc.consent.v1"), null, "loading the app deletes the old yes");
+  globalThis.localStorage = fakeStorage(OLD);
+  revokeConsent("chargepoint");
+  assert.equal(globalThis.localStorage.getItem("sicc.consent.v1"), null, "Stop deletes it too");
+});
+
 // Reset everything leaves no consent and no remembered answer.
 test("clearing removes the consent and the remembered answers", () => {
   giveConsent("chargepoint");

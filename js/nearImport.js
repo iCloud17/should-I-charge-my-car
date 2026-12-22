@@ -489,8 +489,9 @@ async function lookUp(provider, ref, { fromList = null, returnFocus = null, allo
     info = await provider.stationInfo(ref, { signal: run.controller.signal });
     // Kept for the map and for next time (priceCache.js); always asked live here, at the charger.
     // Not a pasted link's: with no Stop to tap, nothing there could delete it.
-    // Nor once Stop was tapped meanwhile, in another tab.
-    if (fromList && allowed()) priceCache.put(provider, ref, info);
+    // Nor once Stop was tapped meanwhile, in another tab. Nor beside a consent.js
+    // from before v2 (an update half loaded): its yes didn't cover saving.
+    if (fromList && allowed() && CONSENT_KEY === "sicc.consent.v2") priceCache.put(provider, ref, info);
   } catch (error) {
     if (!stillMine(run) || !isCurrent(handle)) return;
     // No answer: the price this phone saved stands in, dated, if there is one.

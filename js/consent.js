@@ -10,9 +10,19 @@
 // never cached, so a stop in another tab counts at once.
 
 // v2: Find nearby price now keeps the prices it finds, so a yes given before
-// it said so (v1) is asked for again; Reset still clears the old key.
+// it said so (v1) is asked for again, and the old key is deleted.
 export const CONSENT_KEY = "sicc.consent.v2";
 export const CHOICES_KEY = "sicc.choices.v1";
+const OLD_KEY = "sicc.consent.v1";
+
+function dropOld() {
+  try {
+    localStorage.removeItem(OLD_KEY);
+  } catch {
+    /* nothing kept to drop */
+  }
+}
+dropOld();
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -68,6 +78,7 @@ export function revokeConsent(provider) {
   const now = given();
   delete now[provider];
   write(CONSENT_KEY, now);
+  dropOld();
 }
 
 // The remembered answers for one provider, as { [choiceId]: optionId }, kept
@@ -102,7 +113,7 @@ export function rememberChoices(provider, choices) {
 export function clearAll() {
   try {
     localStorage.removeItem(CONSENT_KEY);
-    localStorage.removeItem("sicc.consent.v1");
+    localStorage.removeItem(OLD_KEY);
     localStorage.removeItem(CHOICES_KEY);
   } catch {
     /* nothing kept to clear */
