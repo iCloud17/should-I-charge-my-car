@@ -1061,6 +1061,29 @@ test("Show where I am asks first if the map was turned off elsewhere", async () 
   assert.equal(await page.evaluate(() => window.located), 0, "before reading where the phone is");
 });
 
+// A location that arrives after the map was turned off elsewhere moves nothing: no map pictures are fetched around it.
+test("a location that arrives after the map was turned off elsewhere isn't used", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (found) => {
+      window.answer = () => found({ coords: { latitude: 37.45, longitude: -122.15 } });
+    };
+  });
+  await page.click("#mapLocateBtn");
+  await page.evaluate(() => {
+    localStorage.removeItem("sicc.mapConsent.v1");
+    window.answer();
+  });
+  const tiles = sent.tiles;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 800)));
+  assert.equal(await isShown(page, "mapAsk"), true, "the map asks again");
+  assert.equal(sent.tiles, tiles, "and fetches no map pictures around the new spot");
+});
+
 // Zooming out while prices are being checked stops the ones not yet sent; they wait for a search closer in.
 test("zooming out mid-check sends no more lookups", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });

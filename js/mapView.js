@@ -247,6 +247,8 @@ function locate(opening, failed = nowhere) {
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       if (!isOpen(opening)) return;
+      // Turned off in another tab while the phone was finding itself.
+      if (unagreed().length) return showAsk(unagreed());
       const at = [pos.coords.latitude, pos.coords.longitude];
       showYou(at);
       map.setView(at, START_ZOOM, { animate: false });
