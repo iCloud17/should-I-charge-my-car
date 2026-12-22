@@ -111,6 +111,18 @@ const settled = (page) =>
     { timeout: 10000 },
   );
 
+// Counts per area replace the pins below zoom 14.
+const tallied = async (page) => Boolean(await page.$(".map-cluster[class*='map-tally']"));
+// Clicks a zoom button until `there` holds; a click mid-animation can be dropped, so it's repeated.
+async function zoomUntil(page, button, there) {
+  for (let i = 0; i < 6 && !(await there()); i += 1) {
+    const moved = page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+    await page.click(button);
+    await moved;
+  }
+  assert.ok(await there(), `${button} took the map where the test needs it`);
+}
+
 // Nothing goes to the tile server or ChargePoint until the user agrees.
 test("the map asks before it sends anything", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });
@@ -972,21 +984,13 @@ test("zoomed out, a search checks no prices until zoomed in", async () => {
   await settled(page);
   const before = lookups();
   list.push({ id: 40, name2: "NEW 1", lat: 37.3345, rate: 0.1, address1: "5 New St" });
-  const zoom = async (button) => {
-    for (let i = 0; i < 3; i += 1) {
-      const moved = page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
-      await page.click(button);
-      await moved;
-    }
-  };
-
-  await zoom(".leaflet-control-zoom-out");
+  await zoomUntil(page, ".leaflet-control-zoom-out", () => tallied(page));
   await page.click("#mapSearchBtn");
   await page.waitForFunction(() => /Zoom in to check prices/.test(document.querySelector("#mapStatus").textContent));
-  assert.equal(lookups(), before, "three steps out, the new charger's price isn't looked up");
+  assert.equal(lookups(), before, "zoomed out, the new charger's price isn't looked up");
   assert.equal(await isShown(page, "mapMoreBtn"), false, "nor offered as Check more prices");
 
-  await zoom(".leaflet-control-zoom-in");
+  await zoomUntil(page, ".leaflet-control-zoom-in", async () => !(await tallied(page)));
   const priced = page.waitForResponse((r) => r.url().includes("station/info"), { timeout: 10000 });
   await page.click("#mapSearchBtn");
   await priced;
@@ -1066,7 +1070,7 @@ test("zooming out mid-check sends no more lookups", async () => {
     lat: 37.3349 + i * 0.0003,
     rate: 0.1,
     address1: `${i} Slow St`,
-    slow: 2500,
+    slow: 6000,
   }));
   const sent = await stubbed(ctx, list);
   const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
@@ -1074,13 +1078,10 @@ test("zooming out mid-check sends no more lookups", async () => {
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await first;
-  for (let i = 0; i < 3; i += 1) {
-    const moved = page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
-    await page.click(".leaflet-control-zoom-out");
-    await moved;
-  }
+  // Zoomed out well before the first four answer.
+  await zoomUntil(page, ".leaflet-control-zoom-out", () => tallied(page));
   await page.waitForFunction(() => !/Checking/.test(document.querySelector("#mapStatus").textContent), null, {
-    timeout: 15000,
+    timeout: 20000,
   });
   assert.ok(lookups() <= 4, `only those already under way finish (${lookups()} of ${list.length} sent)`);
 });
