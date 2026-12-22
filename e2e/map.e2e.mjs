@@ -83,8 +83,6 @@ async function stubbed(ctx, stations = STATIONS) {
   await ctx.setGeolocation(AT);
   await ctx.route("https://tile.openstreetmap.org/**", (route) => {
     sent.tiles += 1;
-    // The zoom of the last tile asked for: the map's zoom once it settles.
-    sent.z = Number(route.request().url().split("/").at(-3));
     return route.fulfill({ contentType: "image/png", body: TILE });
   });
   await ctx.route("https://mc-*.chargepoint.com/**", async (route) => {
@@ -1007,12 +1005,22 @@ test("a phone checks prices one zoom step further out than a laptop", async () =
   ]) {
     const { ctx, page } = await app.open({ storage: STORAGE });
     await page.setViewportSize({ width, height: 900 });
-    const sent = await stubbed(ctx);
+    await stubbed(ctx);
     await page.click("#mapOpenBtn");
     await page.click("#mapAskYes");
     await settled(page);
-    await zoomUntil(page, ".leaflet-control-zoom-out", () => tallied(page));
-    assert.equal(sent.z, counts, `a ${width} px wide page shows counts, not prices, from zoom ${counts}`);
+    // One step at a time, each waited out: a click during the zoom animation is dropped.
+    let z = 16;
+    while (!(await tallied(page)) && z > 10) {
+      z -= 1;
+      await page.click(".leaflet-control-zoom-out");
+      await page.waitForFunction(
+        (z) =>
+          document.querySelector(`.leaflet-tile[src*=".org/${z}/"]`) && !document.querySelector(".leaflet-zoom-anim"),
+        z,
+      );
+    }
+    assert.equal(z, counts, `a ${width} px wide page shows counts, not prices, from zoom ${counts}`);
   }
 });
 
