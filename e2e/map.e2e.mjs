@@ -1031,4 +1031,28 @@ test("the map shows where you are and brings you back", async () => {
   await page.click("#mapLocateBtn");
   await page.waitForFunction(() => /didn't come through/.test(document.querySelector("#mapStatus").textContent));
   assert.ok((await rows(page)).length > 0, "a location that doesn't come through leaves the map where it was");
+
+  await page.click("#mapStopBtn");
+  assert.equal(await page.locator(".map-you").count(), 0, "Turn off the price map leaves no dot behind");
+});
+
+// Show where I am asks again, without reading the location, once the map was turned off in another tab.
+test("Show where I am asks first if the map was turned off elsewhere", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.evaluate(() => {
+    window.located = 0;
+    const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+    navigator.geolocation.getCurrentPosition = (...args) => {
+      window.located += 1;
+      real(...args);
+    };
+    localStorage.removeItem("sicc.mapConsent.v1");
+  });
+  await page.click("#mapLocateBtn");
+  assert.equal(await isShown(page, "mapAsk"), true, "the map asks again");
+  assert.equal(await page.evaluate(() => window.located), 0, "before reading where the phone is");
 });

@@ -221,7 +221,11 @@ function makeMap() {
     btn.innerHTML = LOCATE_ICON;
     L.DomEvent.disableClickPropagation(bar);
     // Not found, the map stays put, unlike on opening, where it has nowhere to be.
-    btn.addEventListener("click", () => locate(openings, () => say("Your location didn't come through.")));
+    btn.addEventListener("click", () => {
+      // The map may have been turned off in another tab since.
+      if (unagreed().length) return showAsk(unagreed());
+      locate(openings, () => say("Your location didn't come through."));
+    });
     return bar;
   };
   back.addTo(map);
@@ -255,6 +259,12 @@ function locate(opening, failed = nowhere) {
   );
 }
 
+// Not kept past Turn off or Reset, nor shown where the phone can't say now.
+function forgetYou() {
+  you?.remove();
+  you = null;
+}
+
 // Under the pins, and not a target: taps go through to the map.
 function showYou(at) {
   if (you) return you.setLatLng(at);
@@ -271,6 +281,7 @@ function showYou(at) {
 }
 
 function nowhere() {
+  forgetYou();
   map.setView(NORTH_AMERICA, 4, { animate: false });
   say(
     "Your location didn't come through. Find a place above, or move the map to where you want to charge, then tap Search here.",
@@ -1199,6 +1210,7 @@ function stopSharing() {
     pinLayer.clearLayers();
     clusterLayer.clearLayers();
   }
+  forgetYou();
   close();
 }
 
