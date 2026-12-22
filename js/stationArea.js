@@ -245,8 +245,13 @@ export function judge(plan, station, trip) {
   const notes = skipped.map((x) => `${said(x)} doesn't apply to a charge starting now.`);
   if (!r.view.counted) {
     // The map has no place to add a price or say it doesn't apply, as the calculator does.
-    if (open.length)
-      r.view.sub = `Not included: ${open.map(said).join("; ")}. The map can't tell if ${open.length > 1 ? "they apply" : "it applies"}, so it gives no verdict. Check the charger's screen.`;
+    if (r.view.limitBound?.kind === "missing") {
+      const many = open.length > 1;
+      const cant = open.every((x) => x.needsEntry)
+        ? `can't price ${many ? "them" : "it"}`
+        : `can't tell if ${many ? "they apply" : "it applies"}`;
+      r.view.sub = `Not included: ${open.map(said).join("; ")}. The map ${cant}, so it gives no verdict. Check the charger's screen.`;
+    }
     return { state: "none", result: r, notes };
   }
   const v = verdict(r.effective, r.be);

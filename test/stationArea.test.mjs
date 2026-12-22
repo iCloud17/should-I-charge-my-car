@@ -616,6 +616,39 @@ test("a fee charged at hours this charge misses is left out, and said", () => {
   );
 });
 
+// A fee paid at every hour can't be left out, so the card says the map can't price it rather than asking if it applies.
+test("a fee charged at every hour is one the map can't price", () => {
+  const allDay = {
+    touFeeList: [
+      { day: "alldays", startTime: 0, endTime: 8 * 3600, fee: { amount: 2, unit: "HOUR" } },
+      { day: "alldays", startTime: 8 * 3600, endTime: 0, fee: { amount: 3, unit: "HOUR" } },
+    ],
+  };
+  const r = timedFee(allDay, PST(2026, 12, 21, 12, 0));
+  assert.equal(r.state, "none", "no verdict without the fee");
+  assert.match(
+    r.result.view.sub,
+    /^Not included: Parking \(.*\)\. The map can't price it, so it gives no verdict\. Check the charger's screen\.$/,
+    "and the card says the map can't price it",
+  );
+});
+
+// With nothing to charge, the card says so: an unpriced fee doesn't take over its words.
+test("a full battery's card keeps its own words beside an unpriced fee", () => {
+  const r = judge(
+    planStationPrice(
+      cp.quote({ ...info(priced(KWH(0.15), { parkingFee: WEEKEND })), timeZone: "GMT-8:00" }, { choices: ACCOUNT }),
+      "$",
+      { speedSettable: true },
+    ),
+    AC,
+    { ...TRIP, m: { ...TRIP.m, startPct: 80 }, at: PST(2026, 12, 26, 12, 0) },
+  );
+  assert.equal(r.state, "none", "nothing to charge gives no verdict");
+  assert.match(r.result.view.headline, /Nothing to charge/, "the card says there's nothing to charge");
+  assert.doesNotMatch(r.result.view.sub, /Not included/, "and its words aren't about the fee");
+});
+
 // The fee is left out only at the charger's own speed: one that may be shared could charge slower and run into the fee.
 test("a fee is kept when the charger's speed isn't known", () => {
   const monday = PST(2026, 12, 21, 15, 46);
