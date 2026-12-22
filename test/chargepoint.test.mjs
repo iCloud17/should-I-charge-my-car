@@ -604,6 +604,11 @@ test("the map request carries a rounded box and the map's filters", () => {
   assert.equal(q.filter.price_free, true, "Free only asks for free chargers");
   assert.equal(q.filter.connector_l1 && q.filter.connector_l2, true, "J1772 asks for Level 1 and Level 2");
   assert.equal(q.filter.dc_fast_charging, false, "DC chargers are not asked for");
+  assert.match(
+    cp.mapUrl("us", BOX, {}, { width: 390, height: 500 }),
+    /^https:\/\/mc-us\.chargepoint\.com\/map-prod\/get\?/,
+    "the map asks the path that lists starting prices",
+  );
   assert.equal(
     q.screen_width,
     Math.round((BOX.east - BOX.west) * 60000),
@@ -708,6 +713,59 @@ test("a map answer is read into chargers or clusters", () => {
   );
 });
 
+// map-prod/get lists chargers and clusters together, names and address nested, with starting prices.
+test("an older map answer is read the same, with each charger's starting price", () => {
+  const charger = (device_id, pricing, extra = {}) => ({
+    device_id,
+    lat: 37.33,
+    lon: -121.88,
+    station_name: ["SAN JOSE", `EE STATION ${device_id}`],
+    address: { address1: "50 N 4th St", city: "San Jose", state_name: "California" },
+    display_level: "AC",
+    payment_type: "paid",
+    currency_iso_code: "USD",
+    pricing,
+    ...extra,
+  });
+  const read = cp.readMapData(
+    {
+      map_data: {
+        summaries: [
+          charger(1, "0.22000/kwh"),
+          charger(2, "2.00000/hr", { currency_iso_code: "CAD" }),
+          charger(3, "2.00/24hr"),
+          charger(4, "pricing_detail"),
+          charger(5, "pricing_free", { payment_type: "free", currency_iso_code: undefined }),
+          charger(6, "0.30/session"),
+          charger(7, "0.30/kwh", { currency_iso_code: "XYZ" }),
+          { lat: 37.4, lon: -122.1, ne_lat: 37.41, sw_lat: 37.39, port_count: { available: 1, in_use: 2, other: 0 } },
+        ],
+      },
+    },
+    "us",
+  );
+  const [first] = read.stations;
+  assert.deepEqual(
+    [first.site, first.label, first.address],
+    ["SAN JOSE", "EE STATION 1", "50 N 4th St, San Jose"],
+    "names and address read as from v2",
+  );
+  assert.deepEqual(
+    read.stations.map((s) => s.startPrice),
+    [
+      { amount: 0.22, per: "kwh", currency: "$" },
+      { amount: 2, per: "hour", currency: "C$" },
+      { amount: 2, per: "day", currency: "$" },
+      null,
+      null,
+      null,
+      null,
+    ],
+    "a fee per kWh, hour or day in a known currency is a starting price; anything else is none",
+  );
+  assert.deepEqual(read.clusters, [{ lat: 37.4, lon: -122.1, count: 3 }], "an entry with no charger id is a cluster");
+});
+
 // Chargers are grouped as likely the same price only where the price check found that held.
 test("chargers group by place, type and name less their number", () => {
   const s = (site, label, extra = {}) => ({
@@ -757,7 +815,7 @@ test("the map search merges the servers' answers", async () => {
   );
   const box = { south: 49.25, west: -123.12, north: 49.27, east: -123.1 };
   const got = await cp.mapSearch(box, { plugs: ["j1772"] }, { fetch, size: { width: 400, height: 400 } });
-  assert.equal(calls.length, 2, "north of 41.6 degrees both servers are asked");
+  assert.equal(new Set(calls.map((c) => new URL(c.url).host)).size, 2, "north of 41.6 degrees both servers are asked");
   assert.deepEqual(
     got.stations.map((s) => s.id),
     ["1", "2"],
@@ -775,6 +833,44 @@ test("the map search merges the servers' answers", async () => {
     /Abort/,
     "nothing is sent once the consent is gone",
   );
+});
+
+// The older path is unofficial: if it breaks, the map still fills from v2; a busy server isn't asked twice.
+test("the map search falls back to v2 when the older path breaks, not when it's busy", async () => {
+  const south = { south: 37.3, west: -121.9, north: 37.32, east: -121.88 };
+  const size = { width: 400, height: 400 };
+  const one = { device_id: 1, lat: 37.31, lon: -121.89, display_level: "AC" };
+  const gone = net((url) =>
+    url.includes("/map-prod/get?") ? { status: 404 } : { body: { map_data: { stations: [one] } } },
+  );
+  const got = await cp.mapSearch(south, {}, { fetch: gone.fetch, size });
+  assert.deepEqual(
+    got.stations.map((s) => s.id),
+    ["1"],
+    "v2 fills the map",
+  );
+  assert.equal(got.fellBack, true, "and the search says it fell back, for the alarm");
+  assert.equal(gone.calls[0].init.method, undefined, "the older path is asked with a plain GET");
+  assert.equal(gone.calls[1].init.method, "POST", "v2 as it always was");
+  const changed = net((url) => ({
+    body: url.includes("/map-prod/get?") ? { other: {} } : { map_data: { stations: [one] } },
+  }));
+  assert.equal(
+    (await cp.mapSearch(south, {}, { fetch: changed.fetch, size })).fellBack,
+    true,
+    "an unreadable answer falls back too",
+  );
+  const fine = net(() => ({
+    body: { map_data: { summaries: [{ ...one, pricing: "0.30/kwh", currency_iso_code: "USD" }] } },
+  }));
+  assert.equal(
+    (await cp.mapSearch(south, {}, { fetch: fine.fetch, size })).fellBack,
+    false,
+    "a working older path is used alone",
+  );
+  const busy = net(() => ({ status: 429 }));
+  await assert.rejects(cp.mapSearch(south, {}, { fetch: busy.fetch, size }), /busy/, "busy is said");
+  assert.equal(busy.calls.length, 1, "and the same busy server isn't asked again on v2");
 });
 
 // A charger's own info says what it is: its plugs, power, how many are free, who runs it.

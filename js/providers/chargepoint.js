@@ -297,7 +297,10 @@ export async function nearby(
 // single chargers only while the box is small for the screen size sent,
 // about street level, and clusters otherwise. A phone's map is small, so it is
 // sent at twice its size, as python-chargepoint sends 2048 px. Its edges are
-// rounded to 3 decimals (about 100 m) before they leave the phone.
+// rounded to 3 decimals (about 100 m) before they leave the phone. Asked on
+// the older map-prod/get, which answers the same request with the same
+// chargers plus each one's starting price (checked against v2 for 292
+// chargers and 34 clusters, 2026-12-22); mapSearch falls back to v2.
 export function mapUrl(host, bounds, filters, size) {
   const filter = {
     ...NO_FILTER,
@@ -328,7 +331,19 @@ export function mapUrl(host, bounds, filters, size) {
       bound_output: true,
     },
   };
-  return `${HOSTS[host]}/map-prod/v2?${encodeURIComponent(JSON.stringify(query))}`;
+  return `${HOSTS[host]}/map-prod/get?${encodeURIComponent(JSON.stringify(query))}`;
+}
+
+// A charger's starting price on map-prod/get: its main fee and unit
+// ("0.22000/kwh", "2.00000/hr", "2.00/24hr"), which matched its own price in
+// about 100 of 100 checked. The fees it leaves out only add to it;
+// "pricing_free" and "pricing_detail" carry no amount, and v2 lists none.
+const START_PRICE = /^(\d+(?:\.\d+)?)\/(kwh|hr|24hr)$/;
+const PER = { kwh: "kwh", hr: "hour", "24hr": "day" };
+function startPriceOf(s) {
+  const m = START_PRICE.exec(typeof s.pricing === "string" ? s.pricing : "");
+  const currency = SYMBOL_OF_ISO[s.currency_iso_code] ?? null;
+  return m && currency ? { amount: Number(m[1]), per: PER[m[2]], currency } : null;
 }
 
 // A map answer's plug codes, by name. shortcut: only J1772 (3) is confirmed;
@@ -336,11 +351,14 @@ export function mapUrl(host, bounds, filters, size) {
 const PLUG_NAMES = { 3: "J1772" };
 
 // The chargers in a map answer, or its clusters when the box was too big for
-// single chargers, or null when the answer is not a map at all.
+// single chargers, or null when the answer is not a map at all. v2 lists them
+// as `stations` and `blobs`; map-prod/get lists both as `summaries` (a cluster
+// has no device_id), with the names and address nested.
 export function readMapData(json, host) {
   const data = json?.map_data;
   if (!data || typeof data !== "object") return null;
-  const clusters = (Array.isArray(data.blobs) ? data.blobs : [])
+  const summaries = Array.isArray(data.summaries) ? data.summaries : [];
+  const clusters = [...(Array.isArray(data.blobs) ? data.blobs : []), ...summaries.filter((s) => s?.device_id == null)]
     .map((b) => ({
       lat: Number(b?.lat),
       lon: Number(b?.lon),
@@ -349,11 +367,16 @@ export function readMapData(json, host) {
     }))
     .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
   const stations = [];
-  for (const s of Array.isArray(data.stations) ? data.stations : []) {
+  for (const s of [
+    ...(Array.isArray(data.stations) ? data.stations : []),
+    ...summaries.filter((x) => x?.device_id != null),
+  ]) {
     const deviceId = idOf(s?.device_id);
     const lat = Number(s?.lat);
     const lon = Number(s?.lon);
     if (!deviceId || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const [name1, name2] = Array.isArray(s.station_name) ? s.station_name : [s.name1, s.name2];
+    const where = s.address && typeof s.address === "object" ? s.address : s;
     const power = Number(s.max_power?.max);
     const level = String(s.display_level || "").toUpperCase();
     const network = text(s.network_display_name);
@@ -365,12 +388,13 @@ export function readMapData(json, host) {
       host,
       lat,
       lon,
-      site: text(s.name1) || NO_NAME,
-      label: text(s.name2),
-      address: [text(s.address1), text(s.city)].filter(Boolean).join(", "),
+      site: text(name1) || NO_NAME,
+      label: text(name2),
+      address: [text(where.address1), text(where.city)].filter(Boolean).join(", "),
       powerKw: power > 0 && power < 1000 ? power : null,
       dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
       free: s.payment_type === "free",
+      startPrice: startPriceOf(s),
       limited,
       network: network && network !== "ChargePoint Network" ? network : "",
       plugTypes: [...new Set(ports.map((p) => p?.port_type))].sort().join("+"),
@@ -427,7 +451,8 @@ export const priceGroup = (s) =>
 // Every charger in `bounds`, from each server that covers its middle. As for
 // nearby(): one server may fail as long as one answers, `partial` says one
 // didn't, and the consent is read again before sending. `applied` lists the
-// filters ChargePoint applied itself.
+// filters ChargePoint applied itself; `fellBack`, that map-prod/get failed
+// and v2 answered instead, without starting prices.
 export async function mapSearch(
   bounds,
   filters,
@@ -438,18 +463,27 @@ export async function mapSearch(
   const applied = ["free", "available", "accessible", "plugs"];
   if (!hosts.length) return { stations: [], clusters: [], partial: false, applied };
   if (!allowed()) throw new DOMException("Aborted", "AbortError");
+  let fellBack = false;
   const answers = await Promise.allSettled(
     hosts.map(async (host) => {
-      const answer = await request(
-        fetchImpl,
-        mapUrl(host, bounds, filters, size),
-        { method: "POST", headers: { "content-type": "application/json" } },
-        signal,
-        deadlineMs,
-      );
-      const read = readMapData(answer, host);
-      if (!read) throw new LookupError("shape", "Not a map answer");
-      return read;
+      const url = mapUrl(host, bounds, filters, size);
+      const ask = async (u, init) => {
+        const read = readMapData(await request(fetchImpl, u, init, signal, deadlineMs), host);
+        if (!read) throw new LookupError("shape", "Not a map answer");
+        return read;
+      };
+      try {
+        // A plain GET: the browser sends it with no preflight first.
+        return await ask(url, {});
+      } catch (error) {
+        // map-prod/get is unofficial: if it is gone or changed, v2 answers. Not if busy, slow or offline: same server.
+        if (signal?.aborted || !(error?.kind === "http" || error?.kind === "shape")) throw error;
+        fellBack = true;
+        return ask(url.replace("/map-prod/get?", "/map-prod/v2?"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+        });
+      }
     }),
   );
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -463,6 +497,7 @@ export async function mapSearch(
     // An answer of 1,000 is ChargePoint's most: some may be left out.
     partial: failed.length > 0 || done.some((d) => d.stations.length >= 1000),
     applied,
+    fellBack,
   };
 }
 
