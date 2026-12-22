@@ -189,7 +189,8 @@ export function mergeNear(items, pointOf, rank, w = 64, h = 30) {
 // A plan from planStationPrice, judged for this car and stop exactly as Apply
 // then the result card would. `trip`: { m (car, gas and stop numbers, canonical),
 // cur, units, ceiling (the car's onboard limit, for chargeDrawKw), carChosen,
-// nowMin, at?: the time now }. Returns { state: "ok" | "choice" | "none", ... }:
+// nowMin, at?: the time now, savedAt?: when the price was looked up }.
+// Returns { state: "ok" | "choice" | "none", ... }:
 // "choice" when the network asks how the user pays; "none" with a `reason`,
 // or the card's own words, when the price can't be judged without a person.
 // `notes`: a fee left out as this charge doesn't touch its hours.
@@ -215,7 +216,8 @@ export function judge(plan, station, trip) {
   const durTiers = fill.durTiers?.some((t) => t.start === 0) ? fill.durTiers : [];
   // You charge on the charger's clock: its time-of-day prices and fee hours
   // are read there, the phone's clock only when the charger's can't be read.
-  const clock = chargerClock(plan.station?.timeZone, trip.at ?? Date.now());
+  const at = trip.at ?? Date.now();
+  const clock = chargerClock(plan.station?.timeZone, at, trip.savedAt ?? at);
   const args = {
     m,
     cur: trip.cur,
@@ -268,13 +270,17 @@ export function judge(plan, station, trip) {
 const none = (reason) => ({ state: "none", reason });
 
 // The minute of the week (Monday 0:00 is 0) at `at` on the charger's clock,
-// which ChargePoint gives as "GMT-8:00"; null when it can't be read.
-// shortcut: whether that offset follows summer time is unverified (fee hours
-// keep an hour's margin for it); check one charger's answer in summer.
-function chargerClock(timeZone, at) {
+// which ChargePoint gives as "GMT-8:00", summer time included, as it was at
+// `savedAt`; null when it can't be read. A clock change since then moves it as
+// it moved the phone's (by the rules where the phone is now, so not a trip).
+// shortcut: an hour off when the phone's place changes clocks on other days
+// than the charger's (Arizona, Hawaii, Saskatchewan, abroad), until checked
+// live; fee hours keep an hour's margin.
+function chargerClock(timeZone, at, savedAt) {
   const zone = /^GMT([+-])(\d{1,2}):(\d{2})$/.exec(timeZone ?? "");
   if (!zone || zone[2] > 14 || zone[3] > 59) return null;
-  const local = new Date(at + (zone[1] === "-" ? -1 : 1) * (zone[2] * 60 + Number(zone[3])) * 60000);
+  const moved = new Date(savedAt).getTimezoneOffset() - new Date(at).getTimezoneOffset();
+  const local = new Date(at + ((zone[1] === "-" ? -1 : 1) * (zone[2] * 60 + Number(zone[3])) + moved) * 60000);
   return ((local.getUTCDay() + 6) % 7) * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
 }
 

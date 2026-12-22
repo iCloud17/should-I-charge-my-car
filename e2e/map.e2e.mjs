@@ -60,7 +60,7 @@ const info = (s) => ({
   stationPrice: {
     currencyCode: "USD",
     priceSetBy: "Owner",
-    energyFee: { fixedFee: { amount: s.rate, unit: "KWH" } },
+    energyFee: s.energy ?? { fixedFee: { amount: s.rate, unit: "KWH" } },
     ...(s.parking && { parkingFee: s.parking }),
   },
 });
@@ -924,4 +924,39 @@ test("Reset everything clears the map's filter and sort", async () => {
   );
   assert.equal(await isShown(page, "mapChips"), false, "no chip is left");
   assert.equal(await page.inputValue("#mapSort"), "best", "the sort is back to Best of both");
+});
+
+// A time-of-day price saved in winter is read on the charger's summer clock once the clocks have moved forward.
+test("a time-of-day price saved in winter follows the clocks forward", async () => {
+  const energy = {
+    touFeeList: [
+      { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 0.1, unit: "KWH" } },
+      { day: "alldays", startTime: 15 * 3600, endTime: 21 * 3600, fee: { amount: 0.6, unit: "KWH" } },
+    ],
+  };
+  const station = { ...STATIONS[0], energy };
+  const { ctx, page } = await app.open({
+    storage: { ...STORAGE, ...savedPrices([{ station, at: Date.parse("2027-02-01T12:00:00-08:00") }]) },
+    timezoneId: "America/Los_Angeles",
+  });
+  await page.clock.setFixedTime(new Date("2027-04-01T21:30:00-07:00"));
+  const sent = await stubbed(ctx, [station]);
+  // A half-hour top-up, so an hour off puts it all in the peak.
+  await page.$eval("#startPct", (el) => {
+    el.value = "90";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.match(
+    (await rows(page))[0],
+    /worth it/,
+    "9:30 PM is past the 9 PM peak, though the price was saved in winter",
+  );
+  assert.equal(
+    sent.chargepoint.filter((u) => u.includes("station/info")).length,
+    0,
+    "the verdict came from the saved price: nothing was looked up",
+  );
 });

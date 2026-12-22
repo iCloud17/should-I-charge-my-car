@@ -704,32 +704,54 @@ test("a free window past midnight frees the next morning", () => {
   );
 });
 
+// A charger at $0.10/kWh with a $0.60 peak from 3 PM to 9 PM, judged at `trip.at`.
+const touAt = (timeZone, trip) =>
+  judge(
+    planStationPrice(
+      cp.quote(
+        {
+          ...info(
+            priced({
+              touFeeList: [
+                { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 0.1, unit: "KWH" } },
+                { day: "alldays", startTime: 15 * 3600, endTime: 21 * 3600, fee: { amount: 0.6, unit: "KWH" } },
+              ],
+            }),
+          ),
+          timeZone,
+        },
+        { choices: ACCOUNT },
+      ),
+      "$",
+      { speedSettable: true },
+    ),
+    AC,
+    { ...TRIP, ...trip },
+  );
+
 // Time-of-day energy prices are read on the charger's clock, where the charge happens, not the phone's.
 test("a time-of-day price is read on the charger's clock", () => {
-  const peak = (timeZone) =>
-    judge(
-      planStationPrice(
-        cp.quote(
-          {
-            ...info(
-              priced({
-                touFeeList: [
-                  { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 0.1, unit: "KWH" } },
-                  { day: "alldays", startTime: 15 * 3600, endTime: 21 * 3600, fee: { amount: 0.6, unit: "KWH" } },
-                ],
-              }),
-            ),
-            timeZone,
-          },
-          { choices: ACCOUNT },
-        ),
-        "$",
-        { speedSettable: true },
-      ),
-      AC,
-      { ...TRIP, at: PST(2026, 12, 21, 15, 30) },
-    );
+  const peak = (timeZone) => touAt(timeZone, { at: PST(2026, 12, 21, 15, 30) });
   assert.equal(TRIP.nowMin, 12 * 60, "the phone says noon, when this charger's price is cheap");
   assert.equal(peak("GMT-8:00").verdict, "gas", "3:30 PM at the charger is its $0.60 peak, so use gas");
   assert.equal(peak("").verdict, "worth", "with no clock for the charger, the phone's noon is used");
+});
+
+// A charger's clock saved in winter moves forward an hour when the phone's does in spring.
+test("a charger's clock saved before the clocks change moves with the phone's", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const april930pm = Date.UTC(2027, 3, 2, 4, 30);
+    const february = Date.UTC(2027, 1, 1, 20, 0);
+    assert.equal(touAt("GMT-7:00", { at: april930pm }).verdict, "worth", "looked up live at 9:30 PM, the peak is over");
+    assert.equal(
+      touAt("GMT-8:00", { at: april930pm, savedAt: february }).verdict,
+      "worth",
+      "saved in winter, the charger's clock moved forward with the phone's, so it's 9:30 PM there too",
+    );
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
 });

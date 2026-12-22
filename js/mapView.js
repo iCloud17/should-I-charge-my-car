@@ -521,7 +521,7 @@ function judgeEntry(entry) {
   const t = trip();
   const quote = entry.provider.quote(entry.info, { choices: choicesFor(entry.provider) });
   entry.plan = planStationPrice(quote, t.cur, { speedSettable: t.speedSettable });
-  entry.judged = judge(entry.plan, entry.station, t);
+  entry.judged = judge(entry.plan, entry.station, { ...t, savedAt: entry.checkedAt });
   entry.guess = false;
   entry.from = null;
   if (entry.judged.state === "choice") askChoice(entry.provider, quote.choices);
