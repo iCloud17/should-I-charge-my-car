@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as cp from "../js/providers/chargepoint.js";
-import { isShown, text, useApp } from "./app.mjs";
+import { answerDialog, isShown, text, useApp } from "./app.mjs";
 
 const app = useApp();
 const AT = { latitude: 37.3349, longitude: -121.8881 };
@@ -636,7 +636,7 @@ test("a new search mid-check still prices every charger", async () => {
 
 // While the map is still finding the user, its buttons work and nothing breaks, then or on the next open.
 test("the map's buttons work before it knows where you are", async () => {
-  const { ctx, page } = await app.open({ storage: STORAGE });
+  const { ctx, page } = await app.open({ storage: { ...STORAGE, ...WORTH_IT } });
   await stubbed(ctx);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -646,6 +646,11 @@ test("the map's buttons work before it knows where you are", async () => {
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await page.waitForFunction(() => /Finding where you are/.test(document.querySelector("#mapStatus").textContent));
+  assert.equal(
+    await text(page, "mapFilterBtnText"),
+    "Worth it",
+    "the filter button names the saved filter from the start",
+  );
   await page.click("#mapFilterBtn");
   await page.click("#mapFiltersApply");
   await page.selectOption("#mapSort", "closest");
@@ -878,4 +883,45 @@ test("verdicts follow the clock while the map stays open", async () => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   assert.match((await rows(page))[0], /worth it/, "back on screen on Monday evening, it's worth it again");
   assert.equal(lookups(), asked, "all from the price already looked up: nothing more is sent");
+});
+
+// A search that fails after a filter change leaves no chargers from before on the list or the map.
+test("a failed search after a filter change shows no old chargers", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await ctx.route(/map_data/, (route) =>
+    route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, body: "busy" }),
+  );
+  await page.click("#mapFilterBtn");
+  await page.check("#mapAvailable");
+  await page.click("#mapFiltersApply");
+  await page.waitForFunction(() => /couldn't be found|busy/.test(document.querySelector("#mapStatus").textContent));
+  assert.equal((await rows(page)).length, 0, "the list from before the filter is gone");
+  assert.equal(await page.locator(".leaflet-marker-icon .map-pin").count(), 0, "and so are its pins");
+});
+
+// Reset everything deletes the map's saved filter and sort, and the map stops showing them at once.
+test("Reset everything clears the map's filter and sort", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  await page.click("#mapFilterBtn");
+  await page.check('input[name="mapShow"][value="worth"]');
+  await page.click("#mapFiltersApply");
+  await page.selectOption("#mapSort", "cheapest");
+  await page.click("#mapClose");
+  await page.click("#resetBtn");
+  await answerDialog(page, "resetYes");
+  assert.equal(
+    await page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-fab--on")),
+    false,
+    "no filter is shown as on",
+  );
+  assert.equal(await isShown(page, "mapChips"), false, "no chip is left");
+  assert.equal(await page.inputValue("#mapSort"), "best", "the sort is back to Best of both");
 });

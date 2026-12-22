@@ -497,6 +497,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
     r("45next door", 45, 0.33),
     r("dearest, nearest", -46, 0.05),
     r("as gas", 0, 0.2),
+    r("shows 0%", 0.3, 0.01),
     r("10at0.4", 10, 0.4),
     r("5at0.5", 5, 0.5),
     r("45at2", 45, 2),
@@ -520,11 +521,12 @@ test("the list sorts by best of both, cheapest or closest", () => {
       "10at0.4",
       "5at0.5",
       "45at2",
+      "shows 0%",
       "dearest, nearest",
       "as gas",
       "none",
     ],
-    "the cheaper ones nothing beats lead, twins within 50 m beside their match; the other cheaper ones follow nearest first, then any no cheaper than gas, though nearest; no price goes last",
+    "the cheaper ones nothing beats lead, twins within 50 m beside their match; the other cheaper ones follow nearest first, then any no cheaper than gas (one that shows 0% too), though nearest; no price goes last",
   );
   assert.deepEqual(
     order("cheapest"),
@@ -537,6 +539,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
       "45at2",
       "10at0.4",
       "5at0.5",
+      "shows 0%",
       "as gas",
       "dearest, nearest",
       "none",
@@ -546,6 +549,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
   assert.deepEqual(
     order("closest"),
     [
+      "shows 0%",
       "dearest, nearest",
       "none",
       "as gas",

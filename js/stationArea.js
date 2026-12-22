@@ -52,7 +52,8 @@ export function sortRows(rows, how, rankOf, kmOf) {
   // Nearest first, a charger leads unless one nearer is as cheap or cheaper (a
   // twin at the same price within 50 m, as at one garage, leads with it). One
   // pricier than gas never leads, though nothing nearer beats it.
-  const cheaper = priced.filter((r) => rankOf(r) > 0);
+  // As the pin shows it: one that rounds to 0% isn't cheaper.
+  const cheaper = priced.filter((r) => Math.round(rankOf(r)) > 0);
   const front = new Set();
   let best = -Infinity;
   let bestKm = 0;
@@ -62,7 +63,12 @@ export function sortRows(rows, how, rankOf, kmOf) {
     best = rankOf(r);
     front.add(r);
   }
-  return [...front, ...cheaper.filter((r) => !front.has(r)), ...priced.filter((r) => rankOf(r) <= 0), ...unpriced];
+  return [
+    ...front,
+    ...cheaper.filter((r) => !front.has(r)),
+    ...priced.filter((r) => !cheaper.includes(r)),
+    ...unpriced,
+  ];
 }
 
 // The filters as a network is asked them: neutral words each network maps

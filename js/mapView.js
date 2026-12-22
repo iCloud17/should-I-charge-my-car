@@ -29,6 +29,7 @@ import {
 import * as priceCache from "./priceCache.js";
 import {
   SHOW,
+  cleanFilters,
   factLines,
   mergeFacts,
   groupOf,
@@ -1072,6 +1073,8 @@ function setFilters(next) {
     entries.clear();
     groups.clear();
     looking.clear();
+    // Off at once, so a search that fails can't leave them under the new filters.
+    render();
     search();
   } else render();
 }
@@ -1087,6 +1090,8 @@ function paintFiltersOn() {
     filters.accessible && ["Accessible parking", { accessible: false }],
   ].filter(Boolean);
   $("mapFilterBtn").classList.toggle("map-fab--on", on.length > 0);
+  // render() adds the count once the map has a view.
+  $("mapFilterBtnText").textContent = filterName();
   const chips = $("mapChips");
   if (!chips) return;
   chips.hidden = !on.length;
@@ -1229,7 +1234,14 @@ export function initMapView(options) {
       saveKeyOpen(open);
     });
   }
-  return { close, rejudge, reset: stopSharing };
+  // Reset everything also deletes the saved filters and sort: the map's own go too.
+  const reset = () => {
+    filters = cleanFilters(null);
+    paintFiltersOn();
+    if ($("mapSort")) $("mapSort").value = filters.sort;
+    stopSharing();
+  };
+  return { close, rejudge, reset };
 }
 
 function showKey(open) {
