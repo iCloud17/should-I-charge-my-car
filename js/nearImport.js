@@ -249,7 +249,7 @@ function find({ km } = {}) {
   if (!networks.every((p) => hasConsent(p.id))) {
     return ask(consentText(networks), "Find chargers", () => {
       // A yes the browser wouldn't store still counts for this one tap.
-      const kept = networks.map((p) => giveConsent(p.id)).every(Boolean);
+      const kept = networks.map((p) => giveConsent(p.id, true)).every(Boolean);
       locate({ authorized: !kept, km });
     });
   }

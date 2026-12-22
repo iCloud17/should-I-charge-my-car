@@ -68,9 +68,11 @@ function given() {
 export const hasConsent = (provider) => given()[provider] === true;
 
 // False when the yes couldn't be kept: the caller may still act on this
-// one tap, but nothing later can count it.
-export function giveConsent(provider) {
-  if (!ID.test(provider)) return false;
+// one tap, but nothing later can count it. `keepsPrices`: the words the user
+// agreed to said found prices are kept (v2). Without it, from a caller left
+// over from before (an update half loaded), the yes isn't kept.
+export function giveConsent(provider, keepsPrices) {
+  if (!ID.test(provider) || keepsPrices !== true) return false;
   return write(CONSENT_KEY, { ...given(), [provider]: true }) && hasConsent(provider);
 }
 

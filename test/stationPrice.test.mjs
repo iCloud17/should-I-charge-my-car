@@ -254,13 +254,13 @@ test("consent reads as given only from its exact shape", () => {
     assert.equal(hasConsent("chargepoint"), false, `${raw} must not count as consent`);
   }
   globalThis.localStorage = fakeStorage();
-  giveConsent("chargepoint");
+  giveConsent("chargepoint", true);
   assert.equal(hasConsent("chargepoint"), true, "a yes should be kept");
 });
 
 // Stop removes only that network's yes, and the key goes when none is left.
 test("revoking consent removes it, and the key with the last one", () => {
-  giveConsent("chargepoint");
+  giveConsent("chargepoint", true);
   revokeConsent("chargepoint");
   assert.equal(hasConsent("chargepoint"), false, "after Stop nothing may be sent");
   assert.equal(globalThis.localStorage.getItem(CONSENT_KEY), null, "no empty key should be left behind");
@@ -296,11 +296,18 @@ test("remembered answers are kept only for options still offered", () => {
 test("a yes from before prices were kept is asked for again", () => {
   globalThis.localStorage = fakeStorage({ "sicc.consent.v1": '{"v":1,"providers":{"chargepoint":true}}' });
   assert.equal(hasConsent("chargepoint"), false, "the old yes didn't cover saved prices, so it doesn't count");
-  giveConsent("chargepoint");
+  giveConsent("chargepoint", true);
   assert.equal(hasConsent("chargepoint"), true, "a yes given now counts");
   clearAll();
   assert.equal(globalThis.localStorage.getItem("sicc.consent.v1"), null, "Reset leaves no old yes behind");
   assert.equal(hasConsent("chargepoint"), false, "nor the new one");
+});
+
+// A yes from a prompt that didn't say prices are kept (an older Find nearby) counts for that tap only.
+test("a yes to words that didn't say prices are kept isn't kept", () => {
+  globalThis.localStorage = fakeStorage();
+  assert.equal(giveConsent("chargepoint"), false, "the caller is told the yes wasn't kept");
+  assert.equal(hasConsent("chargepoint"), false, "so the next search asks again, with today's words");
 });
 
 // The old yes is deleted, not just ignored: when the app loads and on Stop.
@@ -316,7 +323,7 @@ test("the yes from before prices were kept is deleted on load and on Stop", asyn
 
 // Reset everything leaves no consent and no remembered answer.
 test("clearing removes the consent and the remembered answers", () => {
-  giveConsent("chargepoint");
+  giveConsent("chargepoint", true);
   rememberChoices("chargepoint", { start: "account" });
   clearAll();
   assert.equal(globalThis.localStorage.getItem(CONSENT_KEY), null, "no consent may survive Reset");
@@ -331,7 +338,7 @@ test("Reset everything clears the consent and answers even without the feature",
     [CONSENT_KEY, CHOICES_KEY, "sicc.consent.v1"],
     "storage.js must name the same keys consent.js uses, and the yes from before saved prices",
   );
-  giveConsent("chargepoint");
+  giveConsent("chargepoint", true);
   rememberChoices("chargepoint", { start: "card" });
   resetPrefs();
   assert.equal(hasConsent("chargepoint"), false, "no consent may survive Reset");
@@ -359,7 +366,7 @@ test("a consent that can't be stored is reported", () => {
     },
     removeItem: () => {},
   };
-  assert.equal(giveConsent("chargepoint"), false, "the caller must know nothing was kept");
+  assert.equal(giveConsent("chargepoint", true), false, "the caller must know nothing was kept");
 });
 
 // --- Round 9 -------------------------------------------------------------------------
