@@ -2390,14 +2390,18 @@ dialog:not([open]) {
   --pin: #94cf9f;
   --ink: #000;
 }
-/* The quieter tints; these are the middle shades, for the list and the key. */
+/* The quieter tints; these are the middle shades, for the list and the key.
+   Outside the colored edge a thin white and dark line: one of the two always
+   stands 3:1 against the map, light or dark. */
 .map-pin--close,
 .map-pin--gas,
 .map-pin--none {
   --ink: #000;
   padding: 1.5px 6.5px;
   border: 1.5px solid var(--edge);
-  box-shadow: none;
+  box-shadow:
+    0 0 0 1px #fff,
+    0 0 0 2px #1f2937;
 }
 .map-pin--close {
   --pin: #f6efd5;

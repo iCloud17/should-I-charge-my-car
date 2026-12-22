@@ -806,6 +806,7 @@ test("quieter pins follow the theme; greens stay solid", async () => {
         return { fill: lum(s.backgroundColor), text: lum(s.color), redness: r - g };
       };
       return {
+        halo: getComputedStyle(document.querySelector('[data-key="chargepoint:20"] .map-pin')).boxShadow,
         red: of('[data-key="chargepoint:20"] .map-pin'),
         dearest: of('[data-key="chargepoint:21"] .map-pin'),
         green: of(".leaflet-marker-icon .map-pin--worth"),
@@ -816,6 +817,10 @@ test("quieter pins follow the theme; greens stay solid", async () => {
   const light = await colors("light");
   assert.ok(light.red.fill > 0.4 && light.red.text < 0.05, "on the light map a red pin is a pale tint with dark text");
   assert.ok(light.dearest.fill < light.red.fill, "the pricier red is a deeper tint");
+  assert.ok(
+    light.halo.includes("rgb(255, 255, 255)") && light.halo.includes("rgb(31, 41, 55)"),
+    "a white and a dark line around it: one always stands out from the map",
+  );
   assert.ok(light.keyTossUp.fill > 0.7, "and the key's toss-up is the pale middle");
   const dark = await colors("dark");
   assert.ok(
@@ -826,4 +831,19 @@ test("quieter pins follow the theme; greens stay solid", async () => {
   assert.ok(dark.keyTossUp.fill < 0.05, "and so is the key's toss-up");
   assert.equal(dark.green.fill, light.green.fill, "a green pin is the same solid green in both");
   assert.ok(dark.green.fill > dark.red.fill, "and stands out more than a red one on the dark map");
+});
+
+// A toss-up leans by its own saving against gas: one alone a little cheaper than gas is tinted toward green.
+test("a lone toss-up a little cheaper than gas leans green", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx, [{ id: 31, name2: "NEAR EVEN", lat: 37.3349, rate: 0.325 }]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const pin = await page.$eval(".leaflet-marker-icon .map-pin", (el) => ({
+    text: el.textContent,
+    rgb: getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number),
+  }));
+  assert.match(pin.text, /≈ −\d%/, "the charger is a toss-up, a little cheaper than gas");
+  assert.ok(pin.rgb[1] > pin.rgb[0], `its tint leans green, not cream or peach: rgb(${pin.rgb})`);
 });

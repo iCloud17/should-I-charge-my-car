@@ -703,13 +703,17 @@ function onActivate(marker, act) {
 }
 
 // Each color's pins on screen, shaded by how they compare: greens darker the
-// cheaper, toss-ups greener the cheaper, reds deeper the pricier.
+// cheaper, reds deeper the pricier. A toss-up leans by its own saving against
+// gas (the toss-up band is 5% each way), so a lone one still says which side it's on.
 function shadesOnScreen(pins) {
   const view = map.getBounds();
   const shades = new Map();
   for (const tone of ["worth", "close", "gas"]) {
     const mine = pins.filter((e) => pinOf(e).tone === tone && view.contains([e.station.lat, e.station.lon]));
-    const at = spreadShades(mine.map((e) => (tone === "gas" ? -rank(e) : rank(e))));
+    const at =
+      tone === "close"
+        ? mine.map((e) => Math.min(1, Math.max(0, 0.5 + rank(e) / 10)))
+        : spreadShades(mine.map((e) => (tone === "gas" ? -rank(e) : rank(e))));
     mine.forEach((e, i) => {
       shades.set(e, shadeOf(tone, at[i]));
     });
