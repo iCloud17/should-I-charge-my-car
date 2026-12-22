@@ -148,7 +148,8 @@ test("the filter shows what it says", () => {
   );
   assert.equal(shows(at(-30), f("all")), true, "All shows the red ones");
   assert.equal(shows({ judged: null, station: AC }, f("all")), true, "All shows chargers still being checked");
-  assert.equal(shows(at(24.9), f("25")), false, "24.9% is not 25%+");
+  assert.equal(shows(at(24.4), f("25")), false, "24.4%, shown as 24%, is not 25%+");
+  assert.equal(shows(at(24.6), f("25")), true, "24.6%, shown as 25%, is 25%+, as its pin says");
   assert.equal(shows(at(31), f("custom", { customPct: 30 })), true, "Custom uses the number set");
   assert.equal(shows(at(99), f("free")), false, "Free only means a zero total");
   assert.equal(shows(at(100, { free: true }), f("free")), true, "a zero total is free");

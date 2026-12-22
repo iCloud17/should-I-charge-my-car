@@ -562,7 +562,8 @@ function rejudge({ draw = true } = {}) {
 // A verdict depends on the time (time-of-day prices, a fee's hours), so it's
 // judged again from what's kept, sending nothing, once a minute while the map
 // is on screen and before a sheet opens. Pins are redrawn only if one changed,
-// so a screen reader isn't read the same list every minute.
+// so a screen reader isn't read the same list every minute. Equal pin texts
+// pass the same filters (shows() rounds as the pin does).
 function freshen() {
   if (!$("mapView").open || document.hidden || Date.now() - judgedAt < 60000) return;
   const pins = () => [...entries.values()].map((e) => pinOf(e).text).join("|");

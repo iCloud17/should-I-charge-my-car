@@ -90,8 +90,8 @@ export function shows(entry, f) {
   if (f.show === "free") return j.free;
   if (f.show === "worth") return j.verdict === "worth" || Boolean(j.short);
   const need = f.show === "custom" ? f.customPct : Number(f.show);
-  // shortcut: a short stop's saving is the tip's whole percent, unrounded would need bestValueTip to return it.
-  return (j.short ? j.short.pct : j.savingsPct) >= need;
+  // As the pin shows it: one that reads 25% is 25%+. A short stop's is already whole.
+  return Math.round(j.short ? j.short.pct : j.savingsPct) >= need;
 }
 
 // --- Looking up ------------------------------------------------------------------
