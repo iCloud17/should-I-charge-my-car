@@ -484,6 +484,8 @@ async function price(stations, center, budget, note = "") {
       const got = await runQueue(
         mineOnly,
         async (s) => {
+          // Zoomed out meanwhile: the rest wait for a search closer in.
+          if (map.getZoom() < BUBBLES_BELOW) return;
           await lookUp(entries.get(keyOf(s)), mine.controller.signal);
           done += 1;
           if (run === mine) progress();

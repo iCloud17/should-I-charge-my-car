@@ -1056,3 +1056,31 @@ test("Show where I am asks first if the map was turned off elsewhere", async () 
   assert.equal(await isShown(page, "mapAsk"), true, "the map asks again");
   assert.equal(await page.evaluate(() => window.located), 0, "before reading where the phone is");
 });
+
+// Zooming out while prices are being checked stops the ones not yet sent; they wait for a search closer in.
+test("zooming out mid-check sends no more lookups", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const list = Array.from({ length: 8 }, (_, i) => ({
+    id: 50 + i,
+    name2: `SLOW ${i}`,
+    lat: 37.3349 + i * 0.0003,
+    rate: 0.1,
+    address1: `${i} Slow St`,
+    slow: 2500,
+  }));
+  const sent = await stubbed(ctx, list);
+  const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  const first = page.waitForRequest((r) => r.url().includes("station/info"));
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await first;
+  for (let i = 0; i < 3; i += 1) {
+    const moved = page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+    await page.click(".leaflet-control-zoom-out");
+    await moved;
+  }
+  await page.waitForFunction(() => !/Checking/.test(document.querySelector("#mapStatus").textContent), null, {
+    timeout: 15000,
+  });
+  assert.ok(lookups() <= 4, `only those already under way finish (${lookups()} of ${list.length} sent)`);
+});
