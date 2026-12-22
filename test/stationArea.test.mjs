@@ -167,19 +167,19 @@ test("stored filters out of range fall back to the defaults", () => {
   );
 });
 
-// Every pin carries a symbol and a number or word, so color is never the only signal.
+// Every kind of pin reads without color: minus is cheaper than gas, plus pricier, ≈ a toss-up.
 test("a pin never says it by color alone", () => {
-  for (const judgedAs of [
-    { state: "ok", verdict: "worth", savingsPct: 42 },
-    { state: "ok", verdict: "close", savingsPct: 2 },
-    { state: "ok", verdict: "gas", savingsPct: -30 },
-    { state: "none" },
-    null,
-  ]) {
-    const pin = pinOf({ judged: judgedAs });
-    assert.match(pin.text, /[✓≈✕?…]/, `the ${pin.tone} pin needs a symbol`);
-    assert.ok(pin.say.length > 3, "the pin needs words for a screen reader");
-  }
+  const pin = (judged) => pinOf({ judged });
+  const worth = pin({ state: "ok", verdict: "worth", savingsPct: 42 });
+  const gas = pin({ state: "ok", verdict: "gas", savingsPct: -30 });
+  const close = pin({ state: "ok", verdict: "close", savingsPct: -2 });
+  assert.equal(worth.text, "\u221242%", "worth it is a minus, cheaper than gas");
+  assert.equal(gas.text, "+30%", "use gas is a plus, pricier than gas");
+  assert.equal(close.text, "\u2248 +2%", "a toss-up keeps \u2248, or its plus would read as use gas");
+  assert.equal(pin({ state: "ok", verdict: "worth", savingsPct: 100, free: true }).text, "Free", "free says so");
+  assert.equal(pin({ state: "none" }).text, "?", "no verdict is a question mark");
+  assert.equal(pin(null).text, "\u2026", "not checked yet is an ellipsis");
+  for (const p of [worth, gas, close]) assert.ok(p.say.length > 3, `the ${p.tone} pin needs words for a screen reader`);
 });
 
 // A toss-up says which way it leans: minus is cheaper than gas, plus pricier.

@@ -313,7 +313,8 @@ export const priceSig = (plan) =>
 // --- The pin --------------------------------------------------------------------
 
 // What a charger's pin says and how it looks. `tone` picks the color and is
-// never the only signal: the symbol and the text say the same.
+// never the only signal: a minus is cheaper than gas, a plus pricier, and a
+// toss-up, which can lean either way, keeps its ≈.
 export function pinOf(entry) {
   const j = entry?.judged;
   if (!j) return { tone: "none", text: "\u2026", sub: "", say: "price not checked yet" };
@@ -322,27 +323,26 @@ export function pinOf(entry) {
   if (j.short) {
     return {
       tone: "short",
-      text: `\u23f1 ${j.short.pct}%`,
+      text: `\u23f1 \u2212${j.short.pct}%`,
       sub: minutes(j.short.min),
       say: `worth it for a ${minutes(j.short.min)} stop, ${j.short.pct}% cheaper than gas`,
     };
   }
-  if (j.free) return { tone: "worth", text: "\u2713 Free", sub: "", say: "free" };
+  if (j.free) return { tone: "worth", text: "Free", sub: "", say: "free" };
   if (j.verdict === "worth")
     return {
       tone: "worth",
-      text: `\u2713 ${pct(j.savingsPct)}`,
+      text: `\u2212${pct(j.savingsPct)}`,
       sub: "",
       say: `worth it, ${pct(j.savingsPct)} cheaper than gas`,
     };
   if (j.verdict === "gas")
     return {
       tone: "gas",
-      text: `\u2715 +${pct(j.savingsPct)}`,
+      text: `+${pct(j.savingsPct)}`,
       sub: "",
       say: `use gas, ${pct(j.savingsPct)} pricier than gas`,
     };
-  // Signed, as a toss-up can lean either way: minus is cheaper, plus pricier, like the reds' "+".
   const lean = Math.round(j.savingsPct);
   const sign = lean > 0 ? "\u2212" : lean < 0 ? "+" : "";
   return {
