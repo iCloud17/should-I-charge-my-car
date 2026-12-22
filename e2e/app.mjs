@@ -92,6 +92,9 @@ export function useApp() {
       return route.continue();
     });
     await ctx.route("**/goatcounter*/**", (route) => route.abort());
+    // GoatCounter's own script (//gc.zgo.at/count.js) replaces goatcounter.count,
+    // so it would swap out the recording one below wherever it can load (CI).
+    await ctx.route(/\/\/gc\.zgo\.at\//, (route) => route.abort());
     // A GoatCounter that keeps what it's asked to count, for counted().
     await ctx.addInitScript(() => {
       window.counted = [];
