@@ -665,3 +665,33 @@ test("a free window past midnight frees the next morning", () => {
     "a clock no place has can't be read, so the fee is kept",
   );
 });
+
+// Time-of-day energy prices are read on the charger's clock, where the charge happens, not the phone's.
+test("a time-of-day price is read on the charger's clock", () => {
+  const peak = (timeZone) =>
+    judge(
+      planStationPrice(
+        cp.quote(
+          {
+            ...info(
+              priced({
+                touFeeList: [
+                  { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 0.1, unit: "KWH" } },
+                  { day: "alldays", startTime: 15 * 3600, endTime: 21 * 3600, fee: { amount: 0.6, unit: "KWH" } },
+                ],
+              }),
+            ),
+            timeZone,
+          },
+          { choices: ACCOUNT },
+        ),
+        "$",
+        { speedSettable: true },
+      ),
+      AC,
+      { ...TRIP, at: PST(2026, 12, 21, 15, 30) },
+    );
+  assert.equal(TRIP.nowMin, 12 * 60, "the phone says noon, when this charger's price is cheap");
+  assert.equal(peak("GMT-8:00").verdict, "gas", "3:30 PM at the charger is its $0.60 peak, so use gas");
+  assert.equal(peak("").verdict, "worth", "with no clock for the charger, the phone's noon is used");
+});

@@ -207,6 +207,9 @@ export function judge(plan, station, trip) {
   };
   // As the calculator reads its rows: by-duration tiers price only from 0 min.
   const durTiers = fill.durTiers?.some((t) => t.start === 0) ? fill.durTiers : [];
+  // You charge on the charger's clock: its time-of-day prices and fee hours
+  // are read there, the phone's clock only when the charger's can't be read.
+  const clock = chargerClock(plan.station?.timeZone, trip.at ?? Date.now());
   const args = {
     m,
     cur: trip.cur,
@@ -220,16 +223,15 @@ export function judge(plan, station, trip) {
     drawKw: chargeDrawKw(plan.speed?.set ? plan.speed.kw : trip.m.powerKw, trip.ceiling),
     missingOpen: plan.missing ?? [],
     carChosen: trip.carChosen,
-    nowMin: trip.nowMin,
+    nowMin: clock === null ? trip.nowMin : clock % 1440,
   };
   let r = chargeResult(args);
   // A fee charged only at hours this charge (from now until it's done) doesn't
   // touch, on the charger's clock, doesn't apply; the charge's length doesn't
   // depend on it. Only at the charger's own speed: the calculator's could make
   // the charge look shorter than it is.
-  const at = trip.at ?? Date.now();
   const skipped = args.missingOpen.filter(
-    (x) => plan.speed?.set && x.paidHours && !touches(x.paidHours, plan.station?.timeZone, at, r.session.minutes),
+    (x) => plan.speed?.set && x.paidHours && clock !== null && !touches(x.paidHours, clock, r.session.minutes),
   );
   const open = args.missingOpen.filter((x) => !skipped.includes(x));
   if (skipped.length) r = chargeResult({ ...args, missingOpen: open });
@@ -254,16 +256,22 @@ export function judge(plan, station, trip) {
 }
 const none = (reason) => ({ state: "none", reason });
 
-// Whether a charge of `minutes` from `at` touches a fee's paid hours ([day
-// (Monday 0), from, to] in minutes, `to` 0 meaning midnight, on the charger's
-// clock); true when unsure. ChargePoint gives the clock as "GMT-8:00".
-// shortcut: whether that offset follows summer time is unverified, so an
-// hour's margin each side; drop it once a summer answer is seen.
-function touches(paidHours, timeZone, at, minutes) {
+// The minute of the week (Monday 0:00 is 0) at `at` on the charger's clock,
+// which ChargePoint gives as "GMT-8:00"; null when it can't be read.
+// shortcut: whether that offset follows summer time is unverified (fee hours
+// keep an hour's margin for it); check one charger's answer in summer.
+function chargerClock(timeZone, at) {
   const zone = /^GMT([+-])(\d{1,2}):(\d{2})$/.exec(timeZone ?? "");
-  if (!zone || zone[2] > 14 || zone[3] > 59 || !(minutes > 0)) return true;
+  if (!zone || zone[2] > 14 || zone[3] > 59) return null;
   const local = new Date(at + (zone[1] === "-" ? -1 : 1) * (zone[2] * 60 + Number(zone[3])) * 60000);
-  const start = ((local.getUTCDay() + 6) % 7) * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
+  return ((local.getUTCDay() + 6) % 7) * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
+}
+
+// Whether a charge of `minutes` from minute `start` of the week touches a
+// fee's paid hours ([day (Monday 0), from, to] in minutes, `to` 0 meaning
+// midnight); true when unsure.
+function touches(paidHours, start, minutes) {
+  if (!(minutes > 0)) return true;
   return paidHours.some(([day, from, to]) => {
     const a = day * 1440 + from - 60;
     const b = day * 1440 + (to > from ? to : to + 1440) + 60;
