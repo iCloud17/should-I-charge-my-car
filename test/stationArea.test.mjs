@@ -462,6 +462,8 @@ test("the list sorts by best of both, cheapest or closest", () => {
     r("45at0", 45, 0.3),
     r("45at0twin", 45, 0.3),
     r("45next door", 45, 0.33),
+    r("dearest, nearest", -46, 0.05),
+    r("as gas", 0, 0.2),
     r("10at0.4", 10, 0.4),
     r("5at0.5", 5, 0.5),
     r("45at2", 45, 2),
@@ -476,17 +478,53 @@ test("the list sorts by best of both, cheapest or closest", () => {
     ).map((x) => x.id);
   assert.deepEqual(
     order("best"),
-    ["45at0", "45at0twin", "45next door", "77at1", "free5mi", "10at0.4", "5at0.5", "45at2", "none"],
-    "the ones nothing beats lead, twins within 50 m beside their match; the rest follow nearest first; no price goes last",
+    [
+      "45at0",
+      "45at0twin",
+      "45next door",
+      "77at1",
+      "free5mi",
+      "10at0.4",
+      "5at0.5",
+      "45at2",
+      "dearest, nearest",
+      "as gas",
+      "none",
+    ],
+    "the cheaper ones nothing beats lead, twins within 50 m beside their match; the other cheaper ones follow nearest first, then any no cheaper than gas, though nearest; no price goes last",
   );
   assert.deepEqual(
     order("cheapest"),
-    ["free5mi", "77at1", "45at0", "45at0twin", "45next door", "45at2", "10at0.4", "5at0.5", "none"],
+    [
+      "free5mi",
+      "77at1",
+      "45at0",
+      "45at0twin",
+      "45next door",
+      "45at2",
+      "10at0.4",
+      "5at0.5",
+      "as gas",
+      "dearest, nearest",
+      "none",
+    ],
     "cheapest first, nearer on a tie",
   );
   assert.deepEqual(
     order("closest"),
-    ["none", "45at0", "45at0twin", "45next door", "10at0.4", "5at0.5", "77at1", "45at2", "free5mi"],
+    [
+      "dearest, nearest",
+      "none",
+      "as gas",
+      "45at0",
+      "45at0twin",
+      "45next door",
+      "10at0.4",
+      "5at0.5",
+      "77at1",
+      "45at2",
+      "free5mi",
+    ],
     "nearest first, priced or not",
   );
   assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");

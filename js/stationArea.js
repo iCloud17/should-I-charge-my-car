@@ -37,8 +37,9 @@ export function cleanFilters(raw) {
   };
 }
 
-// The list's order. "best": best of both, the chargers nothing beats on both
-// price and distance, nearest first, then the next such layer; "cheapest";
+// The list's order. "best": best of both, the chargers cheaper than gas that
+// nothing beats on both price and distance, nearest first, then the rest of
+// the cheaper ones, then the pricier ones, each nearest first; "cheapest";
 // "closest". `rankOf` is how much cheaper than gas (-Infinity: no price),
 // `kmOf` how far. Chargers with no price go last, nearest first.
 export function sortRows(rows, how, rankOf, kmOf) {
@@ -48,18 +49,19 @@ export function sortRows(rows, how, rankOf, kmOf) {
   const unpriced = byKm.filter((r) => rankOf(r) === -Infinity);
   if (how === "cheapest") return [...priced.sort((a, b) => rankOf(b) - rankOf(a) || kmOf(a) - kmOf(b)), ...unpriced];
   // Nearest first, a charger leads unless one nearer is as cheap or cheaper (a
-  // twin at the same price within 50 m, as at one garage, leads with it); the
-  // rest follow, nearest first.
+  // twin at the same price within 50 m, as at one garage, leads with it). One
+  // pricier than gas never leads, though nothing nearer beats it.
+  const cheaper = priced.filter((r) => rankOf(r) > 0);
   const front = new Set();
   let best = -Infinity;
   let bestKm = 0;
-  for (const r of priced) {
+  for (const r of cheaper) {
     if (rankOf(r) < best || (rankOf(r) === best && kmOf(r) > bestKm + 0.05)) continue;
     if (rankOf(r) > best) bestKm = kmOf(r);
     best = rankOf(r);
     front.add(r);
   }
-  return [...front, ...priced.filter((r) => !front.has(r)), ...unpriced];
+  return [...front, ...cheaper.filter((r) => !front.has(r)), ...priced.filter((r) => rankOf(r) <= 0), ...unpriced];
 }
 
 // The filters as a network is asked them: neutral words each network maps
