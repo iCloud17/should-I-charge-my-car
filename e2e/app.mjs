@@ -92,6 +92,11 @@ export function useApp() {
       return route.continue();
     });
     await ctx.route("**/goatcounter*/**", (route) => route.abort());
+    // A GoatCounter that keeps what it's asked to count, for counted().
+    await ctx.addInitScript(() => {
+      window.counted = [];
+      window.goatcounter = { count: (o) => window.counted.push(o.path) };
+    });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     return { ctx, page, release };
@@ -117,6 +122,9 @@ export function useApp() {
 // The visible text of an element, or "" while it sits inside something hidden.
 export const text = (page, id) => page.$eval(`#${id}`, (el) => (el.closest("[hidden]") ? "" : el.textContent.trim()));
 export const val = (page, id) => page.$eval(`#${id}`, (el) => el.value);
+// The event names the app sent GoatCounter on this page, in order.
+export const counted = (page) => page.evaluate(() => window.counted);
+
 export const isShown = (page, id) => page.$eval(`#${id}`, (el) => el.closest("[hidden]") === null);
 
 // Types into a box and leaves it, the way a user finishes an entry.

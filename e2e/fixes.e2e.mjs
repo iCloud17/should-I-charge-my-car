@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  counted,
   fillRow,
   isShown,
   OWN_CAR,
@@ -274,4 +275,41 @@ test("parking added then cleared can still be marked as not applying", async () 
   assert.equal(await add.count(), 0, "it is not offered for adding a second time");
   await notApply.click();
   assert.match(await text(page, "headline"), VERDICT, "saying it doesn't apply gives a verdict");
+});
+
+// A part of the app whose code fails to load, or a car list that fails, raises its alarm.
+test("a part of the app that fails to load raises its alarm", async () => {
+  const { ctx, page } = await app.fresh({ list: "fail" });
+  await ctx.route(/\/js\/(shotImport|nearImport|mapView)\.js$/, (route) => route.abort());
+  await page.goto(app.base, { waitUntil: "networkidle" });
+  const alarms = ["e-error-load-shot", "e-error-load-near", "e-error-load-map", "e-error-cars-list"];
+  await page.waitForFunction((names) => names.every((n) => window.counted.includes(n)), alarms, { timeout: 8000 });
+  assert.deepEqual(
+    (await counted(page)).filter((p) => p.startsWith("e-error")).sort(),
+    [...alarms].sort(),
+    "each failed part raises its own alarm, and nothing else is counted as an error",
+  );
+});
+
+// An uncaught error from one of our files counts its file and line, never its text; one from elsewhere counts nothing.
+test("an uncaught error counts where it came from, never what it said", async () => {
+  const { page } = await app.open();
+  const raise = (filename, lineno) =>
+    page.evaluate(
+      ([f, l]) =>
+        window.dispatchEvent(new ErrorEvent("error", { filename: f, lineno: l, message: "price 0.25 at 37.41" })),
+      [filename, lineno],
+    );
+  await raise(`${new URL(app.base).origin}/js/mapView.js`, 42);
+  await page.evaluate(() =>
+    window.dispatchEvent(new PromiseRejectionEvent("unhandledrejection", { promise: Promise.resolve(), reason: 1 })),
+  );
+  assert.deepEqual(
+    (await counted(page)).filter((p) => p.startsWith("e-error")),
+    ["e-error-mapview-42", "e-error-promise"],
+    "our file and line, and an unhandled rejection, never the message",
+  );
+  const before = await counted(page);
+  await raise("https://other.example/js/main.js", 7);
+  assert.deepEqual(await counted(page), before, "another site's script adds no count at all");
 });

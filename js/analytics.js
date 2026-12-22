@@ -24,8 +24,8 @@ function sendWaiting() {
 // Never throws: analytics must never break the app.
 export function track(path) {
   // The name is all GoatCounter receives, so a built name is refused, not
-  // published.
-  if (!/^[a-z0-9-]{1,40}$/.test(path)) return true;
+  // published; so is a non-string, which the test would read as "null".
+  if (typeof path !== "string" || !/^[a-z0-9-]{1,40}$/.test(path)) return true;
   if (sent.has(path)) return true;
   sent.add(path);
   const gc = globalThis.goatcounter;

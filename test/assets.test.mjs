@@ -299,12 +299,18 @@ test("Reset everything clears the location consent before the fresh start", () =
   );
 });
 
-// Nothing about a lookup is counted: analytics fire only once a price is applied.
-test("the nearby lookup sends no analytics of its own", () => {
-  assert.doesNotMatch(
-    stripComments(read("../js/nearImport.js")),
-    /\btrack\(/,
-    "nearImport.js must not count anything, before consent or after",
+// The lookups count only the fixed events README's Privacy names, nothing about a place, charger or price.
+test("the nearby lookup and the map count only the events the README names", () => {
+  const sent = (file) => [...new Set(trackArgs(read(file)))].sort();
+  assert.deepEqual(
+    sent("../js/nearImport.js"),
+    ['"chargepoint-unreadable"'],
+    "nearImport.js counts something README's Privacy doesn't say",
+  );
+  assert.deepEqual(
+    sent("../js/mapView.js"),
+    ['"chargepoint-unreadable"'],
+    "mapView.js counts something README's Privacy doesn't say",
   );
 });
 
@@ -573,6 +579,15 @@ test("source guard: the saved-cars and reset events are all still sent", () => {
   for (const name of names) {
     assert.ok(src.includes(`"${name}"`), `${name} is no longer sent from main.js, so its series stops in GoatCounter`);
   }
+});
+
+// An error in a module missing from the alarm list would never be counted.
+test("the error alarms know every module main.js reaches", async () => {
+  const { ALARM_MODULES } = await import("../js/errorAlarm.js");
+  const graph = moduleGraph()
+    .filter((p) => p.startsWith("./js/"))
+    .map((p) => p.replace(/^.*\//, "").replace(/\.js$/, ""));
+  assert.deepEqual([...ALARM_MODULES].sort(), graph.sort(), "errorAlarm.js's list and the module graph differ");
 });
 
 test("every listed asset resolves on disk", () => {

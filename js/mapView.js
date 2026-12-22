@@ -27,6 +27,7 @@ import {
   stopMapConsent,
 } from "./mapPrefs.js";
 import * as priceCache from "./priceCache.js";
+import { track } from "./analytics.js";
 import {
   SHOW,
   cleanFilters,
@@ -387,6 +388,8 @@ async function search() {
     ),
   );
   if (run !== mine) return;
+  // An alarm: its unofficial API may have changed (shortcut: one network, as in nearImport.js).
+  if (answers.some((a) => a.reason?.kind === "shape")) track("chargepoint-unreadable");
   const found = [];
   const clusters = [];
   let partial = false;
@@ -543,6 +546,7 @@ async function fetchInfo(entry, signal) {
   } catch (error) {
     looking.delete(key);
     if (error?.kind === "busy") throw error;
+    if (error?.kind === "shape") track("chargepoint-unreadable");
     // A lookup stopped by a new search or a close didn't fail.
     if (!signal.aborted) entry.failed = true;
     render();

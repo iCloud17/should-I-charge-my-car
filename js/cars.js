@@ -1,5 +1,7 @@
 // cars.js - load the bundled PHEV dataset and expose lookup helpers.
 
+import { track } from "./analytics.js";
+
 let cars = [];
 
 export async function loadCars() {
@@ -13,6 +15,8 @@ export async function loadCars() {
     list.sort((a, b) => byName(a.make, b.make) || byName(a.model, b.model) || b.year - a.year);
     cars = list;
   } catch {
+    // An alarm: the picker still takes a car's own numbers, but lists none.
+    track("error-cars-list");
     cars = [];
   }
   return cars;

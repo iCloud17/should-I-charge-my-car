@@ -46,6 +46,7 @@ import {
 } from "./consent.js";
 import * as priceCache from "./priceCache.js";
 import { syncSheet } from "./sheet.js";
+import { track } from "./analytics.js";
 
 // Finding chargers around the user needs the station-list request to work
 // from this site; looking up a pasted link needs only the station request.
@@ -180,6 +181,9 @@ const OTHER_WAYS = "Type the price from the charger's screen, or read it from a 
 // Why a lookup failed, in words the user can act on.
 function failFor(error, provider) {
   if (error?.name === "AbortError") return;
+  // An alarm: its unofficial API may have changed. shortcut: one network, so one
+  // name; name each network's when a second is added.
+  if (error?.kind === "shape") track("chargepoint-unreadable");
   const who = provider?.label ?? "The network";
   const next = [tryAgain(), ...otherChargers()];
   switch (error?.kind) {

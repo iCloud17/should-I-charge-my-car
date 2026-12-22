@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as cp from "../js/providers/chargepoint.js";
-import { answerDialog, isShown, text, useApp } from "./app.mjs";
+import { answerDialog, counted, isShown, text, useApp } from "./app.mjs";
 
 const app = useApp();
 const AT = { latitude: 37.3349, longitude: -121.8881 };
@@ -1108,4 +1108,17 @@ test("zooming out mid-check sends no more lookups", async () => {
   });
   assert.ok(lookups() <= 4, `only those already under way finish (${lookups()} of ${list.length} sent)`);
   assert.match(await text(page, "mapStatus"), /Zoom in to check prices/, "and the map says why the rest wait");
+});
+
+// An answer from ChargePoint the app can't read raises an alarm: its unofficial map API may have changed.
+test("an unreadable map answer raises its alarm", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await ctx.route(/map_data/, (route) =>
+    route.fulfill({ headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: "{}" }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await page.waitForFunction(() => /couldn't be found/.test(document.querySelector("#mapStatus").textContent));
+  assert.ok((await counted(page)).includes("e-chargepoint-unreadable"), "the unreadable answer is counted");
 });

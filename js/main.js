@@ -87,6 +87,7 @@ import * as Card from "./cardUi.js";
 import * as MyCars from "./myCars.js";
 import { applyTheme, nextThemeMode, themeLabel } from "./theme.js";
 import { track, trackWhenReady } from "./analytics.js";
+import { errorAlarm } from "./errorAlarm.js";
 import {
   addTouRow,
   addDurRow,
@@ -100,6 +101,11 @@ import {
 import { createDropdown } from "./dropdown.js";
 import { setupUpdateWatch } from "./updateWatch.js";
 import { initCarPicker } from "./carPicker.js";
+
+// Alarms, once a visit each: where our own code broke, as the module and line
+// (errorAlarm.js), never the message; and a rejected promise nobody handled.
+window.addEventListener("error", (e) => track(errorAlarm(e.filename, e.lineno)));
+window.addEventListener("unhandledrejection", () => track("error-promise"));
 
 let prefs = loadPrefs();
 let myCars = emptyCarsState(); // sicc.cars.v1, filled in by initMyCars() at boot
@@ -2135,7 +2141,7 @@ async function init() {
       .then(({ initShotImport }) => {
         pricePreviewApi = initShotImport(priceOpts) ?? pricePreviewApi;
       })
-      .catch(() => {});
+      .catch(() => track("error-load-shot"));
   // Only a cardUi.js with missingCard withholds the verdict for a looked-up
   // price the calculator cannot hold.
   if (typeof Card.missingCard === "function")
@@ -2144,7 +2150,7 @@ async function init() {
         nearApi = initNearImport(priceOpts);
         if (!pricePreviewApi) pricePreviewApi = nearApi;
       })
-      .catch(() => {});
+      .catch(() => track("error-load-near"));
   // The map judges looked-up prices with limits and missing prices too, so it
   // needs the same result card as Find nearby price.
   if (typeof Card.missingCard === "function" && typeof Card.limitBound === "function")
@@ -2152,7 +2158,7 @@ async function init() {
       .then(({ initMapView }) => {
         mapApi = initMapView({ context: mapTrip });
       })
-      .catch(() => {});
+      .catch(() => track("error-load-map"));
 }
 
 // What the charger map prices each charger for: the car, gas price and stop

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import * as cp from "../js/providers/chargepoint.js";
 import {
   answerDialog,
+  counted,
   fillRow,
   isShown,
   OWN_CAR,
@@ -325,6 +326,20 @@ test("nearby chargers are picked and applied in one sheet", async () => {
   await page.click("#shotApplyBtn");
   assert.equal(await sheetOpen(), false, "Apply closes the sheet");
   assert.equal(await isShown(page, "shotUndoBtn"), true, "Undo is offered in the page, by the charger");
+});
+
+// An answer from ChargePoint the app can't read raises an alarm: its unofficial API may have changed.
+test("an unreadable nearby answer raises its alarm", async () => {
+  const { ctx, page } = await app.open();
+  await ctx.grantPermissions(["geolocation"]);
+  await ctx.setGeolocation({ latitude: 37.41, longitude: -122 });
+  await ctx.route("https://mc-*.chargepoint.com/**", (route) =>
+    route.fulfill({ headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: "{}" }),
+  );
+  await page.click("#nearFindBtn");
+  await page.click("#nearAskYes");
+  await page.waitForFunction(() => window.counted.includes("e-chargepoint-unreadable"), null, { timeout: 8000 });
+  assert.ok(!(await counted(page)).includes("e-near-listed"), "and nothing is counted as listed");
 });
 
 // With nothing close by, Look farther searches again wider and lists what it finds.
