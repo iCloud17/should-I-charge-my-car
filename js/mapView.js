@@ -1038,12 +1038,43 @@ function setFilters(next) {
   const before = JSON.stringify(networkFilters(filters));
   filters = next;
   saveFilters(filters);
+  paintFiltersOn();
   if (JSON.stringify(networkFilters(filters)) !== before && map) {
     entries.clear();
     groups.clear();
     looking.clear();
     search();
   } else render();
+}
+
+// While a filter hides chargers, the filter button turns green and each such
+// filter is a chip that takes it off. "Plugs my car can use" is about the
+// car, not the price, so it's neither. Drawn when the filters change, not on
+// every redraw, so a chip keeps keyboard focus while prices arrive.
+function paintFiltersOn() {
+  const on = [
+    filters.show !== "all" && [filterName(), { show: "all" }],
+    filters.available && ["Available now", { available: false }],
+    filters.accessible && ["Accessible parking", { accessible: false }],
+  ].filter(Boolean);
+  $("mapFilterBtn").classList.toggle("map-fab--on", on.length > 0);
+  const chips = $("mapChips");
+  if (!chips) return;
+  chips.hidden = !on.length;
+  $("mapChipsList").replaceChildren(
+    ...on.map(([name, off]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "map-chip";
+      chip.textContent = `${name} \u2715`;
+      chip.setAttribute("aria-label", `Remove filter: ${name}`);
+      chip.addEventListener("click", () => {
+        setFilters({ ...filters, ...off });
+        $("mapFilterBtn").focus();
+      });
+      return chip;
+    }),
+  );
 }
 
 function applyFilters() {
@@ -1130,6 +1161,7 @@ export function initMapView(options) {
     price(left, run.center, PER_SEARCH);
   });
   $("mapShowAllBtn").addEventListener("click", () => setFilters({ ...filters, show: "all" }));
+  paintFiltersOn();
   if ($("mapSort")) {
     $("mapSort").value = filters.sort;
     $("mapSort").addEventListener("change", () => setFilters({ ...filters, sort: $("mapSort").value }));

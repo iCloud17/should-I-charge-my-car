@@ -2262,6 +2262,12 @@ dialog:not([open]) {
   left: 10px;
   max-width: calc(100% - 76px);
 }
+/* A filter is hiding chargers. Fixed colors: white on dark mode's bright green is 2.28:1. */
+.map-fab.map-fab--on {
+  border-color: #15803d;
+  background: #15803d;
+  color: #fff;
+}
 .map-search {
   bottom: 28px;
   left: 50%;
@@ -2508,6 +2514,43 @@ dialog:not([open]) {
 .map-view__foot {
   margin: 8px 14px 0;
 }
+.map-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 14px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-chips[hidden] {
+  display: none;
+}
+.map-chips__list {
+  display: contents;
+}
+.map-chip {
+  position: relative;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+/* A 48px-tall target; the chips wrap, never clip. */
+.map-chip::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+}
+.map-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .map-view__count {
   display: flex;
   flex-wrap: wrap;
@@ -2607,7 +2650,7 @@ dialog:not([open]) {
   .map-view__body {
     display: grid;
     grid-template-columns: 400px 1fr;
-    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
     min-height: 0;
     overflow: hidden;
   }
@@ -2620,18 +2663,21 @@ dialog:not([open]) {
   .map-view__body > .map-view__status {
     grid-row: 3;
   }
-  .map-view__body > .map-view__count {
+  .map-view__body > .map-chips {
     grid-row: 4;
   }
-  .map-view__body > .map-tip {
+  .map-view__body > .map-view__count {
     grid-row: 5;
   }
-  .map-view__body > .map-list {
+  .map-view__body > .map-tip {
     grid-row: 6;
+  }
+  .map-view__body > .map-list {
+    grid-row: 7;
     overflow-y: auto;
   }
   .map-view__body > .map-view__foot {
-    grid-row: 7;
+    grid-row: 8;
   }
   .map-view__body > .map-view__map {
     grid-column: 2;

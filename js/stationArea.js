@@ -14,8 +14,9 @@ import { limitAmounts, limitsFromAmounts } from "./priceText.js";
 // "worth" is the calculator's own line: at least 5% cheaper than gas.
 export const SHOW = ["worth", "25", "50", "free", "custom", "all"];
 export const SORTS = ["best", "cheapest", "closest"];
+// Every charger at first, so a first look never seems to be missing any.
 export const DEFAULT_FILTERS = {
-  show: "worth",
+  show: "all",
   customPct: 30,
   plugs: true,
   available: false,

@@ -15,6 +15,8 @@ const TILE = Buffer.from(
   "base64",
 );
 const STORAGE = { "sicc.prefs.v1": JSON.stringify({ carId: "toyota-rav4-prime-4wd-2024", gasPrice: 4.59 }) };
+// The map opens on All chargers; a test of filtering saves Worth it first, as a user's choice is kept.
+const WORTH_IT = { "sicc.mapFilters.v1": JSON.stringify({ v: 1, filters: { show: "worth" } }) };
 
 // Two chargers in one bank and one dear charger across the street.
 const STATIONS = [
@@ -124,7 +126,7 @@ test("the map asks before it sends anything", async () => {
 
 // Worth it shows the cheap chargers, All shows the dear one too, and a charger's card gives directions.
 test("the map shows the chargers worth charging at, and the rest on request", async () => {
-  const { ctx, page } = await app.open({ storage: STORAGE });
+  const { ctx, page } = await app.open({ storage: { ...STORAGE, ...WORTH_IT } });
   const sent = await stubbed(ctx);
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
@@ -204,7 +206,7 @@ test("the map remembers the filter and the agreement", async () => {
 
 // Changing the gas price in the calculator recolors the map the next time it opens, with no new lookups.
 test("the map follows the calculator's gas price", async () => {
-  const { ctx, page } = await app.open({ storage: STORAGE });
+  const { ctx, page } = await app.open({ storage: { ...STORAGE, ...WORTH_IT } });
   const sent = await stubbed(ctx);
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
@@ -337,7 +339,7 @@ test("the map shades each green by how cheap it is next to the others", async ()
 
 // Prices looked up once come back on the next visit without asking again, and Turn off deletes them.
 test("the map keeps the prices it looked up, until turned off", async () => {
-  const { ctx, page } = await app.open({ storage: STORAGE });
+  const { ctx, page } = await app.open({ storage: { ...STORAGE, ...WORTH_IT } });
   const sent = await stubbed(ctx);
   const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
   await page.click("#mapOpenBtn");
@@ -517,7 +519,6 @@ test("the sheet says where a price came from once it arrives", async () => {
   await stubbed(ctx, [{ id: 61, name2: "SLOW", lat: 37.3349, rate: 0.1, slow: 3000 }]);
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
-  await page.click("#mapShowAllBtn");
   await page.locator("#mapList .map-row", { hasText: "SLOW" }).click();
   assert.match(
     await text(page, "mapDetailNote"),
@@ -560,7 +561,6 @@ test("a group follows its lead charger's new price", async () => {
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await settled(page);
-  await page.click("#mapShowAllBtn");
   const pct = async (name) => (await rows(page)).find((r) => r.includes(name))?.match(/\d+% cheaper/)?.[0];
   assert.equal(await pct("STATION 2"), await pct("STATION 1"), "at first both show the saved price");
   const before = await pct("STATION 1");
@@ -626,7 +626,6 @@ test("a new search mid-check still prices every charger", async () => {
   await page.click("#mapPlaceBtn");
   await page.waitForFunction(() => /Checking/.test(document.querySelector("#mapStatus").textContent));
   await settled(page);
-  await page.click("#mapShowAllBtn");
   const labels = await rows(page);
   assert.equal(labels.length, 6, "every charger is listed");
   assert.ok(
@@ -692,7 +691,6 @@ test("a lead's new price doesn't spread past a charger checked on its own", asyn
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await settled(page);
-  await page.click("#mapShowAllBtn");
   await page.locator("#mapList .map-row", { hasText: "STATION 1" }).click();
   await page.click("#mapLiveBtn");
   await page.waitForFunction(() => /^Live price/.test(document.querySelector("#mapDetailSourceText").textContent));
@@ -720,7 +718,6 @@ test("a weekend-only fee gives no verdict on a Saturday and is left out on a Mon
         /shown/.test(document.querySelector("#mapCount").textContent) &&
         !/Checking|Finding/.test(document.querySelector("#mapStatus").textContent),
     );
-    await page.click("#mapShowAllBtn");
     await page.locator("#mapList .map-row").first().click();
     await page.locator("#mapDetailCard").waitFor({ state: "visible" });
     return page;
@@ -739,5 +736,49 @@ test("a weekend-only fee gives no verdict on a Saturday and is left out on a Mon
     await text(monday, "mapDetailNote"),
     /Parking \(\$3\.00\/hr Sat, Sun; ChargePoint also lists a 3 hr period\) doesn't apply to a charge starting now\./,
     "and says the weekend fee was left out",
+  );
+});
+
+// The map opens on every charger; while a filter hides some, the button turns green and a chip for each filter takes it off.
+test("the map opens on every charger and shows which filters hide some", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx);
+  const searches = () => sent.chargepoint.filter((u) => u.includes("map_data")).length;
+  const greenButton = () => page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-fab--on"));
+  const chips = () => page.$$eval("#mapChipsList .map-chip", (c) => c.map((b) => b.getAttribute("aria-label")));
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal((await rows(page)).length, 3, "a first look lists every charger, the dear one too");
+  assert.equal(await greenButton(), false, "nothing is filtered, so the button stays plain");
+  assert.equal(await isShown(page, "mapChips"), false, "and no chips show");
+
+  await page.click("#mapFilterBtn");
+  await page.check('input[name="mapShow"][value="worth"]');
+  await page.check("#mapAvailable");
+  await page.click("#mapFiltersApply");
+  await settled(page);
+  assert.equal(await greenButton(), true, "with filters on, the button turns green");
+  assert.deepEqual(
+    await chips(),
+    ["Remove filter: Worth it", "Remove filter: Available now"],
+    "each filter on is a chip that says what it does",
+  );
+
+  const before = searches();
+  await page.click('#mapChipsList .map-chip[aria-label="Remove filter: Available now"]');
+  await settled(page);
+  assert.equal(searches(), before + 1, "taking off Available now asks the network again, as it filters there");
+  assert.deepEqual(await chips(), ["Remove filter: Worth it"], "only that filter goes");
+  assert.equal((await rows(page)).length, 2, "Worth it still hides the dear charger");
+
+  await page.click("#mapChipsList .map-chip");
+  assert.equal((await rows(page)).length, 3, "taking off the last filter shows every charger again");
+  assert.equal(await greenButton(), false, "the button turns plain again");
+  assert.equal(await isShown(page, "mapChips"), false, "the chips go");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "mapFilterBtn",
+    "focus moves to the filter button",
   );
 });

@@ -117,7 +117,11 @@ test("a short stop that pays is its own pin", () => {
   assert.equal(pin.tone, "close", "a short stop is amber, not a full-charge win");
   assert.match(pin.text, /⏱/, "the pin says it is a short stop, not by color alone");
   assert.match(pin.sub, /min|hr/, "the pin says how long the stop is");
-  assert.equal(shows({ judged: j, station: AC }, DEFAULT_FILTERS), true, "Worth it should show a stop that pays");
+  assert.equal(
+    shows({ judged: j, station: AC }, { ...DEFAULT_FILTERS, show: "worth" }),
+    true,
+    "Worth it should show a stop that pays",
+  );
 });
 
 // Worth it hides losing, unpriced and members-only chargers; All shows everything.
