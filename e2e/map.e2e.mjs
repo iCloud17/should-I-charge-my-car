@@ -960,3 +960,35 @@ test("a time-of-day price saved in winter follows the clocks forward", async () 
     "the verdict came from the saved price: nothing was looked up",
   );
 });
+
+// Zoomed out, a search shows where chargers are but checks no prices; zoomed back in, it does.
+test("zoomed out, a search checks no prices until zoomed in", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const list = [...STATIONS];
+  const sent = await stubbed(ctx, list);
+  const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const before = lookups();
+  list.push({ id: 40, name2: "NEW 1", lat: 37.3345, rate: 0.1, address1: "5 New St" });
+  const zoom = async (button) => {
+    for (let i = 0; i < 3; i += 1) {
+      const moved = page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+      await page.click(button);
+      await moved;
+    }
+  };
+
+  await zoom(".leaflet-control-zoom-out");
+  await page.click("#mapSearchBtn");
+  await page.waitForFunction(() => /Zoom in to check prices/.test(document.querySelector("#mapStatus").textContent));
+  assert.equal(lookups(), before, "three steps out, the new charger's price isn't looked up");
+  assert.equal(await isShown(page, "mapMoreBtn"), false, "nor offered as Check more prices");
+
+  await zoom(".leaflet-control-zoom-in");
+  const priced = page.waitForResponse((r) => r.url().includes("station/info"), { timeout: 10000 });
+  await page.click("#mapSearchBtn");
+  await priced;
+  assert.ok(lookups() > before, "back at street level, it is");
+});

@@ -411,6 +411,11 @@ const unitOf = (s) => {
 // network stops only its own lookups.
 async function price(stations, center, budget, note = "") {
   const mine = run;
+  // Zoomed out, where pins give way to counts, no prices are looked up.
+  if (map.getZoom() < BUBBLES_BELOW) {
+    say(`Zoom in to check prices.${note}`);
+    return render(note);
+  }
   const order = lookupOrder(stations, center, looking, unitOf, needOf).slice(0, budget);
   if (!order.length) {
     say(note.trim());
@@ -688,7 +693,7 @@ function render(note = "") {
   $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
-  $("mapMoreBtn").hidden = !unchecked || !run || pricing;
+  $("mapMoreBtn").hidden = !unchecked || !run || pricing || zoomedOut;
   $("mapShowAllBtn").hidden = filters.show === "all";
   paintInstallTip();
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
