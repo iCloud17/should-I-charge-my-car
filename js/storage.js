@@ -291,7 +291,7 @@ export function clearPrefs() {
 
 // Find nearby price's keys (js/consent.js). Reset everything clears them here so
 // they go even when that feature never loaded. A test pins them to consent.js.
-export const LOOKUP_KEYS = ["sicc.consent.v1", "sicc.choices.v1"];
+export const LOOKUP_KEYS = ["sicc.consent.v2", "sicc.choices.v1", "sicc.consent.v1"];
 
 export function resetPrefs() {
   clearPrefs();

@@ -292,6 +292,17 @@ test("remembered answers are kept only for options still offered", () => {
   assert.deepEqual(rememberedChoices("chargepoint", { start: ["card"] }), {}, "a tampered answer must not be used");
 });
 
+// A yes given before Find nearby said it keeps prices isn't used: the user is asked again, once.
+test("a yes from before prices were kept is asked for again", () => {
+  globalThis.localStorage = fakeStorage({ "sicc.consent.v1": '{"v":1,"providers":{"chargepoint":true}}' });
+  assert.equal(hasConsent("chargepoint"), false, "the old yes didn't cover saved prices, so it doesn't count");
+  giveConsent("chargepoint");
+  assert.equal(hasConsent("chargepoint"), true, "a yes given now counts");
+  clearAll();
+  assert.equal(globalThis.localStorage.getItem("sicc.consent.v1"), null, "Reset leaves no old yes behind");
+  assert.equal(hasConsent("chargepoint"), false, "nor the new one");
+});
+
 // Reset everything leaves no consent and no remembered answer.
 test("clearing removes the consent and the remembered answers", () => {
   giveConsent("chargepoint");
@@ -304,7 +315,11 @@ test("clearing removes the consent and the remembered answers", () => {
 // Reset everything clears the lookup keys from the start-up code, which knows their names.
 test("Reset everything clears the consent and answers even without the feature", async () => {
   const { LOOKUP_KEYS, resetPrefs } = await import("../js/storage.js");
-  assert.deepEqual(LOOKUP_KEYS, [CONSENT_KEY, CHOICES_KEY], "storage.js must name the same keys consent.js uses");
+  assert.deepEqual(
+    LOOKUP_KEYS,
+    [CONSENT_KEY, CHOICES_KEY, "sicc.consent.v1"],
+    "storage.js must name the same keys consent.js uses, and the yes from before saved prices",
+  );
   giveConsent("chargepoint");
   rememberChoices("chargepoint", { start: "card" });
   resetPrefs();

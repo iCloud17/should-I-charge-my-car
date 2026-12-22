@@ -233,6 +233,18 @@ test("offline, a pasted station link uses the saved price", async () => {
   );
 });
 
+// Someone who agreed before Find nearby kept prices is asked once more, and told it keeps them now.
+test("a yes from before saved prices is asked again", async () => {
+  const { page } = await app.open({ storage: { "sicc.consent.v1": '{"v":1,"providers":{"chargepoint":true}}' } });
+  await page.click("#nearFindBtn");
+  assert.equal(await isShown(page, "nearAsk"), true, "the question comes back instead of a search");
+  assert.match(
+    await text(page, "nearAskText"),
+    /kept on this device for up to 100 days/,
+    "and says prices are kept now",
+  );
+});
+
 // A charger picked from the nearby list keeps its price on this device, as the question says, until Stop deletes it.
 test("nearby prices are kept until Stop using my location", async () => {
   const { ctx, page } = await app.open();

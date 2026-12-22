@@ -9,7 +9,9 @@
 // and anything else reads as "not given". Read again before every request,
 // never cached, so a stop in another tab counts at once.
 
-export const CONSENT_KEY = "sicc.consent.v1";
+// v2: Find nearby price now keeps the prices it finds, so a yes given before
+// it said so (v1) is asked for again; Reset still clears the old key.
+export const CONSENT_KEY = "sicc.consent.v2";
 export const CHOICES_KEY = "sicc.choices.v1";
 
 const ID = /^[a-z][a-z0-9-]{0,23}$/;
@@ -100,6 +102,7 @@ export function rememberChoices(provider, choices) {
 export function clearAll() {
   try {
     localStorage.removeItem(CONSENT_KEY);
+    localStorage.removeItem("sicc.consent.v1");
     localStorage.removeItem(CHOICES_KEY);
   } catch {
     /* nothing kept to clear */
