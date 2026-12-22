@@ -326,6 +326,10 @@ test("nearby chargers are picked and applied in one sheet", async () => {
   await page.click("#shotApplyBtn");
   assert.equal(await sheetOpen(), false, "Apply closes the sheet");
   assert.equal(await isShown(page, "shotUndoBtn"), true, "Undo is offered in the page, by the charger");
+  const sent = await counted(page);
+  for (const name of ["e-near-tapped", "e-near-listed", "e-near-applied"])
+    assert.ok(sent.includes(name), `${name} is counted`);
+  assert.ok(!sent.includes("e-shot-ready"), "a looked-up price isn't counted as a screenshot's");
 });
 
 // An answer from ChargePoint the app can't read raises an alarm: its unofficial API may have changed.
@@ -340,6 +344,20 @@ test("an unreadable nearby answer raises its alarm", async () => {
   await page.click("#nearAskYes");
   await page.waitForFunction(() => window.counted.includes("e-chargepoint-unreadable"), null, { timeout: 8000 });
   assert.ok(!(await counted(page)).includes("e-near-listed"), "and nothing is counted as listed");
+});
+
+// Pasted price text that can be applied is counted as a read that worked.
+test("pasted price text that can be applied is counted as ready", async () => {
+  const { page } = await app.open();
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "$0.25/kWh");
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  const sent = await counted(page);
+  assert.ok(sent.includes("e-shot-text"), "the pasted text is counted as read");
+  assert.ok(sent.includes("e-shot-ready"), "and as ready to apply");
 });
 
 // With nothing close by, Look farther searches again wider and lists what it finds.

@@ -242,6 +242,8 @@ function consentText(networks) {
 // asks first unless every network named has the user's yes now.
 function find({ km } = {}) {
   switchTo("near");
+  // Counted on the tap, before any agreement: nothing has been sent anywhere.
+  track("near-tapped");
   retry = () => find({ km });
   // A new search: a charger's price still on screen from the last one goes,
   // so the list and an old Apply are never shown together.
@@ -345,6 +347,7 @@ async function listNearby(here, accuracy, run, km) {
     authorized: run.authorized,
     wide: Boolean(km),
   };
+  track("near-listed");
   say("");
   showList(null);
 }

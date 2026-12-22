@@ -140,6 +140,8 @@ const say = (text) => {
 // --- Opening and agreeing ----------------------------------------------------------
 
 function open() {
+  // Counted on the tap, before any agreement: nothing has been sent anywhere.
+  track("map-tapped");
   openings += 1;
   sheetLookups = new AbortController();
   // Read while the map and the location load, so it costs no wait.
@@ -177,6 +179,7 @@ function showAsk(ids) {
 }
 
 function start() {
+  track("map-started");
   $("mapAsk").hidden = true;
   $("mapBody").hidden = false;
   if (navigator.onLine === false) return say("You're offline. The map needs a connection; the calculator still works.");
@@ -845,6 +848,8 @@ function renderList() {
     kmFrom,
     (e) => pinOf(e).tone,
   );
+  // It showed a real price, not only a guessed Free.
+  if (rows.some((e) => e.judged?.state === "ok" && !e.guess)) track("map-priced");
   $("mapList").replaceChildren(
     ...rows.map((e) => {
       const li = document.createElement("li");
@@ -1284,6 +1289,8 @@ export function initMapView(options) {
     (elementFor(key, $("mapList")) ?? elementFor(key, $("mapBox")) ?? $("mapHead")).focus({ preventScroll: true });
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
+  // That Directions was tapped; the link itself, with the charger's place, is never read.
+  for (const id of ["mapGoogle", "mapApple"]) $(id).addEventListener("click", () => track("map-directions"));
   document.addEventListener("visibilitychange", freshen);
   $("mapLiveBtn")?.addEventListener("click", checkLive);
   $("mapInstallTipX")?.addEventListener("click", () => {
