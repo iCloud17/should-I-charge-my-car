@@ -10,6 +10,7 @@ import { cleanFilters } from "./stationArea.js";
 
 export const MAP_FILTERS_KEY = "sicc.mapFilters.v1";
 export const MAP_CONSENT_KEY = "sicc.mapConsent.v1";
+// Whether the map's key was hidden, from when it sat on the map; only deleted now.
 export const MAP_KEY_KEY = "sicc.mapKey.v1";
 export const INSTALL_TIP_KEY = "sicc.installTip.v1";
 
@@ -37,10 +38,6 @@ function write(key, value) {
 
 export const loadFilters = () => cleanFilters(readJson(MAP_FILTERS_KEY)?.filters);
 export const saveFilters = (filters) => write(MAP_FILTERS_KEY, { filters: cleanFilters(filters) });
-
-// Whether the map's key is open: open until the user hides it.
-export const loadKeyOpen = () => readJson(MAP_KEY_KEY)?.open !== false;
-export const saveKeyOpen = (open) => write(MAP_KEY_KEY, { open: Boolean(open) });
 
 // Whether the user closed the Home Screen tip, for good.
 export const installTipClosed = () => readJson(INSTALL_TIP_KEY)?.closed === true;

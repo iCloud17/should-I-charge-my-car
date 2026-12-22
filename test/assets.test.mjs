@@ -313,6 +313,7 @@ test("the nearby lookup and the map count only the events the README names", () 
       '"chargepoint-busy"',
       '"chargepoint-unreadable"',
       '"map-directions"',
+      '"map-list-opened"',
       '"map-priced"',
       '"map-started"',
       '"map-tapped"',

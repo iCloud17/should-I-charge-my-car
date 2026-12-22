@@ -20,10 +20,8 @@ import {
   closeInstallTip,
   installTipClosed,
   loadFilters,
-  loadKeyOpen,
   notAgreed,
   saveFilters,
-  saveKeyOpen,
   stopMapConsent,
 } from "./mapPrefs.js";
 import * as priceCache from "./priceCache.js";
@@ -139,6 +137,8 @@ const isOpen = (opening) => opening === openings && $("mapView").open;
 const ready = () => Boolean(map?._loaded);
 const say = (text) => {
   $("mapStatus").textContent = text;
+  // The low sheet ends at the first charger, so a status line coming or going moves it.
+  if (stop === "low") placeSheet();
 };
 
 // --- Opening and agreeing ----------------------------------------------------------
@@ -186,6 +186,7 @@ function start() {
   track("map-started");
   $("mapAsk").hidden = true;
   $("mapBody").hidden = false;
+  placeSheet("low");
   if (navigator.onLine === false) return say("You're offline. The map needs a connection; the calculator still works.");
   say("Loading the map\u2026");
   const opening = openings;
@@ -216,9 +217,9 @@ function makeMap() {
     return;
   }
   map = L.map($("mapBox"), { zoomControl: false, attributionControl: false, zoomSnap: 1 });
-  L.control.zoom({ position: "topright" }).addTo(map);
-  // Back to where the phone is, and a search there; Leaflet stacks it under + and -.
-  const back = L.control({ position: "topright" });
+  // Back to where the phone is, and a search there; low on the right, in
+  // thumb's reach, under + and -, which Leaflet stacks above it, added later.
+  const back = L.control({ position: "bottomright" });
   back.onAdd = () => {
     const bar = L.DomUtil.create("div", "leaflet-bar");
     const btn = L.DomUtil.create("button", "map-locate", bar);
@@ -237,7 +238,8 @@ function makeMap() {
     return bar;
   };
   back.addTo(map);
-  L.control.attribution({ prefix: false }).addAttribution(ATTRIBUTION).addTo(map);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  L.control.attribution({ prefix: false, position: "bottomleft" }).addAttribution(ATTRIBUTION).addTo(map);
   L.tileLayer(TILES, { maxZoom: 19, className: "map-tiles" }).addTo(map);
   pinLayer = L.layerGroup().addTo(map);
   clusterLayer = L.layerGroup().addTo(map);
@@ -793,12 +795,12 @@ function render(note = "") {
     pinLayer.addLayer(marker);
   }
   renderList();
-  $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
   $("mapMoreBtn").hidden = !unchecked || !run || pricing || out;
   $("mapShowAllBtn").hidden = filters.show === "all";
   paintInstallTip();
+  if (stop === "low") placeSheet();
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
   // A zoom swaps pins and bubbles: focus moves to the same charger's pin or area, else the map.
   const bare = focusKey?.replace(/^area:/, "");
@@ -940,6 +942,80 @@ function drawClusters(clusters) {
     });
     clusterLayer.addLayer(marker);
   }
+}
+
+// --- The list's sheet (phones) --------------------------------------------------
+
+// On a phone the list is a sheet over the full-screen map, at one of three
+// heights: low (its head down to the first charger), half the map, or all of
+// it but the search bar. A tap on its grip steps through them, so nothing
+// needs a drag (WCAG 2.5.7); the grip and the head can be dragged too.
+const STOPS = ["low", "half", "full"];
+const GRIP_SAYS = { low: "Show more of the list", half: "Show the whole list", full: "Show the map" };
+// What the whole list leaves of the map: the search bar.
+const FULL_GAP = 64;
+let stop = "low";
+let dragging = false;
+const sheetOn = () => window.matchMedia?.("(max-width: 899px)").matches;
+
+function stopHeight(at) {
+  const room = $("mapBody").clientHeight;
+  if (at === "full") return room - FULL_GAP;
+  if (at === "half") return Math.round(room / 2);
+  const row = $("mapList").firstElementChild;
+  const low = row ? row.offsetTop + row.offsetHeight : $("mapList").offsetTop;
+  return Math.min(low + 4, Math.round(room / 2));
+}
+
+function sizeSheet(h) {
+  $("mapSheet").style.height = `${h}px`;
+  // The map's own buttons and credit ride just above it (styles.css).
+  $("mapBody").style.setProperty("--sheet", `${h}px`);
+}
+
+function placeSheet(at = stop) {
+  stop = at;
+  if (!sheetOn()) return;
+  if (at === "low") $("mapSheet").querySelector(".map-sheet__body").scrollTop = 0;
+  sizeSheet(stopHeight(at));
+  $("mapBody").dataset.sheet = at;
+  $("mapSheetBtn").setAttribute("aria-label", GRIP_SAYS[at]);
+  if (at !== "low") track("map-list-opened");
+}
+
+// The sheet follows the finger; let go, it settles at the nearest height, or
+// the next one in the drag's direction once it moved more than a little.
+function dragSheet(e) {
+  dragging = false;
+  if (!sheetOn() || e.button > 0 || e.target.closest(".map-filter, .map-sort")) return;
+  const y0 = e.clientY;
+  const h0 = $("mapSheet").offsetHeight;
+  const from = STOPS.indexOf(stop);
+  let h = h0;
+  // Followed on the window: a mouse leaves the grip at once, and holding it
+  // from the start would take a tap's click away from the grip.
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId || (!dragging && Math.abs(ev.clientY - y0) < 8)) return;
+    dragging = true;
+    $("mapBody").classList.add("map-view__body--held");
+    h = Math.min(stopHeight("full"), Math.max(stopHeight("low"), h0 + y0 - ev.clientY));
+    sizeSheet(h);
+  };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    $("mapBody").classList.remove("map-view__body--held");
+    if (!dragging) return;
+    const gap = (at) => Math.abs(stopHeight(at) - h);
+    const near = STOPS.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+    const on = STOPS[Math.min(STOPS.length - 1, Math.max(0, from + Math.sign(h - h0)))];
+    placeSheet(near === stop && Math.abs(h - h0) > 40 ? on : near);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 
 // --- The charger's details -------------------------------------------------------
@@ -1206,8 +1282,8 @@ function paintFiltersOn() {
     filters.available && ["Available now", { available: false }],
     filters.accessible && ["Accessible parking", { accessible: false }],
   ].filter(Boolean);
-  $("mapFilterBtn").classList.toggle("map-fab--on", on.length > 0);
-  // render() adds the count once the map has a view.
+  $("mapFilterBtn").classList.toggle("map-filter--on", on.length > 0);
+  // The count is on the line under it, so the filter and the sort share a row on a phone.
   $("mapFilterBtnText").textContent = filterName();
   const chips = $("mapChips");
   if (!chips) return;
@@ -1286,6 +1362,8 @@ export function initMapView(options) {
     "mapFilters",
     "mapList",
     "mapStatus",
+    "mapSheet",
+    "mapSheetBtn",
   ];
   // No showModal (Safari before 15.4, Firefox before 98): no map, the rest of the app works.
   if (ids.some((id) => !$(id)) || !mapNetworks().length || typeof $("mapView").showModal !== "function") return null;
@@ -1352,14 +1430,13 @@ export function initMapView(options) {
     $("mapInstallTip").hidden = true;
     $("mapHead").focus({ preventScroll: true });
   });
-  if ($("mapKeyBtn")) {
-    showKey(loadKeyOpen());
-    $("mapKeyBtn").addEventListener("click", () => {
-      const open = $("mapKeyBtn").getAttribute("aria-expanded") !== "true";
-      showKey(open);
-      saveKeyOpen(open);
-    });
-  }
+  $("mapSheetBtn").addEventListener("click", () => {
+    if (!dragging) placeSheet(STOPS[(STOPS.indexOf(stop) + 1) % STOPS.length]);
+  });
+  $("mapSheet").querySelector(".map-sheet__top").addEventListener("pointerdown", dragSheet);
+  window.addEventListener("resize", () => {
+    if ($("mapView").open) placeSheet();
+  });
   // Reset everything also deletes the saved filters and sort: the map's own go too.
   const reset = () => {
     filters = cleanFilters(null);
@@ -1368,12 +1445,6 @@ export function initMapView(options) {
     stopSharing();
   };
   return { close, rejudge, reset };
-}
-
-function showKey(open) {
-  $("mapKeyBtn").setAttribute("aria-expanded", String(open));
-  $("mapKeyBtn").textContent = open ? "Hide key" : "Key";
-  $("mapKeyBody").hidden = !open;
 }
 
 function step(by) {

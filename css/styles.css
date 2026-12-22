@@ -2201,25 +2201,19 @@ dialog:not([open]) {
 .map-view__heading {
   min-width: 0;
 }
-.map-view__basis {
-  margin: 1px 0 0;
-  overflow-wrap: anywhere;
-}
 .map-ask {
   padding: 18px;
   max-width: 520px;
   margin: 0 auto;
 }
 .map-view__body {
+  position: relative;
   flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  min-height: 0;
+  overflow: hidden;
 }
 .map-view__map {
   position: relative;
-  height: 62vh;
-  height: 62dvh;
-  min-height: 300px;
 }
 .map-place {
   display: flex;
@@ -2240,13 +2234,14 @@ dialog:not([open]) {
   inset: 0;
   background: var(--field);
 }
-.map-fab,
+/* "Search here", or "Zoom in to check prices": at the top of the map, where the list can't cover it. */
 .map-search {
   position: absolute;
+  top: 12px;
+  left: 50%;
   z-index: 1000;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--line);
@@ -2256,57 +2251,49 @@ dialog:not([open]) {
   font: inherit;
   font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
   box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  transform: translateX(-50%);
   cursor: pointer;
 }
-.map-fab {
-  top: 10px;
-  left: 10px;
-  max-width: calc(100% - 76px);
+/* The list's head: the filter and the sort, above the list. */
+.map-sheet__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 4px;
 }
-/* A filter is hiding chargers. Fixed colors: white on dark mode's bright green is 2.28:1. */
-.map-fab.map-fab--on {
-  border-color: #15803d;
-  background: #15803d;
-  color: #fff;
-}
-.map-search {
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-/* The key sits under the filter button, clear of "Search here" and the credit. */
-.map-key {
-  position: absolute;
-  z-index: 1000;
-  top: 62px;
-  left: 10px;
-  max-width: calc(100% - 76px);
-}
-.map-key__btn {
-  min-height: 48px;
+.map-filter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  max-width: 100%;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
   cursor: pointer;
 }
-.map-key__body {
-  margin-top: 6px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
-  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+/* A 48px-tall target around the 36px pill, as the sort's. */
+.map-filter::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
 }
-/* Two columns: half the height over the map, which matters on a phone. */
+/* A filter is hiding chargers. Fixed colors: white on dark mode's bright green is 2.28:1. */
+.map-filter.map-filter--on {
+  border-color: #15803d;
+  background: #15803d;
+  color: #fff;
+}
+/* The key, in the filter panel: two columns. */
 .map-key__list {
   list-style: none;
   margin: 0;
@@ -2324,8 +2311,8 @@ dialog:not([open]) {
   color: var(--muted);
   font-size: 12px;
 }
-.map-key__btn:focus-visible,
-.map-fab:focus-visible,
+.map-filter:focus-visible,
+.map-sheet__grip:focus-visible,
 .map-search:focus-visible,
 .map-row:focus-visible,
 .map-step__btn:focus-visible {
@@ -2596,8 +2583,12 @@ dialog:not([open]) {
 }
 .map-view__status,
 .map-view__count,
+.map-view__basis,
 .map-view__foot {
   margin: 8px 14px 0;
+}
+.map-view__status:empty {
+  display: none;
 }
 .map-chips {
   display: flex;
@@ -2729,46 +2720,176 @@ dialog:not([open]) {
   color: var(--muted);
   cursor: pointer;
 }
-/* Laptops: the list beside a full-height map, as map apps do; phones keep
-   the map above the list. Rows are fixed so a hidden part leaves no gap. */
+/* Phones: the map fills the screen, the search and the back button float on
+   it, and the list is a sheet over its foot, at the height placeSheet()
+   (mapView.js) sets. Where :has() is missing the title bar just stays. */
+@media (max-width: 899px) {
+  .map-view:has(> .map-view__body:not([hidden])) > .map-view__head {
+    position: absolute;
+    top: env(safe-area-inset-top);
+    left: 0;
+    z-index: 3;
+    padding: 8px;
+    border: 0;
+    background: none;
+  }
+  .map-view:has(> .map-view__body:not([hidden])) .map-view__heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .map-view:has(> .map-view__body:not([hidden])) .map-view__head .sheet__close {
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  }
+  .map-view__map {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+  .map-place {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    left: 8px;
+    z-index: 2;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  }
+  .map-view:has(> .map-view__body:not([hidden])) .map-place {
+    left: 62px;
+  }
+  .map-choice {
+    position: absolute;
+    top: 66px;
+    right: 8px;
+    left: 8px;
+    z-index: 2;
+    margin: 0;
+    box-shadow: 0 2px 10px rgba(2, 6, 23, 0.25);
+  }
+  .map-search {
+    top: 72px;
+  }
+  .map-sheet {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 40%;
+    border-radius: 16px 16px 0 0;
+    background: var(--card);
+    box-shadow: 0 -3px 16px rgba(2, 6, 23, 0.22);
+    transition: height 0.22s ease-out;
+  }
+  /* Only the grip and the head drag; the list scrolls as lists do. */
+  .map-sheet__top {
+    touch-action: none;
+  }
+  .map-sheet__grip {
+    display: block;
+    width: 100%;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: grab;
+  }
+  .map-sheet__grip::before {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 5px;
+    margin: auto;
+    border-radius: 3px;
+    background: var(--muted);
+  }
+  .map-sheet__body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* The map's buttons and credit sit just above the sheet, and hide with the map under the whole list. */
+  .map-box .leaflet-bottom {
+    bottom: var(--sheet, 0px);
+    transition: bottom 0.22s ease-out;
+  }
+  .map-view__body[data-sheet="full"] .leaflet-bottom {
+    visibility: hidden;
+  }
+  .map-view__body--held .map-sheet,
+  .map-view__body--held .leaflet-bottom {
+    transition: none;
+  }
+}
+@media (max-width: 899px) and (prefers-reduced-motion: reduce) {
+  .map-sheet,
+  .map-box .leaflet-bottom {
+    transition: none;
+  }
+}
+/* Laptops: the list beside a full-height map, as map apps do. The sheet's
+   boxes step aside, so its parts are the grid's own rows; fixed rows, so a
+   hidden part leaves no gap. */
 @media (min-width: 900px) {
   .map-view__body {
     display: grid;
     grid-template-columns: 400px 1fr;
-    grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
-    min-height: 0;
-    overflow: hidden;
+    grid-template-rows: auto auto auto auto auto auto auto auto minmax(0, 1fr) auto;
   }
-  .map-view__body > .map-choice {
+  .map-sheet,
+  .map-sheet__top,
+  .map-sheet__body {
+    display: contents;
+  }
+  .map-sheet__grip {
+    display: none;
+  }
+  .map-choice {
     grid-row: 1;
   }
-  .map-view__body > .map-place {
+  .map-place {
     grid-row: 2;
   }
-  .map-view__body > .map-view__status {
+  .map-sheet__head {
     grid-row: 3;
+    padding: 8px 14px 0;
   }
-  .map-view__body > .map-chips {
+  .map-view__status {
     grid-row: 4;
   }
-  .map-view__body > .map-view__count {
+  .map-chips {
     grid-row: 5;
   }
-  .map-view__body > .map-tip {
+  .map-view__count {
     grid-row: 6;
   }
-  .map-view__body > .map-list {
+  .map-tip {
     grid-row: 7;
-    overflow-y: auto;
   }
-  .map-view__body > .map-view__foot {
+  .map-view__basis {
     grid-row: 8;
   }
-  .map-view__body > .map-view__map {
+  .map-sheet .map-list {
+    grid-row: 9;
+    overflow-y: auto;
+  }
+  .map-view__foot {
+    grid-row: 10;
+  }
+  .map-view__map {
     grid-column: 2;
     grid-row: 1 / -1;
-    height: auto;
-    min-height: 0;
     border-left: 1px solid var(--line);
   }
 }
@@ -2964,28 +3085,48 @@ dialog:not([open]) {
 .map-detail__mates .map-list {
   padding: 0;
 }
-/* Leaflet's zoom buttons and map credit on the app's surfaces, in both themes;
-   .leaflet-container outranks Leaflet's 30px .leaflet-touch size, loaded later. */
-.map-box.leaflet-container .leaflet-bar a {
-  width: 44px;
-  height: 44px;
-  line-height: 44px;
-  background: var(--card);
-  color: var(--text);
-  border-color: var(--line);
+/* Leaflet's zoom buttons, and Show where I am under them, on the app's
+   surfaces in both themes: 36 px circles in 44 px targets, so they hide
+   little of the map. .leaflet-container outranks Leaflet's own sizes and
+   colors, loaded later. */
+.map-box.leaflet-container .leaflet-bar {
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
-/* Show where I am: under the zoom buttons, in the blue of the dot it finds. */
+.map-box.leaflet-container .leaflet-bar a,
 .map-box .map-locate {
+  position: relative;
+  z-index: 0;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   padding: 0;
-  border: none;
-  border-radius: 2px;
-  background: var(--card);
-  color: #2563eb;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
   cursor: pointer;
+}
+.map-box.leaflet-container .leaflet-bar a::before,
+.map-box .map-locate::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 5px rgba(2, 6, 23, 0.25);
+}
+.map-box.leaflet-container .leaflet-bar a.leaflet-disabled {
+  background: none;
+  color: var(--muted);
+}
+/* Show where I am, in the blue of the dot it finds. */
+.map-box .map-locate {
+  color: #2563eb;
 }
 .map-you {
   display: block;

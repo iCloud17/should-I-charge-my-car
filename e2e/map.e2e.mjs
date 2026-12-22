@@ -430,28 +430,20 @@ test("a group price says where it came from, and can be checked live once a minu
   assert.equal(asked(12), 1, "and sends nothing");
 });
 
-// The key is open the first time, and stays the way the user left it.
-test("the map's key starts open and remembers being hidden", async () => {
+// The filter panel says what each pin means, beside the choices it filters.
+test("the filter panel explains the pins", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });
   await stubbed(ctx);
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await settled(page);
-  assert.equal(await isShown(page, "mapKeyBody"), true, "the key is open the first time");
+  assert.equal(await page.locator(".map-view__map .map-key").count(), 0, "the key no longer covers the map");
+  await page.click("#mapFilterBtn");
   assert.match(
-    await text(page, "mapKeyBody"),
-    /Worth it.*Toss-up.*Use gas.*Not checked.*No verdict/s,
-    "it names every pin",
+    await text(page, "mapKey"),
+    /Worth it.*Toss-up.*Use gas.*Not checked.*No verdict.*Minus: cheaper than gas\. Plus: pricier/s,
+    "it names every pin and what the signs mean",
   );
-  await page.click("#mapKeyBtn");
-  assert.equal(await isShown(page, "mapKeyBody"), false, "Hide key hides it");
-  assert.equal(await page.getAttribute("#mapKeyBtn", "aria-expanded"), "false", "and says so to a screen reader");
-  await page.reload({ waitUntil: "networkidle" });
-  await page.click("#mapOpenBtn");
-  await settled(page);
-  assert.equal(await isShown(page, "mapKeyBody"), false, "it stays hidden next time");
-  await page.click("#mapKeyBtn");
-  assert.equal(await isShown(page, "mapKeyBody"), true, "and opens again with one tap");
 });
 
 // The list's sort is Recommended at first, can be changed, and stays changed.
@@ -761,7 +753,7 @@ test("the map opens on every charger and shows which filters hide some", async (
   const { ctx, page } = await app.open({ storage: STORAGE });
   const sent = await stubbed(ctx);
   const searches = () => sent.chargepoint.filter((u) => u.includes("map_data")).length;
-  const greenButton = () => page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-fab--on"));
+  const greenButton = () => page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-filter--on"));
   const chips = () => page.$$eval("#mapChipsList .map-chip", (c) => c.map((b) => b.getAttribute("aria-label")));
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
@@ -827,7 +819,7 @@ test("quieter pins follow the theme; greens stay solid", async () => {
         red: of('[data-key="chargepoint:20"] .map-pin'),
         dearest: of('[data-key="chargepoint:21"] .map-pin'),
         green: of(".leaflet-marker-icon .map-pin--worth"),
-        keyTossUp: of("#mapKeyBody .map-pin--close"),
+        keyTossUp: of("#mapKey .map-pin--close"),
       };
     });
   };
@@ -930,7 +922,7 @@ test("Reset everything clears the map's filter and sort", async () => {
   await page.click("#resetBtn");
   await answerDialog(page, "resetYes");
   assert.equal(
-    await page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-fab--on")),
+    await page.$eval("#mapFilterBtn", (b) => b.classList.contains("map-filter--on")),
     false,
     "no filter is shown as on",
   );
@@ -1066,6 +1058,78 @@ test("the charger you open stays marked on the map", async () => {
   assert.equal(await chosen.count(), 1, "a tap beside the card closes it and the pin stays marked");
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
   await page.waitForFunction(() => !document.querySelector(".map-pin--chosen"));
+});
+
+// On a phone the list is a sheet over the map: low, half or whole, by a tap on its grip or a drag.
+test("on a phone the list is a sheet a tap or a drag moves", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const at = () =>
+    page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {
+        stop: document.querySelector("#mapBody").dataset.sheet,
+        says: document.querySelector("#mapSheetBtn").getAttribute("aria-label"),
+        top: box("#mapSheet").top,
+        body: box("#mapBody").height,
+        row: box("#mapList .map-row").bottom,
+        zoom: box(".leaflet-control-zoom-out").bottom,
+      };
+    });
+  // Each height eases in, so it's read once it has settled.
+  const settle = (stop) =>
+    page.waitForFunction((stop) => {
+      const sheet = document.querySelector("#mapSheet");
+      return (
+        document.querySelector("#mapBody").dataset.sheet === stop && `${sheet.offsetHeight}px` === sheet.style.height
+      );
+    }, stop);
+  let now = await at();
+  assert.equal(now.stop, "low", "it opens low, so the map comes first");
+  assert.ok(
+    now.row <= now.body && now.body - now.top < now.body / 2,
+    "low, it shows the first charger and little more",
+  );
+  assert.ok(now.zoom <= now.top, "the zoom buttons sit above it");
+  assert.equal(now.says, "Show more of the list", "its grip says what a tap does");
+  await page.click("#mapSheetBtn");
+  await settle("half");
+  now = await at();
+  assert.ok(Math.abs(now.body - now.top - now.body / 2) <= 2, "a tap raises it to half the map");
+  await page.click("#mapSheetBtn");
+  await settle("full");
+  assert.equal((await at()).says, "Show the map", "a second tap shows the whole list");
+  await page.click("#mapSheetBtn");
+  await settle("low");
+  assert.ok((await counted(page)).includes("e-map-list-opened"), "pulling the list up is counted");
+
+  const grip = await page.locator("#mapSheetBtn").boundingBox();
+  const drag = async (dy) => {
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i += 1)
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + (dy * i) / 5);
+    await page.mouse.up();
+  };
+  await drag(-120);
+  await settle("half");
+  const half = await page.locator("#mapSheetBtn").boundingBox();
+  await page.mouse.move(half.x + half.width / 2, half.y + half.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(half.x + half.width / 2, half.y + 300, { steps: 5 });
+  await page.mouse.up();
+  await settle("low");
+
+  await page.setViewportSize({ width: 1200, height: 800 });
+  assert.equal(await page.isVisible("#mapSheetBtn"), false, "on a laptop there's no sheet to move");
+  const side = await page.evaluate(() => [
+    document.querySelector("#mapList").getBoundingClientRect().right,
+    document.querySelector("#mapBox").getBoundingClientRect().left,
+  ]);
+  assert.ok(side[0] <= side[1], "the list sits beside the map");
 });
 
 // A blue dot marks where the phone is; Show where I am brings the map back there and searches, and stays put if the phone can't say.
