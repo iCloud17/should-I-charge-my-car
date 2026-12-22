@@ -2922,8 +2922,9 @@ dialog:not([open]) {
 .map-detail__mates .map-list {
   padding: 0;
 }
-/* Leaflet's zoom buttons and map credit on the app's surfaces, in both themes. */
-.map-box .leaflet-bar a {
+/* Leaflet's zoom buttons and map credit on the app's surfaces, in both themes;
+   .leaflet-container outranks Leaflet's 30px .leaflet-touch size, loaded later. */
+.map-box.leaflet-container .leaflet-bar a {
   width: 44px;
   height: 44px;
   line-height: 44px;
