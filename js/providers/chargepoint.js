@@ -309,10 +309,13 @@ export function mapUrl(host, bounds, filters, size) {
     connector_l1: Boolean(filters.plugs?.includes("j1772")),
     connector_l2: Boolean(filters.plugs?.includes("j1772")),
   };
-  // Listed one by one below about 60,000 px per degree: a zoomed-out map is
-  // asked as a bigger screen, up to 8,192 px (all 696 chargers of a 0.14
-  // degree box); past that, clusters as before, as an answer holds 1,000 at most.
-  const scale = Math.max(2, Math.min(((bounds.east - bounds.west) * 60000) / size.width, 8192 / size.width));
+  // Listed one by one at 45,500 px a degree, clustered at 41,000, by box size
+  // not count (measured 2026-12-22): a zoomed-out map is asked as a bigger
+  // screen at 60,000, up to 8,192 px. A box of 0.2 degrees or more gets
+  // clusters even so; asked at the map's own size they are about 90 for the
+  // whole US, not 3,000 piled on each other.
+  const deg = bounds.east - bounds.west;
+  const scale = deg >= 0.2 ? 1 : Math.max(2, Math.min((deg * 60000) / size.width, 8192 / size.width));
   const query = {
     map_data: {
       screen_width: Math.round(size.width * scale),

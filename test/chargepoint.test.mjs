@@ -615,6 +615,14 @@ test("the map request carries a rounded box and the map's filters", () => {
   assert.equal(out.screen_height, Math.round(500 * (8192 / 390)), "keeping the map's shape");
   const tiny = mapQuery(cp.mapUrl("us", BOX, {}, { width: 4000, height: 3000 }));
   assert.equal(tiny.screen_width, 8000, "never less than twice the map's own size");
+  const country = mapQuery(
+    cp.mapUrl("us", { south: 24.5, west: -125, north: 49.5, east: -66.5 }, {}, { width: 1100, height: 730 }),
+  );
+  assert.deepEqual(
+    [country.screen_width, country.screen_height],
+    [1100, 730],
+    "a box too wide for single chargers at any size is asked at the map's own, so its clusters don't pile up",
+  );
 });
 
 // Single chargers become pins; clusters become counts; anything unreadable is left out.
