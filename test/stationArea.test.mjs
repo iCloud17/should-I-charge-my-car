@@ -563,37 +563,25 @@ test("the list sorts by best of both, cheapest or closest", () => {
   assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");
 });
 
-// LG Electronics, Santa Clara, as ChargePoint listed it on 2026-12-21: $3/hr parking all weekend, with a 3 hr period.
-const weekendParking = (at, timeZone = "GMT-8:00") =>
+// A charger with a parking fee, judged at `at`; `more`: anything else its info says (time zone, shared power).
+const timedFee = (parkingFee, at, more = {}) =>
   judge(
     planStationPrice(
-      cp.quote(
-        {
-          ...info(
-            priced(KWH(0.15), {
-              parkingFee: {
-                durationBasedTouFee: {
-                  touFeeList: ["sat", "sun"].map((day) => ({
-                    day,
-                    startTime: 0,
-                    endTime: 0,
-                    fee: { amount: 3, unit: "HOUR" },
-                  })),
-                  duration: 10800,
-                },
-              },
-            }),
-          ),
-          timeZone,
-        },
-        { choices: ACCOUNT },
-      ),
+      cp.quote({ ...info(priced(KWH(0.15), { parkingFee })), timeZone: "GMT-8:00", ...more }, { choices: ACCOUNT }),
       "$",
       { speedSettable: true },
     ),
     AC,
     { ...TRIP, at },
   );
+// LG Electronics, Santa Clara, as ChargePoint listed it on 2026-12-21: $3/hr parking all weekend, with a 3 hr period.
+const WEEKEND = {
+  durationBasedTouFee: {
+    touFeeList: ["sat", "sun"].map((day) => ({ day, startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } })),
+    duration: 10800,
+  },
+};
+const weekendParking = (at, timeZone = "GMT-8:00") => timedFee(WEEKEND, at, { timeZone });
 const PST = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h + 8, mi);
 
 // A weekend-only fee can't touch a weekday charge, so the map gives the verdict and says the fee was left out.
@@ -621,5 +609,34 @@ test("a fee charged at hours this charge misses is left out, and said", () => {
     weekendParking(PST(2026, 12, 21, 15, 46), "").state,
     "none",
     "with no clock for the charger, it can't tell",
+  );
+});
+
+// The fee is left out only at the charger's own speed: one that may be shared could charge slower and run into the fee.
+test("a fee is kept when the charger's speed isn't known", () => {
+  const monday = PST(2026, 12, 21, 15, 46);
+  assert.equal(timedFee(WEEKEND, monday).state, "ok", "at a known speed, the Monday charge misses the weekend fee");
+  assert.equal(
+    timedFee(WEEKEND, monday, { sharedPower: true }).state,
+    "none",
+    "with power shared between ports, the map can't be sure, so no verdict",
+  );
+});
+
+// "$3/hr at other times" beside a free window is paid only outside that window.
+test("a fee charged at other times than a free window is left out inside it", () => {
+  const otherTimes = {
+    touFeeList: [
+      { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } },
+      { day: "alldays", startTime: 8 * 3600, endTime: 17 * 3600, fee: { amount: 0, unit: "HOUR" } },
+    ],
+  };
+  const noon = timedFee(otherTimes, PST(2026, 12, 21, 12, 0));
+  assert.equal(noon.state, "ok", "a charge at noon sits inside the free hours");
+  assert.match(noon.notes[0], /doesn't apply to a charge starting now/, "and says the fee was left out");
+  assert.equal(
+    timedFee(otherTimes, PST(2026, 12, 21, 16, 30)).state,
+    "none",
+    "a charge at 4:30 PM runs into the paid evening, so no verdict",
   );
 });

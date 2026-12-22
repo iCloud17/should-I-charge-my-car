@@ -225,10 +225,11 @@ export function judge(plan, station, trip) {
   let r = chargeResult(args);
   // A fee charged only at hours this charge (from now until it's done) doesn't
   // touch, on the charger's clock, doesn't apply; the charge's length doesn't
-  // depend on it.
+  // depend on it. Only at the charger's own speed: the calculator's could make
+  // the charge look shorter than it is.
   const at = trip.at ?? Date.now();
   const skipped = args.missingOpen.filter(
-    (x) => x.paidHours && !touches(x.paidHours, plan.station?.timeZone, at, r.session.minutes),
+    (x) => plan.speed?.set && x.paidHours && !touches(x.paidHours, plan.station?.timeZone, at, r.session.minutes),
   );
   const open = args.missingOpen.filter((x) => !skipped.includes(x));
   if (skipped.length) r = chargeResult({ ...args, missingOpen: open });

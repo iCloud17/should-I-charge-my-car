@@ -692,13 +692,35 @@ function touWindows(list) {
 
 // When a fee is charged, on the charger's clock: [day (Monday 0), from, to] in
 // minutes, `to` 0 meaning midnight; for the map to tell a charge that misses
-// them all (stationArea.js judge). `list` passed touWindows.
-const paidHours = (list) =>
-  list
-    .filter((e) => amountOf(e.fee) > 0)
-    .flatMap((e) =>
-      (e.day === "alldays" ? DAYS : [e.day]).map((d) => [DAYS.indexOf(d), e.startTime / 60, e.endTime / 60]),
+// them all (stationArea.js judge). `list` passed touWindows. An all-day entry
+// beside clock windows is the price outside them (as windowsText reads it),
+// so a free window there isn't paid.
+function paidHours(list) {
+  const allDay = (e) => e.startTime === 0 && (e.endTime === 0 || e.endTime === 86400);
+  return DAYS.flatMap((day, d) => {
+    const mine = list.filter((e) => e.day === day || e.day === "alldays");
+    const clocks = mine.filter((e) => !allDay(e)).map((e) => [e.startTime / 60, e.endTime / 60, amountOf(e.fee) > 0]);
+    const paid = clocks.filter(([, , fee]) => fee).map(([from, to]) => [d, from, to]);
+    if (!mine.some((e) => allDay(e) && amountOf(e.fee) > 0)) return paid;
+    if (!clocks.length) return [...paid, [d, 0, 0]];
+    // The paid rest of the day: the gaps between the clock windows.
+    const spans = clocks.flatMap(([from, to]) =>
+      to > from
+        ? [[from, to]]
+        : [
+            [from, 1440],
+            [0, to],
+          ],
     );
+    let reach = 0;
+    for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+      if (from > reach) paid.push([d, reach, from]);
+      reach = Math.max(reach, to);
+    }
+    if (reach < 1440) paid.push([d, reach, 0]);
+    return paid;
+  });
+}
 
 // Whether windows (minutes, `end` 0 meaning midnight) cover all 24 hours.
 function coversDay(windows) {
