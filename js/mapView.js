@@ -146,7 +146,8 @@ function open() {
   // The car, gas price or stop may have changed since the map was last open.
   rejudge();
   clearInterval(freshTimer);
-  freshTimer = setInterval(freshen, 60000);
+  // Checked often, so a verdict judged just after a tick isn't left two minutes.
+  freshTimer = setInterval(freshen, 15000);
   const ask = unagreed();
   if (ask.length) return showAsk(ask);
   start();
