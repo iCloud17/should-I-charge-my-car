@@ -1,6 +1,5 @@
 // main.js - wire inputs → calc → render. Persist to localStorage.
 
-import { verdict } from "./calc.js";
 import { chargeResult } from "./chargeResult.js";
 import * as U from "./units.js";
 import {
@@ -249,7 +248,7 @@ function render() {
     carChosen: Boolean(prefs.carId),
     nowMin,
   });
-  const { be, session, limits, hasRate, hasTimeTiers, hasTax, timeFee, effective, view } = r;
+  const { session, limits, hasRate, hasTimeTiers, hasTax, timeFee, effective, view } = r;
   updateChargeSlider(r.showChargeFor, r.full.fullMinutes, session.minutes, session.soc, hasTimeTiers);
   ({ capTouched, chargeCapMin } = rememberedChargeFor(r.showChargeFor, capTouched, chargeCapMin));
 
@@ -268,20 +267,9 @@ function render() {
   if (hasTimeTiers) track("fees-time");
   if (hasTax) track("fees-tax");
 
-  // track() is impure, so it stays out of cardFor.
-  if (view.counted) {
-    const v = verdict(effective, be);
-    track("verdict-shown");
-    track(
-      view.showBriefly
-        ? "verdict-charge-briefly"
-        : v === "worth"
-          ? "verdict-charge-it"
-          : v === "gas"
-            ? "verdict-use-gas"
-            : "verdict-toss-up",
-    );
-  }
+  // track() is impure, so it stays out of cardFor. Which verdict isn't sent:
+  // one visit shows several as the numbers change, so the counts overlapped.
+  if (view.counted) track("verdict-shown");
 
   card.dataset.verdict = view.verdict;
   headline.textContent = view.headline;
@@ -875,10 +863,7 @@ function askReset() {
 
   // The same fallback as askRemoveCar. No re-read: the reset empties the store anyway.
   if (typeof dlg.showModal !== "function") {
-    if (!window.confirm(question)) {
-      trackWhenReady("reset-kept");
-      return;
-    }
+    if (!window.confirm(question)) return;
     resetEverything();
     return;
   }
@@ -2017,13 +2002,12 @@ function attachEvents() {
   });
 
   // --- Resetting everything ---
-  // As with removing a car, the dialog's close answers. "Kept" is counted to
-  // gauge demand for a charger-only clear. No click listener, so no backdrop dismiss.
+  // As with removing a car, the dialog's close answers. No click listener, so
+  // no backdrop dismiss.
   $("resetBtn").addEventListener("click", askReset);
 
   $("resetDialog").addEventListener("close", (e) => {
     if (e.target.returnValue === "reset") resetEverything();
-    else trackWhenReady("reset-kept");
   });
 }
 

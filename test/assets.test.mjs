@@ -559,8 +559,8 @@ test("source guard: the switch a removal performs is not counted as a user switc
 test("source guard: the saved-cars and reset events are all still sent", () => {
   // A positive match, unlike the bans above, because here the literal IS the
   // metric: a renamed event is not a broken test, it is a series that stops in
-  // GoatCounter and a new one that starts with no history. The reset pair is
-  // read as a ratio, kept against reset, so losing either one loses both.
+  // GoatCounter and a new one that starts with no history. (reset-kept was
+  // retired on purpose: New charger answered the question it asked.)
   const src = stripComments(read("../js/main.js"));
   const names = [
     "cars-added",
@@ -569,7 +569,6 @@ test("source guard: the saved-cars and reset events are all still sent", () => {
     "cars-switched",
     "storage-refused",
     "reset-everything",
-    "reset-kept",
   ];
   for (const name of names) {
     assert.ok(src.includes(`"${name}"`), `${name} is no longer sent from main.js, so its series stops in GoatCounter`);
