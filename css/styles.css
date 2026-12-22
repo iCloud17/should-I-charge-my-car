@@ -2377,6 +2377,43 @@ dialog:not([open]) {
   height: max(100% + 8px, 48px);
   transform: translate(-50%, -50%);
 }
+/* The charger whose card was opened: bigger, standing on a point at its
+   place, and named, as map apps mark a chosen place. The point shares the
+   pin's own fill and edge, in either theme. */
+.map-pin-wrap > .map-pin--chosen {
+  padding: 6px 11px;
+  font-size: 15px;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.map-pin--chosen::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border: inherit;
+  border-top: 0;
+  border-left: 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+.map-pin__name {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateY(-50%);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow:
+    0 0 2px var(--bg),
+    0 0 2px var(--bg),
+    0 0 3px var(--bg);
+}
 .map-pin small {
   display: block;
   font-size: 10.5px;
@@ -2878,6 +2915,11 @@ dialog:not([open]) {
 .map-filters__go {
   width: 100%;
   min-height: 48px;
+}
+/* The map stays clear around a charger's card, so its marked pin shows; a tap there closes the card. */
+#mapDetail::backdrop {
+  background: none;
+  backdrop-filter: none;
 }
 .map-detail__line {
   margin: 0 0 4px;

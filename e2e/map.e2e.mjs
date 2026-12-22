@@ -1037,6 +1037,37 @@ test("a busy ChargePoint raises its alarm", async () => {
   assert.ok((await counted(page)).includes("e-chargepoint-busy"), "the busy answer is counted");
 });
 
+// The charger whose card you open stays marked on the clear map, named, until you tap the map itself.
+test("the charger you open stays marked on the map", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const chosen = page.locator(".leaflet-marker-icon .map-pin--chosen");
+  assert.equal(await chosen.count(), 0, "nothing is marked before a charger is opened");
+  await page.click('#mapList .map-row[data-key="chargepoint:20"]');
+  await page.locator("#mapDetail[open]").waitFor();
+  assert.equal(await chosen.count(), 1, "the opened charger's pin is marked");
+  assert.equal(await chosen.locator(".map-pin__name").textContent(), "GARAGE", "and named");
+  assert.match(
+    await page.getAttribute('.leaflet-marker-icon[data-key="chargepoint:20"]', "aria-label"),
+    /selected/,
+    "a screen reader hears which one is chosen",
+  );
+  assert.equal(
+    await page.$eval("#mapDetail", (d) => getComputedStyle(d, "::backdrop").backgroundColor),
+    "rgba(0, 0, 0, 0)",
+    "the map around the card isn't dimmed",
+  );
+  const box = await page.locator("#mapBox").boundingBox();
+  await page.mouse.click(box.x + 20, box.y + 20);
+  await page.locator("#mapDetail[open]").waitFor({ state: "detached" });
+  assert.equal(await chosen.count(), 1, "a tap beside the card closes it and the pin stays marked");
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+  await page.waitForFunction(() => !document.querySelector(".map-pin--chosen"));
+});
+
 // A blue dot marks where the phone is; Show where I am brings the map back there and searches, and stays put if the phone can't say.
 test("the map shows where you are and brings you back", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });

@@ -93,6 +93,8 @@ let clusterLayer = null;
 // The blue dot where the phone last said it is.
 let you = null;
 let shownKey = null; // the charger in the details sheet
+// The charger last opened, marked on the map until another is, the map is tapped, or a new search.
+let chosenKey = null;
 let pinGroups = new Map(); // entry -> the entries sharing its pin
 // Each opening of the map, so a location or Leaflet arriving after a close does nothing.
 let openings = 0;
@@ -245,6 +247,12 @@ function makeMap() {
     offerSearch();
     render();
   });
+  // A tap on the map itself, not a pin, lets go of the chosen charger.
+  map.on("click", () => {
+    if (!chosenKey) return;
+    chosenKey = null;
+    render();
+  });
 }
 
 function locate(opening, failed = nowhere) {
@@ -372,6 +380,7 @@ async function search() {
   // A cluster's zoom can end after the map closed: nothing is sent then.
   if (!ready() || !$("mapView").open) return;
   stopRun();
+  chosenKey = null;
   $("mapSearchBtn").hidden = true;
   const c = map.getCenter();
   const center = { lat: c.lat, lon: c.lng };
@@ -723,6 +732,15 @@ function pinElement(entry, here = 1, shade = null) {
   return el;
 }
 
+// Bigger, standing on a point at its place and named, as a map app marks a chosen place.
+function markChosen(pin, station) {
+  pin.classList.add("map-pin--chosen");
+  const name = document.createElement("b");
+  name.className = "map-pin__name";
+  name.textContent = station.site;
+  pin.append(name);
+}
+
 function spoken(entry) {
   const s = entry.station;
   const pin = pinOf(entry);
@@ -749,17 +767,23 @@ function render(note = "") {
   if (out) drawTallies(around);
   const shown = out ? [] : around.filter((e) => shows(e, filters));
   const sites = mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank);
-  const shades = shadesOnScreen(sites.map((site) => site[0]));
+  // The chosen charger leads its pin, marked; the rest are led by their best.
+  const leadOf = (site) => site.find((e) => keyOf(e.station) === chosenKey) ?? site[0];
+  const shades = shadesOnScreen(sites.map(leadOf));
   for (const site of sites) {
     for (const e of site) pinGroups.set(e, site);
-    const best = site[0];
-    const label = `${spoken(best)}${site.length > 1 ? `, best of ${site.length} chargers here` : ""}`;
-    const icon = L.divIcon({
-      html: pinElement(best, site.length, shades.get(best)),
-      className: "map-pin-wrap",
-      iconSize: null,
+    const best = leadOf(site);
+    const chosen = keyOf(best.station) === chosenKey;
+    const label = `${spoken(best)}${chosen ? ", selected" : ""}${site.length > 1 ? `, ${best === site[0] ? "best" : "one"} of ${site.length} chargers here` : ""}`;
+    const pin = pinElement(best, site.length, shades.get(best));
+    if (chosen) markChosen(pin, best.station);
+    const icon = L.divIcon({ html: pin, className: "map-pin-wrap", iconSize: null });
+    const marker = L.marker([best.station.lat, best.station.lon], {
+      icon,
+      keyboard: true,
+      title: label,
+      zIndexOffset: chosen ? 1000 : 0,
     });
-    const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
     onActivate(marker, () => showDetails(best));
     marker.on("add", () => {
       const el = marker.getElement();
@@ -924,6 +948,10 @@ function drawClusters(clusters) {
 function showDetails(entry, { refresh = false } = {}) {
   if (!refresh) freshen();
   shownKey = keyOf(entry.station);
+  if (!refresh && chosenKey !== shownKey) {
+    chosenKey = shownKey;
+    render();
+  }
   const s = entry.station;
   $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
   const far = distanceText(kmFrom(entry), trip().units);
@@ -1302,6 +1330,12 @@ export function initMapView(options) {
   $("mapFilters").addEventListener("input", updateCounts);
   $("mapFilters").addEventListener("change", updateCounts);
   $("mapDetailClose").addEventListener("click", () => $("mapDetail").close());
+  // As in a map app, a tap on the map around the card closes it. Keys click their own target, never the dialog.
+  $("mapDetail").addEventListener("click", (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const outside = e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right;
+    if (e.target === e.currentTarget && outside) e.currentTarget.close();
+  });
   // Focus goes back to the charger's row or pin, which a redraw may have replaced.
   $("mapDetail").addEventListener("close", () => {
     const key = shownKey;
