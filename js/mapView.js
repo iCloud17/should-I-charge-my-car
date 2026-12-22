@@ -99,6 +99,8 @@ let findingPlace = false;
 // No second live check of a charger within a minute of its last lookup.
 const LIVE_WAIT_MS = 60000;
 let liveTimer = null;
+let judgedAt = 0;
+let freshTimer = null;
 // When each charger was last asked, by any lookup, whether it answered or not; kept past a new list.
 const askedAt = new Map();
 
@@ -142,6 +144,8 @@ function open() {
   $("mapView").showModal();
   // The car, gas price or stop may have changed since the map was last open.
   rejudge();
+  clearInterval(freshTimer);
+  freshTimer = setInterval(freshen, 60000);
   const ask = unagreed();
   if (ask.length) return showAsk(ask);
   start();
@@ -546,11 +550,26 @@ function spreadGroupPrice(entry) {
 
 // Everything judged again from what's kept: the car, gas price, stop or way
 // of paying changed. No request is sent.
-function rejudge() {
+function rejudge({ draw = true } = {}) {
+  judgedAt = Date.now();
   groups.clear();
   for (const e of entries.values()) if (e.info) judgeEntry(e);
   for (const e of entries.values()) if (e.info) spreadGroupPrice(e);
-  render();
+  if (draw) render();
+}
+
+// A verdict depends on the time (time-of-day prices, a fee's hours), so it's
+// judged again from what's kept, sending nothing, once a minute while the map
+// is on screen and before a sheet opens. Pins are redrawn only if one changed,
+// so a screen reader isn't read the same list every minute.
+function freshen() {
+  if (!$("mapView").open || document.hidden || Date.now() - judgedAt < 60000) return;
+  const pins = () => [...entries.values()].map((e) => pinOf(e).text).join("|");
+  const was = pins();
+  rejudge({ draw: false });
+  if (pins() !== was) render();
+  const shown = entries.get(shownKey);
+  if (shown && $("mapDetail").open) showDetails(shown, { refresh: true });
 }
 
 function askChoice(provider, choices) {
@@ -813,6 +832,7 @@ function drawClusters(clusters) {
 
 // `refresh`: a price arrived for the charger already shown, so redraw only.
 function showDetails(entry, { refresh = false } = {}) {
+  if (!refresh) freshen();
   shownKey = keyOf(entry.station);
   const s = entry.station;
   $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
@@ -1105,6 +1125,7 @@ function applyFilters() {
 
 function close() {
   openings += 1;
+  clearInterval(freshTimer);
   sheetLookups.abort();
   stopRun();
   if ($("mapDetail").open) $("mapDetail").close();
@@ -1193,6 +1214,7 @@ export function initMapView(options) {
     (elementFor(key, $("mapList")) ?? elementFor(key, $("mapBox")) ?? $("mapHead")).focus({ preventScroll: true });
   });
   $("mapStopBtn").addEventListener("click", stopSharing);
+  document.addEventListener("visibilitychange", freshen);
   $("mapLiveBtn")?.addEventListener("click", checkLive);
   $("mapInstallTipX")?.addEventListener("click", () => {
     closeInstallTip();

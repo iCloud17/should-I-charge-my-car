@@ -847,3 +847,35 @@ test("a lone toss-up a little cheaper than gas leans green", async () => {
   assert.match(pin.text, /≈ −\d%/, "the charger is a toss-up, a little cheaper than gas");
   assert.ok(pin.rgb[1] > pin.rgb[0], `its tint leans green, not cream or peach: rgb(${pin.rgb})`);
 });
+
+// A verdict that depends on the time is judged again as time passes, with nothing sent: a weekend fee comes into play late on Friday.
+test("verdicts follow the clock while the map stays open", async () => {
+  const parking = {
+    durationBasedTouFee: {
+      touFeeList: ["sat", "sun"].map((day) => ({ day, startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } })),
+      duration: 10800,
+    },
+  };
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await page.clock.setFixedTime(new Date("2026-12-25T18:00:00-08:00"));
+  const sent = await stubbed(ctx, [{ ...STATIONS[0], parking }]);
+  const lookups = () => sent.chargepoint.filter((u) => u.includes("station/info")).length;
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.match((await rows(page))[0], /worth it/, "Friday 6 PM: the charge ends well before the weekend fee");
+  const asked = lookups();
+
+  await page.clock.setFixedTime(new Date("2026-12-25T23:30:00-08:00"));
+  await page.locator("#mapList .map-row").first().click();
+  await page.locator("#mapDetailCard").waitFor({ state: "visible" });
+  assert.match(await text(page, "mapDetailCard"), /^Subtotal/, "at 11:30 PM the sheet no longer gives a verdict");
+  assert.doesNotMatch(await text(page, "mapDetailNote"), /doesn't apply/, "nor says the fee doesn't apply");
+  await page.click("#mapDetailClose");
+  assert.match((await rows(page))[0], /no verdict/, "and the list follows");
+
+  await page.clock.setFixedTime(new Date("2026-12-28T18:00:00-08:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.match((await rows(page))[0], /worth it/, "back on screen on Monday evening, it's worth it again");
+  assert.equal(lookups(), asked, "all from the price already looked up: nothing more is sent");
+});
