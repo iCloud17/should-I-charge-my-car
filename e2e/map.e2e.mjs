@@ -454,8 +454,8 @@ test("the map's key starts open and remembers being hidden", async () => {
   assert.equal(await isShown(page, "mapKeyBody"), true, "and opens again with one tap");
 });
 
-// The list's sort is Best of both at first, can be changed, and stays changed.
-test("the list sorts best of both first, and remembers another sort", async () => {
+// The list's sort is Recommended at first, can be changed, and stays changed.
+test("the list sorts by recommended first, and remembers another sort", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });
   await stubbed(ctx, [
     { id: 51, name2: "CHEAP FAR", lat: 37.337, rate: 0.05, address1: "9 Far St" },
@@ -466,7 +466,7 @@ test("the list sorts best of both first, and remembers another sort", async () =
   await settled(page);
   const names = async () => (await rows(page)).map((r) => (r.includes("CHEAP FAR") ? "far" : "near"));
   assert.deepEqual(await names(), ["near", "far"], "each wins on something, so both lead, nearest first");
-  assert.equal(await page.inputValue("#mapSort"), "best", "Best of both is the first sort");
+  assert.equal(await page.inputValue("#mapSort"), "best", "Recommended is the first sort");
   await page.selectOption("#mapSort", "cheapest");
   assert.deepEqual(await names(), ["far", "near"], "Cheapest puts the cheaper one first");
   await page.reload({ waitUntil: "networkidle" });
@@ -935,7 +935,7 @@ test("Reset everything clears the map's filter and sort", async () => {
     "no filter is shown as on",
   );
   assert.equal(await isShown(page, "mapChips"), false, "no chip is left");
-  assert.equal(await page.inputValue("#mapSort"), "best", "the sort is back to Best of both");
+  assert.equal(await page.inputValue("#mapSort"), "best", "the sort is back to Recommended");
 });
 
 // A time-of-day price saved in winter is read on the charger's summer clock once the clocks have moved forward.

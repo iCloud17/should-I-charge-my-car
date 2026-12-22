@@ -38,7 +38,7 @@ export function cleanFilters(raw) {
   };
 }
 
-// The list's order. "best": best of both, the worth-it chargers that nothing
+// The list's order. "best": Recommended, the worth-it chargers that nothing
 // beats on both price and distance, nearest first, then the other worth-it
 // ones, then toss-ups, then the pricier ones, each nearest first; "cheapest";
 // "closest". `rankOf` is how much cheaper than gas (-Infinity: no price),

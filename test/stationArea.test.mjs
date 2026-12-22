@@ -487,8 +487,8 @@ test("a charger's facts come from its price lookup, with the map's live ones fil
   assert.equal(mergeFacts(null, fromMap), fromMap, "a charger not looked up says what its map says");
 });
 
-// Best of both lists first the worth-it ones nothing beats on both price and distance, then the rest of them, toss-ups, then pricier, each nearest first; the other sorts do one each.
-test("the list sorts by best of both, cheapest or closest", () => {
+// Recommended lists first the worth-it ones nothing beats on both price and distance, then the rest of them, toss-ups, then pricier, each nearest first; the other sorts do one each.
+test("the list sorts by recommended, cheapest or closest", () => {
   const r = (id, pct, km) => ({ id, pct, km });
   const rows = [
     r("free5mi", 100, 5),
@@ -571,7 +571,7 @@ test("the list sorts by best of both, cheapest or closest", () => {
     ],
     "nearest first, priced or not",
   );
-  assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Best of both");
+  assert.equal(cleanFilters({ sort: "random" }).sort, "best", "an unknown sort is Recommended");
 });
 
 // A charger with a parking fee, judged at `at`; `more`: anything else its info says (time zone, shared power).
