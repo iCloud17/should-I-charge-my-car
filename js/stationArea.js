@@ -293,7 +293,7 @@ export function pinOf(entry) {
   const pct = (n) => `${Math.round(Math.abs(n))}%`;
   if (j.short) {
     return {
-      tone: "close",
+      tone: "short",
       text: `\u23f1 ${j.short.pct}%`,
       sub: minutes(j.short.min),
       say: `worth it for a ${minutes(j.short.min)} stop, ${j.short.pct}% cheaper than gas`,
@@ -358,42 +358,61 @@ export function spreadShades(values, full = 20) {
   return values.map((v) => 0.5 + ((v - lo) / spread - 0.5) * squeeze);
 }
 
-// Each color's gradient as OKLCH stops [at, L, C, H]: pale, the shade where
-// the text turns white (both black and white pass 4.5:1 there), the pin's
-// usual color in the middle, and dark.
+// One price scale, palest in the middle (about what gas costs) and deeper
+// toward each end, as OKLCH stops [at, L, C, H]. Greens are solid: light,
+// the shade where the text turns white (both black and white pass 4.5:1
+// there), the usual green, and dark; their light end stays clear of the
+// pale middle. Toss-ups are that middle, leaning peach when pricier and
+// green when cheaper; reds are tints that deepen as they get pricier. Both
+// keep dark text, and have dim versions (DIM) for the dark map, where a pale
+// pin would glow.
 const TEXT_TURNS = 0.3;
 const RAMPS = {
   worth: [
-    [0, 0.92, 0.06, 150.1],
+    [0, 0.8, 0.09, 150.1],
     [TEXT_TURNS, 0.5514, 0.1234, 150.1],
     [0.5, 0.5273, 0.1371, 150.1],
     [1, 0.36, 0.1028, 150.1],
   ],
   close: [
-    [0, 0.92, 0.06, 49],
-    [TEXT_TURNS, 0.5751, 0.131, 49],
-    [0.5, 0.5553, 0.1455, 49],
-    [1, 0.36, 0.1091, 49],
+    [0, 0.93, 0.05, 60],
+    [0.5, 0.95, 0.035, 95],
+    [1, 0.93, 0.05, 125],
   ],
   gas: [
-    [0, 0.92, 0.06, 27.3],
-    [TEXT_TURNS, 0.5868, 0.1936, 27.3],
-    [0.5, 0.5771, 0.2152, 27.3],
-    [1, 0.36, 0.1614, 27.3],
+    [0, 0.9, 0.06, 27.3],
+    [1, 0.75, 0.14, 27.3],
+  ],
+};
+const DIM = {
+  close: [
+    [0, 0.31, 0.03, 60],
+    [0.5, 0.31, 0.03, 95],
+    [1, 0.31, 0.03, 125],
+  ],
+  gas: [
+    [0, 0.27, 0.045, 27.3],
+    [1, 0.36, 0.12, 27.3],
   ],
 };
 
-// A pin's fill and text color at `t` along its color's gradient.
+// A pin's fill and text color at `t` along its color's gradient; a tinted
+// color also gives its dark-map fill and text (dimFill, dimText).
 export function shadeOf(tone, t) {
-  const stops = RAMPS[tone];
+  const [L, C, H] = along(RAMPS[tone], t);
+  if (!DIM[tone]) return { fill: oklchHex(L, C, H), text: t >= TEXT_TURNS ? "#fff" : "#000" };
+  const dim = along(DIM[tone], t);
+  return { fill: oklchHex(L, C, H), text: "#000", dimFill: oklchHex(...dim), dimText: oklchHex(0.91, 0.05, dim[2]) };
+}
+
+function along(stops, t) {
   const i = Math.max(
     1,
     stops.findIndex(([at]) => at >= t),
   );
   const [a, b] = [stops[i - 1], stops[i]];
   const u = (t - a[0]) / (b[0] - a[0]);
-  const [L, C, H] = [1, 2, 3].map((k) => a[k] + (b[k] - a[k]) * u);
-  return { fill: oklchHex(L, C, H), text: t >= TEXT_TURNS ? "#fff" : "#000" };
+  return [1, 2, 3].map((k) => a[k] + (b[k] - a[k]) * u);
 }
 
 // OKLCH to an sRGB hex color (Björn Ottosson's OKLab matrices).

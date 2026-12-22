@@ -593,9 +593,14 @@ function pinElement(entry, here = 1, shade = null) {
   const pin = pinOf(entry);
   const el = document.createElement("span");
   el.className = `map-pin map-pin--${pin.tone}${entry.station.limited ? " map-pin--limited" : ""}`;
+  // The theme picks between the light and the dark-map colors (styles.css).
   if (shade) {
     el.style.setProperty("--pin", shade.fill);
-    el.style.color = shade.text;
+    el.style.setProperty("--ink", shade.text);
+    if (shade.dimFill) {
+      el.style.setProperty("--pin-dim", shade.dimFill);
+      el.style.setProperty("--ink-dim", shade.dimText);
+    }
   }
   el.textContent = pin.text;
   if (pin.sub) {
@@ -697,8 +702,8 @@ function onActivate(marker, act) {
   });
 }
 
-// Each color's pins on screen, shaded by how they compare: greens and ambers
-// darker the cheaper, reds darker the pricier.
+// Each color's pins on screen, shaded by how they compare: greens darker the
+// cheaper, toss-ups greener the cheaper, reds deeper the pricier.
 function shadesOnScreen(pins) {
   const view = map.getBounds();
   const shades = new Map();

@@ -114,7 +114,7 @@ test("a short stop that pays is its own pin", () => {
   const j = judge(hourly, AC, trip);
   assert.ok(j.short, "a stop at two hours should be offered when the full charge isn't worth it");
   const pin = pinOf({ judged: j });
-  assert.equal(pin.tone, "close", "a short stop is amber, not a full-charge win");
+  assert.equal(pin.tone, "short", "a short stop is the light green of a small win, not a full-charge one");
   assert.match(pin.text, /⏱/, "the pin says it is a short stop, not by color alone");
   assert.match(pin.sub, /min|hr/, "the pin says how long the stop is");
   assert.equal(
@@ -384,33 +384,62 @@ test("pins of one color are shaded by how they compare, gaps in proportion", () 
   assert.deepEqual(spreadShades([40]), [0.5], "one pin keeps the color's usual shade");
   assert.deepEqual(spreadShades([12, 12]), [0.5, 0.5], "equal pins share the usual shade");
   assert.equal(shadeOf("worth", 0.5).fill, "#15803d", "the middle is today's green");
-  assert.equal(shadeOf("gas", 0.5).fill, "#dc2626", "and today's red");
 });
 
-// Every shade of every color keeps its text readable: at least 4.5:1, white on the dark end, black on the pale.
+// Relative luminance and contrast, as WCAG measures them.
+const lum = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+const full = (text) => (text === "#fff" ? "#ffffff" : text === "#000" ? "#000000" : text);
+const steps = Array.from({ length: 101 }, (_, i) => i / 100);
+
+// Every shade of every color keeps its text readable, on the light map and the dark one: at least 4.5:1.
 test("every pin shade keeps its text at 4.5:1 or more", () => {
-  const lum = (hex) => {
-    const [r, g, b] = [1, 3, 5].map((i) => {
-      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
-      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
   for (const tone of ["worth", "close", "gas"]) {
-    let last = Infinity;
-    for (let i = 0; i <= 100; i += 1) {
-      const { fill, text } = shadeOf(tone, i / 100);
-      const full = text === "#fff" ? "#ffffff" : "#000000";
-      assert.ok(
-        ratio(fill, full) >= 4.5,
-        `${tone} at ${i / 100}: ${fill} with ${text} is ${ratio(fill, full).toFixed(2)}:1`,
-      );
-      // 0.002: 8-bit rounding can lift one step a hair, far below what an eye sees.
-      assert.ok(lum(fill) <= last + 0.002, `${tone} gets darker, never noticeably lighter, along its gradient`);
-      last = lum(fill);
+    for (const t of steps) {
+      const s = shadeOf(tone, t);
+      assert.ok(ratio(s.fill, full(s.text)) >= 4.5, `${tone} at ${t}: ${s.fill} with ${s.text} is too faint`);
+      if (s.dimFill)
+        assert.ok(
+          ratio(s.dimFill, s.dimText) >= 4.5,
+          `${tone} at ${t} on the dark map: ${s.dimFill} with ${s.dimText}`,
+        );
     }
   }
+});
+
+// One price scale: greens darken as they get cheaper, reds deepen as they get pricier, toss-ups are the pale middle.
+test("the pins make one scale, palest at the price of gas", () => {
+  for (const tone of ["worth", "gas"]) {
+    let last = Infinity;
+    for (const t of steps) {
+      // 0.002: 8-bit rounding can lift one step a hair, far below what an eye sees.
+      assert.ok(
+        lum(shadeOf(tone, t).fill) <= last + 0.002,
+        `${tone} gets darker, never noticeably lighter, along its scale`,
+      );
+      last = lum(shadeOf(tone, t).fill);
+    }
+  }
+  const middle = Math.min(...steps.map((t) => lum(shadeOf("close", t).fill)));
+  assert.ok(middle > lum(shadeOf("worth", 0).fill), "every toss-up is paler than the palest green");
+  assert.ok(middle > lum(shadeOf("gas", 0).fill), "and than the palest red");
+  const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const [cheapR, cheapG] = rgb(shadeOf("close", 1).fill);
+  const [dearR, dearG] = rgb(shadeOf("close", 0).fill);
+  assert.ok(cheapG > cheapR, "a toss-up leaning cheaper has a hint of green");
+  assert.ok(dearR > dearG, "one leaning pricier, a hint of peach");
+  for (const tone of ["close", "gas"])
+    for (const t of steps)
+      assert.ok(
+        lum(shadeOf(tone, t).dimFill) < lum("#15803d"),
+        `on the dark map a ${tone} pin stays dimmer than a green one, never glowing past it`,
+      );
 });
 
 // The charger's sheet says what it is in a few lines, and leaves out what isn't known.

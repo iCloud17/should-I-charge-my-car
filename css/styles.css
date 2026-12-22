@@ -2161,9 +2161,11 @@ dialog:not([open]) {
 }
 
 /* --- The charger map (mapView.js) ------------------------------------------------
-   Full screen over the calculator. Pins keep the light theme's verdict colors
-   in both themes, with a white ring and a dark hairline, so each reads against
-   any map color (3:1 or more); the symbol and number say the same as the color. */
+   Full screen over the calculator. Pins follow one price scale (stationArea.js):
+   greens solid in both themes, with a white ring and a dark hairline, so each
+   reads against any map color (3:1 or more); toss-ups, reds and grays quieter
+   tints with a colored edge, dim on the dark map. The symbol and number say
+   the same as the color. */
 .map-open {
   width: 100%;
   margin-top: 8px;
@@ -2346,12 +2348,13 @@ dialog:not([open]) {
 }
 .map-pin {
   --pin: #64748b;
+  --ink: #fff;
   position: relative;
   display: inline-block;
   padding: 3px 8px;
   border-radius: 12px;
   background: var(--pin);
-  color: #fff;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
@@ -2382,11 +2385,52 @@ dialog:not([open]) {
 .map-pin--worth {
   --pin: #15803d;
 }
+/* Worth it for a short stop: the light end of the greens. */
+.map-pin--short {
+  --pin: #94cf9f;
+  --ink: #000;
+}
+/* The quieter tints; these are the middle shades, for the list and the key. */
+.map-pin--close,
+.map-pin--gas,
+.map-pin--none {
+  --ink: #000;
+  padding: 1.5px 6.5px;
+  border: 1.5px solid var(--edge);
+  box-shadow: none;
+}
 .map-pin--close {
-  --pin: #b45309;
+  --pin: #f6efd5;
+  --pin-dim: #35301f;
+  --ink-dim: #ebe2bc;
+  --edge: #b45309;
 }
 .map-pin--gas {
-  --pin: #dc2626;
+  --pin: #ffada2;
+  --pin-dim: #541d19;
+  --ink-dim: #ffd5cf;
+  --edge: #dc2626;
+}
+.map-pin--none {
+  --pin: #eef1f5;
+  --ink: #334155;
+  --pin-dim: #262b33;
+  --ink-dim: #cbd5e1;
+  --edge: #64748b;
+}
+:root[data-theme="dark"] .map-pin--close,
+:root[data-theme="dark"] .map-pin--gas,
+:root[data-theme="dark"] .map-pin--none {
+  background: var(--pin-dim);
+  color: var(--ink-dim);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .map-pin--close,
+  :root:not([data-theme]) .map-pin--gas,
+  :root:not([data-theme]) .map-pin--none {
+    background: var(--pin-dim);
+    color: var(--ink-dim);
+  }
 }
 .map-cluster {
   display: grid;

@@ -782,3 +782,48 @@ test("the map opens on every charger and shows which filters hide some", async (
     "focus moves to the filter button",
   );
 });
+
+// Pins that aren't worth it are pale tints on the light map and dim on the dark one, so they never outshine the greens.
+test("quieter pins follow the theme; greens stay solid", async () => {
+  const colors = async (themeMode) => {
+    const prefs = { carId: "toyota-rav4-prime-4wd-2024", gasPrice: 4.59, themeMode };
+    const { ctx, page } = await app.open({ storage: { "sicc.prefs.v1": JSON.stringify(prefs) } });
+    await stubbed(ctx, [...STATIONS, { id: 21, name2: "DEAREST", lat: 37.3335, rate: 1.2, address1: "7 Far St" }]);
+    await page.click("#mapOpenBtn");
+    await page.click("#mapAskYes");
+    await settled(page);
+    return page.evaluate(() => {
+      const lum = (css) => {
+        const [r, g, b] = css.match(/\d+/g).map((n) => {
+          const c = Number(n) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const of = (sel) => {
+        const s = getComputedStyle(document.querySelector(sel));
+        const [r, g] = s.backgroundColor.match(/\d+/g).map(Number);
+        return { fill: lum(s.backgroundColor), text: lum(s.color), redness: r - g };
+      };
+      return {
+        red: of('[data-key="chargepoint:20"] .map-pin'),
+        dearest: of('[data-key="chargepoint:21"] .map-pin'),
+        green: of(".leaflet-marker-icon .map-pin--worth"),
+        keyTossUp: of("#mapKeyBody .map-pin--close"),
+      };
+    });
+  };
+  const light = await colors("light");
+  assert.ok(light.red.fill > 0.4 && light.red.text < 0.05, "on the light map a red pin is a pale tint with dark text");
+  assert.ok(light.dearest.fill < light.red.fill, "the pricier red is a deeper tint");
+  assert.ok(light.keyTossUp.fill > 0.7, "and the key's toss-up is the pale middle");
+  const dark = await colors("dark");
+  assert.ok(
+    dark.red.fill < 0.05 && dark.red.text > 0.5,
+    "on the dark map it's dim with light text, so it doesn't glow",
+  );
+  assert.ok(dark.dearest.redness > dark.red.redness, "the pricier one still deepens there, by its own shade");
+  assert.ok(dark.keyTossUp.fill < 0.05, "and so is the key's toss-up");
+  assert.equal(dark.green.fill, light.green.fill, "a green pin is the same solid green in both");
+  assert.ok(dark.green.fill > dark.red.fill, "and stands out more than a red one on the dark map");
+});
