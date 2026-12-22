@@ -61,8 +61,10 @@ const PER_SEARCH = 100;
 // A charger its network's map marks free, shown free until its price is checked.
 const FREE_GUESS = { state: "ok", verdict: "worth", savingsPct: 100, free: true, short: null };
 const START_ZOOM = 16;
-// Below this zoom, pins give way to a count per area.
-const BUBBLES_BELOW = 14;
+// Below this zoom, pins give way to a count per area and no price is looked up.
+// A phone's narrow map shows about as much ground at 13 as a laptop's at 14.
+const bubblesBelow = () => (map.getSize().x < 600 ? 13 : 14);
+const zoomedOut = () => map.getZoom() < bubblesBelow();
 const NORTH_AMERICA = [45, -100];
 const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 };
 const LOCATE_ICON =
@@ -468,7 +470,7 @@ const unitOf = (s) => {
 async function price(stations, center, budget, note = "") {
   const mine = run;
   // Zoomed out, where pins give way to counts, no prices are looked up.
-  if (map.getZoom() < BUBBLES_BELOW) {
+  if (zoomedOut()) {
     say(`Zoom in to check prices.${note}`);
     return render(note);
   }
@@ -493,7 +495,7 @@ async function price(stations, center, budget, note = "") {
         mineOnly,
         async (s) => {
           // Zoomed out meanwhile: the rest wait for a search closer in.
-          if (map.getZoom() < BUBBLES_BELOW) return say(`Zoom in to check prices.${note}`);
+          if (zoomedOut()) return say(`Zoom in to check prices.${note}`);
           await lookUp(entries.get(keyOf(s)), mine.controller.signal);
           done += 1;
           if (run === mine) progress();
@@ -722,12 +724,12 @@ function render(note = "") {
   pinLayer.clearLayers();
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
-  const zoomedOut = map.getZoom() < BUBBLES_BELOW;
+  const out = zoomedOut();
   // Only what's on or near the screen is drawn: earlier searches can leave thousands.
   const near = map.getBounds().pad(0.5);
   const around = [...entries.values()].filter((e) => near.contains([e.station.lat, e.station.lon]));
-  if (zoomedOut) drawTallies(around);
-  const shown = zoomedOut ? [] : around.filter((e) => shows(e, filters));
+  if (out) drawTallies(around);
+  const shown = out ? [] : around.filter((e) => shows(e, filters));
   const sites = mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank);
   const shades = shadesOnScreen(sites.map((site) => site[0]));
   for (const site of sites) {
@@ -752,7 +754,7 @@ function render(note = "") {
   $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
-  $("mapMoreBtn").hidden = !unchecked || !run || pricing || zoomedOut;
+  $("mapMoreBtn").hidden = !unchecked || !run || pricing || out;
   $("mapShowAllBtn").hidden = filters.show === "all";
   paintInstallTip();
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });

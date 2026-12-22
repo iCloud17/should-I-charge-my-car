@@ -83,6 +83,8 @@ async function stubbed(ctx, stations = STATIONS) {
   await ctx.setGeolocation(AT);
   await ctx.route("https://tile.openstreetmap.org/**", (route) => {
     sent.tiles += 1;
+    // The zoom of the last tile asked for: the map's zoom once it settles.
+    sent.z = Number(route.request().url().split("/").at(-3));
     return route.fulfill({ contentType: "image/png", body: TILE });
   });
   await ctx.route("https://mc-*.chargepoint.com/**", async (route) => {
@@ -111,7 +113,7 @@ const settled = (page) =>
     { timeout: 10000 },
   );
 
-// Counts per area replace the pins below zoom 14.
+// Counts per area replace the pins below zoom 14, or 13 on a phone.
 const tallied = async (page) => Boolean(await page.$(".map-cluster[class*='map-tally']"));
 // Clicks a zoom button until `there` holds; a click mid-animation can be dropped, so it's repeated.
 async function zoomUntil(page, button, there) {
@@ -248,8 +250,8 @@ test("zoomed out, the map counts the chargers worth it in each area", async () =
   await page.click("#mapOpenBtn");
   await page.click("#mapAskYes");
   await settled(page);
-  // One step at a time: a click during the zoom animation is dropped.
-  for (const z of [15, 14, 13]) {
+  // One step at a time: a click during the zoom animation is dropped. A phone counts from 12.
+  for (const z of [15, 14, 13, 12]) {
     await page.click(".leaflet-control-zoom-out");
     await page.waitForFunction(
       (z) =>
@@ -995,6 +997,23 @@ test("zoomed out, a search checks no prices until zoomed in", async () => {
   await page.click("#mapSearchBtn");
   await priced;
   assert.ok(lookups() > before, "back at street level, it is");
+});
+
+// A phone's narrow map checks prices one zoom step further out than a laptop's, over about as much ground.
+test("a phone checks prices one zoom step further out than a laptop", async () => {
+  for (const [width, counts] of [
+    [420, 12],
+    [1200, 13],
+  ]) {
+    const { ctx, page } = await app.open({ storage: STORAGE });
+    await page.setViewportSize({ width, height: 900 });
+    const sent = await stubbed(ctx);
+    await page.click("#mapOpenBtn");
+    await page.click("#mapAskYes");
+    await settled(page);
+    await zoomUntil(page, ".leaflet-control-zoom-out", () => tallied(page));
+    assert.equal(sent.z, counts, `a ${width} px wide page shows counts, not prices, from zoom ${counts}`);
+  }
 });
 
 // A blue dot marks where the phone is; Show where I am brings the map back there and searches, and stays put if the phone can't say.
