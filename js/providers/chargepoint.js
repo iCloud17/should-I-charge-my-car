@@ -697,21 +697,23 @@ function touWindows(list) {
 // so a free window there isn't paid.
 function paidHours(list) {
   const allDay = (e) => e.startTime === 0 && (e.endTime === 0 || e.endTime === 86400);
+  const mine = (day) => list.filter((e) => e.day === day || e.day === "alldays");
+  const clocksOf = (day) =>
+    mine(day)
+      .filter((e) => !allDay(e))
+      .map((e) => [e.startTime / 60, e.endTime / 60, amountOf(e.fee) > 0]);
   return DAYS.flatMap((day, d) => {
-    const mine = list.filter((e) => e.day === day || e.day === "alldays");
-    const clocks = mine.filter((e) => !allDay(e)).map((e) => [e.startTime / 60, e.endTime / 60, amountOf(e.fee) > 0]);
+    const clocks = clocksOf(day);
     const paid = clocks.filter(([, , fee]) => fee).map(([from, to]) => [d, from, to]);
-    if (!mine.some((e) => allDay(e) && amountOf(e.fee) > 0)) return paid;
-    if (!clocks.length) return [...paid, [d, 0, 0]];
-    // The paid rest of the day: the gaps between the clock windows.
-    const spans = clocks.flatMap(([from, to]) =>
-      to > from
-        ? [[from, to]]
-        : [
-            [from, 1440],
-            [0, to],
-          ],
-    );
+    if (!mine(day).some((e) => allDay(e) && amountOf(e.fee) > 0)) return paid;
+    // The paid rest of the day: the gaps between this day's windows and the
+    // morning end of yesterday's that ran past midnight.
+    const spans = [
+      ...clocks.map(([from, to]) => [from, to > from ? to : 1440]),
+      ...clocksOf(DAYS[(d + 6) % 7])
+        .filter(([from, to]) => to > 0 && to <= from)
+        .map(([, to]) => [0, to]),
+    ];
     let reach = 0;
     for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
       if (from > reach) paid.push([d, reach, from]);

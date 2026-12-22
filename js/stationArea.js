@@ -261,7 +261,7 @@ const none = (reason) => ({ state: "none", reason });
 // hour's margin each side; drop it once a summer answer is seen.
 function touches(paidHours, timeZone, at, minutes) {
   const zone = /^GMT([+-])(\d{1,2}):(\d{2})$/.exec(timeZone ?? "");
-  if (!zone || !(minutes > 0)) return true;
+  if (!zone || zone[2] > 14 || zone[3] > 59 || !(minutes > 0)) return true;
   const local = new Date(at + (zone[1] === "-" ? -1 : 1) * (zone[2] * 60 + Number(zone[3])) * 60000);
   const start = ((local.getUTCDay() + 6) % 7) * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
   return paidHours.some(([day, from, to]) => {

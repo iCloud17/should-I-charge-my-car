@@ -640,3 +640,28 @@ test("a fee charged at other times than a free window is left out inside it", ()
     "a charge at 4:30 PM runs into the paid evening, so no verdict",
   );
 });
+
+// A free window that runs past midnight is free into the next morning, not the morning of the day it starts.
+test("a free window past midnight frees the next morning", () => {
+  const overnight = {
+    touFeeList: [
+      { day: "alldays", startTime: 0, endTime: 0, fee: { amount: 3, unit: "HOUR" } },
+      { day: "mon", startTime: 22 * 3600, endTime: 6 * 3600, fee: { amount: 0, unit: "HOUR" } },
+    ],
+  };
+  assert.equal(
+    timedFee(overnight, PST(2026, 12, 22, 2, 0)).state,
+    "ok",
+    "Tuesday 2 AM is inside Monday night's free window",
+  );
+  assert.equal(
+    timedFee(overnight, PST(2026, 12, 21, 2, 0)).state,
+    "none",
+    "Monday 2 AM isn't: it's paid, so no verdict",
+  );
+  assert.equal(
+    timedFee(WEEKEND, PST(2026, 12, 21, 15, 46), { timeZone: "GMT-99:99" }).state,
+    "none",
+    "a clock no place has can't be read, so the fee is kept",
+  );
+});
