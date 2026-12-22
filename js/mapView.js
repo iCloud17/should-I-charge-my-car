@@ -292,7 +292,7 @@ function nowhere() {
   forgetYou();
   map.setView(NORTH_AMERICA, 4, { animate: false });
   say(
-    "Your location didn't come through. Find a place above, or move the map to where you want to charge, then tap Search here.",
+    "Your location didn't come through. Find a place above, or move the map to where you want to charge, then tap Zoom in to check prices.",
   );
   $("mapSearchBtn").hidden = false;
 }
@@ -330,11 +330,24 @@ async function findPlace(event) {
 }
 
 // "Search here" appears once the map shows a different place than was searched.
+// Zoomed out, where no price is checked, it says so and zooms in (searchHere).
 function offerSearch() {
-  if (!searchedAt) return;
+  const btn = $("mapSearchBtn");
+  const out = zoomedOut();
+  btn.textContent = out ? "Zoom in to check prices" : "Search here";
+  if (out) btn.hidden = false;
+  if (out || !searchedAt) return;
   const c = map.getCenter();
   const moved = kmBetween(searchedAt, { lat: c.lat, lon: c.lng }) > 0.3 || map.getZoom() !== searchedAt.zoom;
-  $("mapSearchBtn").hidden = !moved;
+  btn.hidden = !moved;
+}
+
+function searchHere() {
+  if (!zoomedOut()) return search();
+  track("map-zoom-in");
+  // Listened for first: a jump that doesn't animate ends inside setZoom.
+  map.once("moveend", search);
+  map.setZoom(bubblesBelow(), { animate: !reduceMotion() });
 }
 
 // --- Searching and pricing ---------------------------------------------------------
@@ -1265,7 +1278,7 @@ export function initMapView(options) {
     if (!$("mapDetail").open && !$("mapFilters").open) close();
   });
   $("mapView").addEventListener("close", stopRun);
-  $("mapSearchBtn").addEventListener("click", search);
+  $("mapSearchBtn").addEventListener("click", searchHere);
   $("mapPlaceForm").addEventListener("submit", findPlace);
   $("mapMoreBtn").addEventListener("click", () => {
     if (!run) return;

@@ -975,8 +975,8 @@ test("a time-of-day price saved in winter follows the clocks forward", async () 
   );
 });
 
-// Zoomed out, a search shows where chargers are but checks no prices; zoomed back in, it does.
-test("zoomed out, a search checks no prices until zoomed in", async () => {
+// Zoomed out, the map checks no prices and says so on the map; its button zooms in and checks them.
+test("zoomed out, the map offers to zoom in to check prices", async () => {
   const { ctx, page } = await app.open({ storage: STORAGE });
   const list = [...STATIONS];
   const sent = await stubbed(ctx, list);
@@ -987,16 +987,16 @@ test("zoomed out, a search checks no prices until zoomed in", async () => {
   const before = lookups();
   list.push({ id: 40, name2: "NEW 1", lat: 37.3345, rate: 0.1, address1: "5 New St" });
   await zoomUntil(page, ".leaflet-control-zoom-out", () => tallied(page));
-  await page.click("#mapSearchBtn");
-  await page.waitForFunction(() => /Zoom in to check prices/.test(document.querySelector("#mapStatus").textContent));
-  assert.equal(lookups(), before, "zoomed out, the new charger's price isn't looked up");
-  assert.equal(await isShown(page, "mapMoreBtn"), false, "nor offered as Check more prices");
+  assert.equal(await text(page, "mapSearchBtn"), "Zoom in to check prices", "the map says why there are no prices");
+  assert.equal(await isShown(page, "mapMoreBtn"), false, "and offers no Check more prices");
+  assert.equal(lookups(), before, "zoomed out, nothing is looked up");
 
-  await zoomUntil(page, ".leaflet-control-zoom-in", async () => !(await tallied(page)));
-  const priced = page.waitForResponse((r) => r.url().includes("station/info"), { timeout: 10000 });
+  const priced = page.waitForResponse((r) => r.url().includes("station/info?deviceId=40"), { timeout: 10000 });
   await page.click("#mapSearchBtn");
   await priced;
-  assert.ok(lookups() > before, "back at street level, it is");
+  assert.equal(await tallied(page), false, "one tap zooms in to the chargers' own pins");
+  assert.equal(await isShown(page, "mapSearchBtn"), false, "and searches there");
+  assert.ok((await counted(page)).includes("e-map-zoom-in"), "the tap is counted");
 });
 
 // A phone's narrow map checks prices one zoom step further out than a laptop's, over about as much ground.

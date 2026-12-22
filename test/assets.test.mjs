@@ -316,6 +316,7 @@ test("the nearby lookup and the map count only the events the README names", () 
       '"map-priced"',
       '"map-started"',
       '"map-tapped"',
+      '"map-zoom-in"',
     ],
     "mapView.js counts something README's Privacy doesn't say",
   );
