@@ -20,10 +20,8 @@ import {
   closeInstallTip,
   installTipClosed,
   loadFilters,
-  loadKeyOpen,
   notAgreed,
   saveFilters,
-  saveKeyOpen,
   stopMapConsent,
 } from "./mapPrefs.js";
 import * as priceCache from "./priceCache.js";
@@ -61,8 +59,10 @@ const PER_SEARCH = 100;
 // A charger its network's map marks free, shown free until its price is checked.
 const FREE_GUESS = { state: "ok", verdict: "worth", savingsPct: 100, free: true, short: null };
 const START_ZOOM = 16;
-// Below this zoom, pins give way to a count per area.
-const BUBBLES_BELOW = 14;
+// Below this zoom, pins give way to a count per area and no price is looked up.
+// A phone's narrow map shows about as much ground at 13 as a laptop's at 14.
+const bubblesBelow = () => (map.getSize().x < 600 ? 13 : 14);
+const zoomedOut = () => map.getZoom() < bubblesBelow();
 const NORTH_AMERICA = [45, -100];
 const LOCATION = { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 };
 const LOCATE_ICON =
@@ -91,6 +91,8 @@ let clusterLayer = null;
 // The blue dot where the phone last said it is.
 let you = null;
 let shownKey = null; // the charger in the details sheet
+// The charger last opened, marked on the map until another is, the map is tapped, or a new search.
+let chosenKey = null;
 let pinGroups = new Map(); // entry -> the entries sharing its pin
 // Each opening of the map, so a location or Leaflet arriving after a close does nothing.
 let openings = 0;
@@ -135,6 +137,8 @@ const isOpen = (opening) => opening === openings && $("mapView").open;
 const ready = () => Boolean(map?._loaded);
 const say = (text) => {
   $("mapStatus").textContent = text;
+  // The low sheet ends at the first charger, so a status line coming or going moves it.
+  if (stop === "low") placeSheet();
 };
 
 // --- Opening and agreeing ----------------------------------------------------------
@@ -182,6 +186,7 @@ function start() {
   track("map-started");
   $("mapAsk").hidden = true;
   $("mapBody").hidden = false;
+  placeSheet("low");
   if (navigator.onLine === false) return say("You're offline. The map needs a connection; the calculator still works.");
   say("Loading the map\u2026");
   const opening = openings;
@@ -212,9 +217,9 @@ function makeMap() {
     return;
   }
   map = L.map($("mapBox"), { zoomControl: false, attributionControl: false, zoomSnap: 1 });
-  L.control.zoom({ position: "topright" }).addTo(map);
-  // Back to where the phone is, and a search there; Leaflet stacks it under + and -.
-  const back = L.control({ position: "topright" });
+  // Back to where the phone is, and a search there; low on the right, in
+  // thumb's reach, under + and -, which Leaflet stacks above it, added later.
+  const back = L.control({ position: "bottomright" });
   back.onAdd = () => {
     const bar = L.DomUtil.create("div", "leaflet-bar");
     const btn = L.DomUtil.create("button", "map-locate", bar);
@@ -233,14 +238,27 @@ function makeMap() {
     return bar;
   };
   back.addTo(map);
-  L.control.attribution({ prefix: false }).addAttribution(ATTRIBUTION).addTo(map);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  L.control.attribution({ prefix: false, position: "bottomleft" }).addAttribution(ATTRIBUTION).addTo(map);
   L.tileLayer(TILES, { maxZoom: 19, className: "map-tiles" }).addTo(map);
   pinLayer = L.layerGroup().addTo(map);
   clusterLayer = L.layerGroup().addTo(map);
   // Pins merge by how close they look, and shade by what's on screen: both
-  // are worked out again when the map stops, never while it moves.
+  // are worked out again when the map stops, never while it moves. A pan that
+  // came to nothing still ends a move (Leaflet's panBy): redrawn, focus would
+  // go back to the same pin, whose pan-on-focus would end another, forever.
+  let stoppedAt = null;
   map.on("moveend", () => {
     offerSearch();
+    const at = `${map.getCenter()}|${map.getZoom()}`;
+    if (at === stoppedAt) return;
+    stoppedAt = at;
+    render();
+  });
+  // A tap on the map itself, not a pin, lets go of the chosen charger.
+  map.on("click", () => {
+    if (!chosenKey) return;
+    chosenKey = null;
     render();
   });
 }
@@ -290,7 +308,7 @@ function nowhere() {
   forgetYou();
   map.setView(NORTH_AMERICA, 4, { animate: false });
   say(
-    "Your location didn't come through. Find a place above, or move the map to where you want to charge, then tap Search here.",
+    "Your location didn't come through. Find a place above, or move the map to where you want to charge, then tap Zoom in to check prices.",
   );
   $("mapSearchBtn").hidden = false;
 }
@@ -328,11 +346,24 @@ async function findPlace(event) {
 }
 
 // "Search here" appears once the map shows a different place than was searched.
+// Zoomed out, where no price is checked, it says so and zooms in (searchHere).
 function offerSearch() {
-  if (!searchedAt) return;
+  const btn = $("mapSearchBtn");
+  const out = zoomedOut();
+  btn.textContent = out ? "Zoom in to check prices" : "Search here";
+  if (out) btn.hidden = false;
+  if (out || !searchedAt) return;
   const c = map.getCenter();
   const moved = kmBetween(searchedAt, { lat: c.lat, lon: c.lng }) > 0.3 || map.getZoom() !== searchedAt.zoom;
-  $("mapSearchBtn").hidden = !moved;
+  btn.hidden = !moved;
+}
+
+function searchHere() {
+  if (!zoomedOut()) return search();
+  track("map-zoom-in");
+  // Listened for first: a jump that doesn't animate ends inside setZoom.
+  map.once("moveend", search);
+  map.setZoom(bubblesBelow(), { animate: !reduceMotion() });
 }
 
 // --- Searching and pricing ---------------------------------------------------------
@@ -357,6 +388,7 @@ async function search() {
   // A cluster's zoom can end after the map closed: nothing is sent then.
   if (!ready() || !$("mapView").open) return;
   stopRun();
+  chosenKey = null;
   $("mapSearchBtn").hidden = true;
   const c = map.getCenter();
   const center = { lat: c.lat, lon: c.lng };
@@ -391,8 +423,10 @@ async function search() {
     ),
   );
   if (run !== mine) return;
-  // An alarm: its unofficial API may have changed (shortcut: one network, as in nearImport.js).
+  // Alarms: its unofficial API may have changed, or it is slowing this site down
+  // (shortcut: one network, as in nearImport.js).
   if (answers.some((a) => a.reason?.kind === "shape")) track("chargepoint-unreadable");
+  if (answers.some((a) => a.reason?.kind === "busy")) track("chargepoint-busy");
   const found = [];
   const clusters = [];
   let partial = false;
@@ -464,11 +498,11 @@ const unitOf = (s) => {
 };
 
 // Looks up to `budget` of `stations`, each network at its own pace; a busy
-// network stops only its own lookups.
+// network is waited out twice (runQueue), then stops only its own lookups.
 async function price(stations, center, budget, note = "") {
   const mine = run;
   // Zoomed out, where pins give way to counts, no prices are looked up.
-  if (map.getZoom() < BUBBLES_BELOW) {
+  if (zoomedOut()) {
     say(`Zoom in to check prices.${note}`);
     return render(note);
   }
@@ -493,7 +527,7 @@ async function price(stations, center, budget, note = "") {
         mineOnly,
         async (s) => {
           // Zoomed out meanwhile: the rest wait for a search closer in.
-          if (map.getZoom() < BUBBLES_BELOW) return say(`Zoom in to check prices.${note}`);
+          if (zoomedOut()) return say(`Zoom in to check prices.${note}`);
           await lookUp(entries.get(keyOf(s)), mine.controller.signal);
           done += 1;
           if (run === mine) progress();
@@ -548,7 +582,10 @@ async function fetchInfo(entry, signal) {
     if (!unagreed().length) priceCache.put(entry.provider, entry.station, entry.info);
   } catch (error) {
     looking.delete(key);
-    if (error?.kind === "busy") throw error;
+    if (error?.kind === "busy") {
+      track("chargepoint-busy");
+      throw error;
+    }
     if (error?.kind === "shape") track("chargepoint-unreadable");
     // A lookup stopped by a new search or a close didn't fail.
     if (!signal.aborted) entry.failed = true;
@@ -703,6 +740,15 @@ function pinElement(entry, here = 1, shade = null) {
   return el;
 }
 
+// Bigger, standing on a point at its place and named, as a map app marks a chosen place.
+function markChosen(pin, station) {
+  pin.classList.add("map-pin--chosen");
+  const name = document.createElement("b");
+  name.className = "map-pin__name";
+  name.textContent = station.site;
+  pin.append(name);
+}
+
 function spoken(entry) {
   const s = entry.station;
   const pin = pinOf(entry);
@@ -722,24 +768,30 @@ function render(note = "") {
   pinLayer.clearLayers();
   // Pins that would overlap share one, led by the best, so a garage isn't a pile.
   pinGroups = new Map();
-  const zoomedOut = map.getZoom() < BUBBLES_BELOW;
+  const out = zoomedOut();
   // Only what's on or near the screen is drawn: earlier searches can leave thousands.
   const near = map.getBounds().pad(0.5);
   const around = [...entries.values()].filter((e) => near.contains([e.station.lat, e.station.lon]));
-  if (zoomedOut) drawTallies(around);
-  const shown = zoomedOut ? [] : around.filter((e) => shows(e, filters));
+  if (out) drawTallies(around);
+  const shown = out ? [] : around.filter((e) => shows(e, filters));
   const sites = mergeNear(shown, (e) => map.latLngToLayerPoint([e.station.lat, e.station.lon]), rank);
-  const shades = shadesOnScreen(sites.map((site) => site[0]));
+  // The chosen charger leads its pin, marked; the rest are led by their best.
+  const leadOf = (site) => site.find((e) => keyOf(e.station) === chosenKey) ?? site[0];
+  const shades = shadesOnScreen(sites.map(leadOf));
   for (const site of sites) {
     for (const e of site) pinGroups.set(e, site);
-    const best = site[0];
-    const label = `${spoken(best)}${site.length > 1 ? `, best of ${site.length} chargers here` : ""}`;
-    const icon = L.divIcon({
-      html: pinElement(best, site.length, shades.get(best)),
-      className: "map-pin-wrap",
-      iconSize: null,
+    const best = leadOf(site);
+    const chosen = keyOf(best.station) === chosenKey;
+    const label = `${spoken(best)}${chosen ? ", selected" : ""}${site.length > 1 ? `, ${best === site[0] ? "best" : "one"} of ${site.length} chargers here` : ""}`;
+    const pin = pinElement(best, site.length, shades.get(best));
+    if (chosen) markChosen(pin, best.station);
+    const icon = L.divIcon({ html: pin, className: "map-pin-wrap", iconSize: null });
+    const marker = L.marker([best.station.lat, best.station.lon], {
+      icon,
+      keyboard: true,
+      title: label,
+      zIndexOffset: chosen ? 1000 : 0,
     });
-    const marker = L.marker([best.station.lat, best.station.lon], { icon, keyboard: true, title: label });
     onActivate(marker, () => showDetails(best));
     marker.on("add", () => {
       const el = marker.getElement();
@@ -749,12 +801,12 @@ function render(note = "") {
     pinLayer.addLayer(marker);
   }
   renderList();
-  $("mapFilterBtnText").textContent = `${filterName()} \u00b7 ${countText().split(" \u00b7 ")[0]}`;
   $("mapCount").textContent = countText() + note;
   const unchecked = visibleEntries().filter((e) => needOf(e.station) && !looking.has(keyOf(e.station))).length;
-  $("mapMoreBtn").hidden = !unchecked || !run || pricing || zoomedOut;
+  $("mapMoreBtn").hidden = !unchecked || !run || pricing || out;
   $("mapShowAllBtn").hidden = filters.show === "all";
   paintInstallTip();
+  if (stop === "low") placeSheet();
   if (focusKey && focusInList) elementFor(focusKey, $("mapList"))?.focus({ preventScroll: true });
   // A zoom swaps pins and bubbles: focus moves to the same charger's pin or area, else the map.
   const bare = focusKey?.replace(/^area:/, "");
@@ -898,12 +950,90 @@ function drawClusters(clusters) {
   }
 }
 
+// --- The list's sheet (phones) --------------------------------------------------
+
+// On a phone the list is a sheet over the full-screen map, at one of three
+// heights: low (its head down to the first charger), half the map, or all of
+// it but the search bar. A tap on its grip steps through them, so nothing
+// needs a drag (WCAG 2.5.7); the grip and the head can be dragged too.
+const STOPS = ["low", "half", "full"];
+const GRIP_SAYS = { low: "Show more of the list", half: "Show the whole list", full: "Show the map" };
+// What the whole list leaves of the map: the search bar.
+const FULL_GAP = 64;
+let stop = "low";
+let dragging = false;
+const sheetOn = () => window.matchMedia?.("(max-width: 899px)").matches;
+
+function stopHeight(at) {
+  const room = $("mapBody").clientHeight;
+  if (at === "full") return room - FULL_GAP;
+  if (at === "half") return Math.round(room / 2);
+  const row = $("mapList").firstElementChild;
+  const low = row ? row.offsetTop + row.offsetHeight : $("mapList").offsetTop;
+  return Math.min(low + 4, Math.round(room / 2));
+}
+
+function sizeSheet(h) {
+  $("mapSheet").style.height = `${h}px`;
+  // The map's own buttons and credit ride just above it (styles.css).
+  $("mapBody").style.setProperty("--sheet", `${h}px`);
+}
+
+function placeSheet(at = stop) {
+  stop = at;
+  if (!sheetOn()) return;
+  if (at === "low") $("mapSheet").querySelector(".map-sheet__body").scrollTop = 0;
+  sizeSheet(stopHeight(at));
+  $("mapBody").dataset.sheet = at;
+  $("mapSheetBtn").setAttribute("aria-label", GRIP_SAYS[at]);
+  if (at !== "low") track("map-list-opened");
+}
+
+// The sheet follows the finger; let go, it settles at the nearest height, or
+// the next one in the drag's direction once it moved more than a little.
+function dragSheet(e) {
+  dragging = false;
+  if (!sheetOn() || e.button > 0 || e.target.closest(".map-filter, .map-sort")) return;
+  const y0 = e.clientY;
+  const h0 = $("mapSheet").offsetHeight;
+  const from = STOPS.indexOf(stop);
+  let h = h0;
+  // Followed on the window: a mouse leaves the grip at once, and holding it
+  // from the start would take a tap's click away from the grip.
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId || (!dragging && Math.abs(ev.clientY - y0) < 8)) return;
+    dragging = true;
+    $("mapBody").classList.add("map-view__body--held");
+    h = Math.min(stopHeight("full"), Math.max(stopHeight("low"), h0 + y0 - ev.clientY));
+    sizeSheet(h);
+  };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    $("mapBody").classList.remove("map-view__body--held");
+    if (!dragging) return;
+    const gap = (at) => Math.abs(stopHeight(at) - h);
+    const near = STOPS.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+    const on = STOPS[Math.min(STOPS.length - 1, Math.max(0, from + Math.sign(h - h0)))];
+    placeSheet(near === stop && Math.abs(h - h0) > 40 ? on : near);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
 // --- The charger's details -------------------------------------------------------
 
 // `refresh`: a price arrived for the charger already shown, so redraw only.
 function showDetails(entry, { refresh = false } = {}) {
   if (!refresh) freshen();
   shownKey = keyOf(entry.station);
+  if (!refresh && chosenKey !== shownKey) {
+    chosenKey = shownKey;
+    render();
+  }
   const s = entry.station;
   $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
   const far = distanceText(kmFrom(entry), trip().units);
@@ -1158,8 +1288,8 @@ function paintFiltersOn() {
     filters.available && ["Available now", { available: false }],
     filters.accessible && ["Accessible parking", { accessible: false }],
   ].filter(Boolean);
-  $("mapFilterBtn").classList.toggle("map-fab--on", on.length > 0);
-  // render() adds the count once the map has a view.
+  $("mapFilterBtn").classList.toggle("map-filter--on", on.length > 0);
+  // The count is on the line under it, so the filter and the sort share a row on a phone.
   $("mapFilterBtnText").textContent = filterName();
   const chips = $("mapChips");
   if (!chips) return;
@@ -1238,6 +1368,8 @@ export function initMapView(options) {
     "mapFilters",
     "mapList",
     "mapStatus",
+    "mapSheet",
+    "mapSheetBtn",
   ];
   // No showModal (Safari before 15.4, Firefox before 98): no map, the rest of the app works.
   if (ids.some((id) => !$(id)) || !mapNetworks().length || typeof $("mapView").showModal !== "function") return null;
@@ -1258,7 +1390,7 @@ export function initMapView(options) {
     if (!$("mapDetail").open && !$("mapFilters").open) close();
   });
   $("mapView").addEventListener("close", stopRun);
-  $("mapSearchBtn").addEventListener("click", search);
+  $("mapSearchBtn").addEventListener("click", searchHere);
   $("mapPlaceForm").addEventListener("submit", findPlace);
   $("mapMoreBtn").addEventListener("click", () => {
     if (!run) return;
@@ -1282,6 +1414,12 @@ export function initMapView(options) {
   $("mapFilters").addEventListener("input", updateCounts);
   $("mapFilters").addEventListener("change", updateCounts);
   $("mapDetailClose").addEventListener("click", () => $("mapDetail").close());
+  // As in a map app, a tap on the map around the card closes it. Keys click their own target, never the dialog.
+  $("mapDetail").addEventListener("click", (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const outside = e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right;
+    if (e.target === e.currentTarget && outside) e.currentTarget.close();
+  });
   // Focus goes back to the charger's row or pin, which a redraw may have replaced.
   $("mapDetail").addEventListener("close", () => {
     const key = shownKey;
@@ -1298,14 +1436,13 @@ export function initMapView(options) {
     $("mapInstallTip").hidden = true;
     $("mapHead").focus({ preventScroll: true });
   });
-  if ($("mapKeyBtn")) {
-    showKey(loadKeyOpen());
-    $("mapKeyBtn").addEventListener("click", () => {
-      const open = $("mapKeyBtn").getAttribute("aria-expanded") !== "true";
-      showKey(open);
-      saveKeyOpen(open);
-    });
-  }
+  $("mapSheetBtn").addEventListener("click", () => {
+    if (!dragging) placeSheet(STOPS[(STOPS.indexOf(stop) + 1) % STOPS.length]);
+  });
+  $("mapSheet").querySelector(".map-sheet__top").addEventListener("pointerdown", dragSheet);
+  window.addEventListener("resize", () => {
+    if ($("mapView").open) placeSheet();
+  });
   // Reset everything also deletes the saved filters and sort: the map's own go too.
   const reset = () => {
     filters = cleanFilters(null);
@@ -1314,12 +1451,6 @@ export function initMapView(options) {
     stopSharing();
   };
   return { close, rejudge, reset };
-}
-
-function showKey(open) {
-  $("mapKeyBtn").setAttribute("aria-expanded", String(open));
-  $("mapKeyBtn").textContent = open ? "Hide key" : "Key";
-  $("mapKeyBody").hidden = !open;
 }
 
 function step(by) {

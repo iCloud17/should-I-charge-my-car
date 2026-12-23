@@ -167,19 +167,19 @@ test("stored filters out of range fall back to the defaults", () => {
   );
 });
 
-// Every pin carries a symbol and a number or word, so color is never the only signal.
+// Every kind of pin reads without color: minus is cheaper than gas, plus pricier, ≈ a toss-up.
 test("a pin never says it by color alone", () => {
-  for (const judgedAs of [
-    { state: "ok", verdict: "worth", savingsPct: 42 },
-    { state: "ok", verdict: "close", savingsPct: 2 },
-    { state: "ok", verdict: "gas", savingsPct: -30 },
-    { state: "none" },
-    null,
-  ]) {
-    const pin = pinOf({ judged: judgedAs });
-    assert.match(pin.text, /[✓≈✕?…]/, `the ${pin.tone} pin needs a symbol`);
-    assert.ok(pin.say.length > 3, "the pin needs words for a screen reader");
-  }
+  const pin = (judged) => pinOf({ judged });
+  const worth = pin({ state: "ok", verdict: "worth", savingsPct: 42 });
+  const gas = pin({ state: "ok", verdict: "gas", savingsPct: -30 });
+  const close = pin({ state: "ok", verdict: "close", savingsPct: -2 });
+  assert.equal(worth.text, "\u221242%", "worth it is a minus, cheaper than gas");
+  assert.equal(gas.text, "+30%", "use gas is a plus, pricier than gas");
+  assert.equal(close.text, "\u2248 +2%", "a toss-up keeps \u2248, or its plus would read as use gas");
+  assert.equal(pin({ state: "ok", verdict: "worth", savingsPct: 100, free: true }).text, "Free", "free says so");
+  assert.equal(pin({ state: "none" }).text, "?", "no verdict is a question mark");
+  assert.equal(pin(null).text, "\u2026", "not checked yet is an ellipsis");
+  for (const p of [worth, gas, close]) assert.ok(p.say.length > 3, `the ${p.tone} pin needs words for a screen reader`);
 });
 
 // A toss-up says which way it leans: minus is cheaper than gas, plus pricier.
@@ -305,10 +305,79 @@ test("the lookup queue keeps its pace and stops when the network is busy", async
       done.push(n);
       if (n === 2) throw busy;
     },
-    { ...opts, inFlight: 1 },
+    { ...opts, inFlight: 1, waits: [] },
   );
   assert.equal(got.busy, true, "a busy answer should be reported");
-  assert.deepEqual(done, [1, 2], "nothing more starts after a busy answer");
+  assert.deepEqual(done, [1, 2], "with no waits left, nothing more starts after a busy answer");
+});
+
+// A busy network gets two more chances: everything waits 5 s, then 10 s, and a third busy stops the rest.
+test("the lookup queue waits out a busy network twice, then stops", async () => {
+  let t = 0;
+  const busy = Object.assign(new Error("busy"), { kind: "busy" });
+  const clock = { inFlight: 1, perSecond: 2, random: () => 0, now: () => t, sleep: async (ms) => (t += ms) };
+  const starts = [];
+  let first = true;
+  const once = await runQueue(
+    [1, 2, 3],
+    async (n) => {
+      starts.push([n, t]);
+      if (first) {
+        first = false;
+        throw busy;
+      }
+    },
+    clock,
+  );
+  assert.equal(once.busy, false, "one busy answer is waited out, not reported");
+  assert.deepEqual(
+    starts,
+    [
+      [1, 0],
+      [2, 5000],
+      [3, 5500],
+      [1, 6000],
+    ],
+    "everything waits 5 s, then carries on at its pace and tries the busy one again",
+  );
+  t = 0;
+  const tried = [];
+  const always = await runQueue(
+    [1, 2, 3, 4],
+    async () => {
+      tried.push(t);
+      throw busy;
+    },
+    clock,
+  );
+  assert.equal(always.busy, true, "still busy after two waits is reported");
+  assert.deepEqual(tried, [0, 5000, 15000], "it waits 5 s, then 10 s, then nothing more starts");
+});
+
+// Lookups already out when a wait began answer busy too: that is the same busy spell, not a second.
+test("busy answers from lookups already out count as one", async () => {
+  let t = 0;
+  const busy = Object.assign(new Error("busy"), { kind: "busy" });
+  let out = 0;
+  let open;
+  const gate = new Promise((r) => {
+    open = r;
+  });
+  const tries = new Map();
+  const got = await runQueue(
+    [1, 2],
+    async (n) => {
+      tries.set(n, (tries.get(n) ?? 0) + 1);
+      if (tries.get(n) > 1) return;
+      out += 1;
+      if (out === 2) open();
+      await gate;
+      throw busy;
+    },
+    { inFlight: 2, perSecond: 1000, waits: [5000], random: () => 0, now: () => t, sleep: async (ms) => (t += ms) },
+  );
+  assert.equal(got.busy, false, "two answers in one busy spell use one wait, and both are tried again");
+  assert.deepEqual([...tries.values()], [2, 2], "each was tried a second time");
 });
 
 // Starts are spread at random between the pace and half again, never faster.

@@ -132,38 +132,57 @@ export function lookupOrder(stations, center, looked, unitOf, needOf) {
 }
 
 // Runs `work(item)` over `items`, at most `inFlight` at once and starts
-// at least `1000 / perSecond` ms apart, until all are done, the signal aborts,
-// or a task throws an error whose kind is "busy": then nothing more starts.
-// Each gap is up to half again as long, at random, so starts never beat the
-// pace or keep a fixed beat. Other errors are the task's own business.
-// Resolves { busy }.
+// at least `1000 / perSecond` ms apart, until all are done or the signal
+// aborts. Each gap is up to half again as long, at random, so starts never
+// beat the pace or keep a fixed beat. A task that throws an error whose kind
+// is "busy" is tried again after everything waits `waits[0]` ms, then
+// `waits[1]`; one more and nothing more starts. Other errors are the task's
+// own business. Resolves { busy }.
 export async function runQueue(
   items,
   work,
   {
     inFlight = 2,
     perSecond = 2,
+    waits = [5000, 10000],
     signal,
     now = Date.now,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     random = Math.random,
   } = {},
 ) {
+  const queue = [...items];
   const gap = 1000 / perSecond;
   let next = 0;
   let nextStart = now();
   let busy = false;
+  let tries = 0;
+  let waitFrom = Number.NEGATIVE_INFINITY;
+  let waitUntil = Number.NEGATIVE_INFINITY;
   const lane = async () => {
-    while (!busy && !signal?.aborted && next < items.length) {
-      const item = items[next++];
-      const at = Math.max(now(), nextStart);
-      nextStart = at + gap * (1 + random() / 2);
-      if (at > now()) await sleep(at - now());
+    while (!busy && !signal?.aborted && next < queue.length) {
+      const item = queue[next++];
+      // A wait that began while this lane slept: it takes a new turn after it.
+      do {
+        const at = Math.max(now(), nextStart, waitUntil);
+        nextStart = at + gap * (1 + random() / 2);
+        if (at > now()) await sleep(at - now());
+      } while (now() < waitUntil);
       if (busy || signal?.aborted) return;
+      const started = now();
       try {
         await work(item);
       } catch (error) {
-        if (error?.kind === "busy") busy = true;
+        if (error?.kind !== "busy") continue;
+        // Busy answers to tasks already out when a wait began are that wait's.
+        if (started > waitFrom) {
+          if (tries === waits.length) busy = true;
+          else {
+            waitFrom = now();
+            waitUntil = waitFrom + waits[tries++];
+          }
+        }
+        if (!busy) queue.push(item);
       }
     }
   };
@@ -313,7 +332,8 @@ export const priceSig = (plan) =>
 // --- The pin --------------------------------------------------------------------
 
 // What a charger's pin says and how it looks. `tone` picks the color and is
-// never the only signal: the symbol and the text say the same.
+// never the only signal: a minus is cheaper than gas, a plus pricier, and a
+// toss-up, which can lean either way, keeps its ≈.
 export function pinOf(entry) {
   const j = entry?.judged;
   if (!j) return { tone: "none", text: "\u2026", sub: "", say: "price not checked yet" };
@@ -322,27 +342,26 @@ export function pinOf(entry) {
   if (j.short) {
     return {
       tone: "short",
-      text: `\u23f1 ${j.short.pct}%`,
+      text: `\u23f1 \u2212${j.short.pct}%`,
       sub: minutes(j.short.min),
       say: `worth it for a ${minutes(j.short.min)} stop, ${j.short.pct}% cheaper than gas`,
     };
   }
-  if (j.free) return { tone: "worth", text: "\u2713 Free", sub: "", say: "free" };
+  if (j.free) return { tone: "worth", text: "Free", sub: "", say: "free" };
   if (j.verdict === "worth")
     return {
       tone: "worth",
-      text: `\u2713 ${pct(j.savingsPct)}`,
+      text: `\u2212${pct(j.savingsPct)}`,
       sub: "",
       say: `worth it, ${pct(j.savingsPct)} cheaper than gas`,
     };
   if (j.verdict === "gas")
     return {
       tone: "gas",
-      text: `\u2715 +${pct(j.savingsPct)}`,
+      text: `+${pct(j.savingsPct)}`,
       sub: "",
       say: `use gas, ${pct(j.savingsPct)} pricier than gas`,
     };
-  // Signed, as a toss-up can lean either way: minus is cheaper, plus pricier, like the reds' "+".
   const lean = Math.round(j.savingsPct);
   const sign = lean > 0 ? "\u2212" : lean < 0 ? "+" : "";
   return {
