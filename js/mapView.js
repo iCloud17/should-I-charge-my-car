@@ -254,9 +254,15 @@ function makeMap() {
   pinLayer = L.layerGroup().addTo(map);
   clusterLayer = L.layerGroup().addTo(map);
   // Pins merge by how close they look, and shade by what's on screen: both
-  // are worked out again when the map stops, never while it moves.
+  // are worked out again when the map stops, never while it moves. A pan that
+  // came to nothing still ends a move (Leaflet's panBy): redrawn, focus would
+  // go back to the same pin, whose pan-on-focus would end another, forever.
+  let stoppedAt = null;
   map.on("moveend", () => {
     offerSearch();
+    const at = `${map.getCenter()}|${map.getZoom()}`;
+    if (at === stoppedAt) return;
+    stoppedAt = at;
     render();
   });
   // A tap on the map itself, not a pin, lets go of the chosen charger.
