@@ -46,8 +46,7 @@ import {
   spreadShades,
   tallyOf,
 } from "./stationArea.js";
-
-// One place to change the tile server (OSMF asks for that).
+import { startJudge } from "./startPrice.js";
 const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 // And the place search: our Worker (worker/), which lines up every user's
 // searches for OpenStreetMap's Nominatim, one a second for the whole site.
@@ -58,6 +57,17 @@ const ATTRIBUTION =
 const PER_SEARCH = 100;
 // A charger its network's map marks free, shown free until its price is checked.
 const FREE_GUESS = { state: "ok", verdict: "worth", savingsPct: 100, free: true, short: null };
+// What a charger not yet looked up shows: Free as its map says, or pricier
+// than gas when its starting price (entry.start, startJudge) alone already is.
+function guessOf(e) {
+  if (e.station.free) return FREE_GUESS;
+  if (e.start?.verdict !== "gas") return null;
+  return { state: "ok", verdict: "gas", savingsPct: e.start.savingsPct, free: false, short: null, start: true };
+}
+function setGuess(e) {
+  const judged = guessOf(e);
+  Object.assign(e, { judged, guess: Boolean(judged), from: null });
+}
 const START_ZOOM = 16;
 // Below this zoom, pins give way to a count per area and no price is looked up.
 // A phone's narrow map shows about as much ground at 13 as a laptop's at 14.
@@ -427,6 +437,8 @@ async function search() {
   // (shortcut: one network, as in nearImport.js).
   if (answers.some((a) => a.reason?.kind === "shape")) track("chargepoint-unreadable");
   if (answers.some((a) => a.reason?.kind === "busy")) track("chargepoint-busy");
+  // Its older map path broke and v2 answered: the map fills, without starting prices.
+  if (answers.some((a) => a.value?.fellBack)) track("chargepoint-legacy-failed");
   const found = [];
   const clusters = [];
   let partial = false;
@@ -442,11 +454,8 @@ async function search() {
       const key = keyOf(s);
       // Known: the map's newest word on it (free ports, free to use) replaces the last.
       const known = entries.get(key);
-      if (known) {
-        known.station = s;
-        // Its map no longer says free: the Free shown for it goes.
-        if (known.guess && !s.free) Object.assign(known, { judged: null, guess: false });
-      } else entries.set(key, { station: s, provider, group: groupOf(s, provider) });
+      if (known) known.station = s;
+      else entries.set(key, { station: s, provider, group: groupOf(s, provider) });
       found.push(s);
     }
   });
@@ -456,9 +465,12 @@ async function search() {
   // Saved prices, and a priced group's price for its chargers new to this search.
   const leads = found.map((s) => entries.get(groups.get(entries.get(keyOf(s)).group)?.lead)).filter(Boolean);
   for (const e of new Set([...saved, ...leads])) spreadGroupPrice(e);
+  // A guess follows the map's newest word: one no longer free or pricier loses it.
+  const t = trip();
   for (const s of found) {
     const e = entries.get(keyOf(s));
-    if (!e.judged && s.free) Object.assign(e, { judged: FREE_GUESS, guess: true });
+    e.start = startJudge(s, t);
+    if (!e.judged || e.guess) setGuess(e);
   }
   drawClusters(clusters);
   if (answers.every((a) => a.status === "rejected")) {
@@ -484,12 +496,14 @@ function hydrate(entry) {
   return true;
 }
 
-// How much a charger needs a lookup (lookupOrder): it has a price, has none,
-// or has none but its map says free.
+// How much a charger needs a lookup (lookupOrder), least first: not at all (it
+// has a price, or its starting price already loses to gas: only a tap looks it
+// up), its starting price beats gas, nothing known, its map says free.
 function needOf(s) {
   const e = entries.get(keyOf(s));
-  if (e.judged && !e.guess) return 0;
-  return e.station.free ? 2 : 1;
+  if ((e.judged && !e.guess) || e.judged?.start) return 0;
+  if (e.station.free) return 3;
+  return e.start?.verdict === "worth" ? 1 : 2;
 }
 // A group's chargers share a lookup, unless one turned out different.
 const unitOf = (s) => {
@@ -644,10 +658,8 @@ function spreadGroupPrice(entry) {
   for (const other of entries.values()) {
     if (other.group !== entry.group || other.info) continue;
     const lead = entries.get(g.lead);
-    if (g.varies || !lead?.judged) {
-      const guess = Boolean(other.station.free);
-      Object.assign(other, { judged: guess ? FREE_GUESS : null, guess, from: null });
-    } else Object.assign(other, { judged: lead.judged, plan: lead.plan, guess: false, from: lead.station });
+    if (g.varies || !lead?.judged) setGuess(other);
+    else Object.assign(other, { judged: lead.judged, plan: lead.plan, guess: false, from: lead.station });
   }
 }
 
@@ -656,7 +668,14 @@ function spreadGroupPrice(entry) {
 function rejudge({ draw = true } = {}) {
   judgedAt = Date.now();
   groups.clear();
-  for (const e of entries.values()) if (e.info) judgeEntry(e);
+  const t = trip();
+  for (const e of entries.values()) {
+    if (e.info) judgeEntry(e);
+    else {
+      e.start = startJudge(e.station, t);
+      setGuess(e);
+    }
+  }
   for (const e of entries.values()) if (e.info) spreadGroupPrice(e);
   if (draw) render();
 }
@@ -1068,7 +1087,9 @@ function showDetails(entry, { refresh = false } = {}) {
   if (!priced && !entry.failed)
     notes.push(
       entry.guess
-        ? "Marked free on its network's map; checking its full price\u2026"
+        ? j.start
+          ? "Its starting price on its network's map, before fees, is already more than gas; checking its full price\u2026"
+          : "Marked free on its network's map; checking its full price\u2026"
         : "Checking this charger's price\u2026",
     );
   if (entry.failed) notes.push("Its price couldn't be checked. Try again in a minute.");

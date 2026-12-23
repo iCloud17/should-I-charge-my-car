@@ -311,6 +311,7 @@ test("the nearby lookup and the map count only the events the README names", () 
     sent("../js/mapView.js"),
     [
       '"chargepoint-busy"',
+      '"chargepoint-legacy-failed"',
       '"chargepoint-unreadable"',
       '"map-directions"',
       '"map-list-opened"',

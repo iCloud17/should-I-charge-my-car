@@ -30,7 +30,8 @@
 //
 // A ref is { provider: id, id }, plus anything the provider needs to find it
 // again. A listed station is a ref with site, label, address, km, powerKw, dc
-// and network. A failed request throws an error whose kind is "offline",
+// and network; a map's may add startPrice { amount, per: "kwh" | "hour" | "day",
+// currency }, its map's main fee, which the fees it leaves out only raise. A failed request throws an error whose kind is "offline",
 // "slow", "busy" or "invalid" to be told so (see chargepoint.js LookupError);
 // any other reads as an answer that couldn't be read. The consent text says a
 // nearby search sends the approximate location and a pick the charger's number.
