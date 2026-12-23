@@ -1331,3 +1331,17 @@ test("the map checks first where the starting price beats gas, and a dear one on
   await tapped;
   assert.deepEqual(looked(), ["32", "31", "33"], "tapping it checks its full price");
 });
+
+// If the older map path breaks, v2 still fills the map, and the alarm counts it.
+test("the map fills from v2 when the older path breaks, and counts it", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx);
+  await ctx.route(/map-prod\/get\?/, (route) =>
+    route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "gone" }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal((await rows(page)).length, 3, "every charger is still listed");
+  assert.ok((await counted(page)).includes("e-chargepoint-legacy-failed"), "and the fall back is counted");
+});

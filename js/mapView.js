@@ -431,6 +431,8 @@ async function search() {
   // (shortcut: one network, as in nearImport.js).
   if (answers.some((a) => a.reason?.kind === "shape")) track("chargepoint-unreadable");
   if (answers.some((a) => a.reason?.kind === "busy")) track("chargepoint-busy");
+  // Its older map path broke and v2 answered: the map fills, without starting prices.
+  if (answers.some((a) => a.value?.fellBack)) track("chargepoint-legacy-failed");
   const found = [];
   const clusters = [];
   let partial = false;
