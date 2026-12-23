@@ -101,7 +101,7 @@ export function useApp() {
       window.goatcounter = { count: (o) => window.counted.push(o.path) };
     });
     const page = await ctx.newPage();
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => { errors.push(e.message); console.log("PAGEERROR", e.stack?.slice(0, 1500)); });
     return { ctx, page, release };
   };
 
