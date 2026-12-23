@@ -43,6 +43,7 @@ const REFRESH_FILES = [
   "./js/mapPrefs.js",
   "./js/priceCache.js",
   "./js/stationArea.js",
+  "./js/startPrice.js",
   "./vendor/leaflet/leaflet.esm.min.js",
   "./vendor/leaflet/leaflet.css",
   "./vendor/tesseract/tesseract.esm.min.js",

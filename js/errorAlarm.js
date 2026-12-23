@@ -31,6 +31,7 @@ export const ALARM_MODULES = [
   "screenshotOcr",
   "sheet",
   "shotImport",
+  "startPrice",
   "stationArea",
   "stationPrice",
   "storage",

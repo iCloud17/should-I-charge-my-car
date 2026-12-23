@@ -1284,3 +1284,50 @@ test("an unreadable map answer raises its alarm", async () => {
   await page.waitForFunction(() => /couldn't be found/.test(document.querySelector("#mapStatus").textContent));
   assert.ok((await counted(page)).includes("e-chargepoint-unreadable"), "the unreadable answer is counted");
 });
+
+// map-prod/get's answer: v2's chargers with names and address nested, and each one's starting price.
+const olderMap = (stations) => ({
+  map_data: {
+    summaries: stations.map((s) => {
+      const { name1, name2, address1, city, ...rest } = mapStation(s);
+      return {
+        ...rest,
+        station_name: [name1, name2],
+        address: { address1, city },
+        pricing: s.pricing ?? "pricing_detail",
+        currency_iso_code: "USD",
+      };
+    }),
+  },
+});
+
+// A starting price that beats gas is checked first; one already pricier than gas shows so and waits for a tap.
+test("the map checks first where the starting price beats gas, and a dear one only when tapped", async () => {
+  const stations = [
+    { id: 31, name2: "UNKNOWN 1", lat: 37.3349, rate: 0.2, address1: "1 Near St" },
+    { id: 32, name2: "CHEAP 1", lat: 37.3356, rate: 0.1, address1: "2 Mid St", pricing: "0.10000/kwh" },
+    { id: 33, name2: "DEAR 1", lat: 37.3352, rate: 0.9, address1: "3 Dear St", pricing: "0.90000/kwh" },
+  ];
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const sent = await stubbed(ctx, stations);
+  await ctx.route(/map_data/, (route) =>
+    route.fulfill({
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify(olderMap(stations)),
+    }),
+  );
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  const looked = () =>
+    sent.chargepoint.filter((u) => u.includes("station/info")).map((u) => new URL(u).searchParams.get("deviceId"));
+  assert.deepEqual(looked(), ["32", "31"], "the one whose starting price beats gas goes before a nearer unknown one");
+  assert.ok(
+    (await rows(page)).some((r) => /DEAR 1.*use gas, \d+% pricier than gas/.test(r)),
+    "the dear one already says it loses to gas, from its starting price",
+  );
+  const tapped = page.waitForRequest((r) => r.url().includes("deviceId=33"));
+  await page.locator("#mapList .map-row", { hasText: "DEAR 1" }).click();
+  await tapped;
+  assert.deepEqual(looked(), ["32", "31", "33"], "tapping it checks its full price");
+});
