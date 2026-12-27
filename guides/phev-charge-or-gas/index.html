@@ -81,13 +81,13 @@
       <h1>Is it cheaper to charge a plug-in hybrid or use gas?</h1>
       <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-27">December 27, 2026</time></p>
 
-      <p class="guide__lead">Charging wins when the price per kWh is below your car&rsquo;s break-even price. For a typical plug-in hybrid that&rsquo;s about 7.4% of what a gallon of gas costs, so with gas at $3.50, about 26&cent; per kWh. Charging at home usually clears that bar. Public charging often doesn&rsquo;t, once the fees are in.</p>
+      <p class="guide__lead">Charging wins when the price per kWh is below your car&rsquo;s break-even price. For a typical plug-in hybrid that&rsquo;s about 7.4% of what a gallon of gas costs, so with gas at $3.50, about 26&cent; per kWh. Charging at home usually clears that bar. Public charging may not, once the fees are in.</p>
       <p>To check the charger in front of you, put its price into the <a href="../../">plug-in hybrid charging calculator</a>. It works out your car&rsquo;s break-even and adds the fees.</p>
 
       <h2>The break-even price</h2>
       <p class="formula">Break-even price per kWh = gas price &times; (miles per kWh &divide; MPG)</p>
       <p>It comes from the cost of one mile. On gas, a mile costs the gas price &divide; MPG. On electricity, it costs the price per kWh &divide; miles per kWh. Set the two equal and solve for the price per kWh.</p>
-      <p>A Toyota RAV4 Prime gets 38 MPG on gas and 2.78 miles per kWh on electricity. With gas at $3.50, its break-even is 3.50 &times; 2.78 &divide; 38 = 25.6&cent; per kWh. Charge for less than that and you save money. Pay more and the gas engine is the cheaper way to drive. Comparing an EV with a gas car instead? The same idea works across two cars: see <a href="../ev-vs-gas-cost-per-mile/">EV charging cost vs gas</a>.</p>
+      <p>A Toyota RAV4 Prime gets 38 MPG on gas and 2.78 miles per kWh on electricity. With gas at $3.50, its break-even is 3.50 &times; 2.78 &divide; 38 = 25.6&cent; per kWh. Charge for less than that and you save money. Pay more and the gas engine is the cheaper way to drive. Within 5% either way, the calculator calls it a toss-up. Comparing an EV with a gas car instead? The same idea works across two cars: see <a href="../ev-vs-gas-cost-per-mile/">EV charging cost vs gas</a>.</p>
 
       <h2>A rule of thumb: about 7.4% of the gas price</h2>
       <p>The ratio of miles per kWh to MPG barely changes from one plug-in hybrid to the next. A car that&rsquo;s frugal on gas tends to be frugal on electricity too, and a big SUV is thirsty on both. Across the 441 plug-in hybrid versions in the calculator&rsquo;s EPA data (each make, model and model year from 2012 to 2026 counted once, however many were sold), the break-even is a median 7.4% of the price of a gallon, and 8 in 10 versions fall between 6.7% and 8.4%.</p>
@@ -132,6 +132,7 @@
           </tbody>
         </table>
       </div>
+      <p>Use the price of the gas your car takes: the EPA lists the X5, NX 450h+, CX-90 and XC60 on premium. If your car isn&rsquo;t here, the <a href="../../">calculator</a> has 176 plug-in hybrid models.</p>
       <p>Want to know what a full charge costs these cars in dollars? That&rsquo;s in <a href="../phev-charging-cost/">how much it costs to charge a plug-in hybrid</a>.</p>
 
       <h2>At home vs at a public charger</h2>
@@ -146,7 +147,7 @@
       </ul>
       <figure class="shot">
         <img src="../../screenshots/verdict-use-gas.png" width="600" height="1688" loading="lazy" decoding="async" alt="The calculator saying Use gas for a Toyota RAV4 Prime with gas at $3.89. The charger&rsquo;s 55 cents per kWh is like paying $7.52 a gallon, against a break-even of 28 cents, and the price drops to 15 cents at 9 PM." />
-        <figcaption>At 55&cent; per kWh this charger costs the RAV4 Prime almost twice what gas would. After 9 PM, at 15&cent;, charging wins easily.</figcaption>
+        <figcaption>With gas at $3.89, this charger&rsquo;s 55&cent; per kWh costs the RAV4 Prime almost twice what gas would. After 9 PM, at 15&cent;, charging wins easily.</figcaption>
       </figure>
 
       <h2>Should I charge my plug-in hybrid every day?</h2>
@@ -160,7 +161,7 @@
 
       <h2>Sources</h2>
       <ul class="sources">
-        <li>MPG and electricity use: US EPA and DOE, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>. Break-even prices and percentages worked out by this site.</li>
+        <li>MPG and electricity use: US EPA and DOE, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>, July 2026. Break-even prices and percentages worked out by this site from its <a href="https://github.com/iCloud17/should-I-charge-my-car/blob/main/data/phevs.json" rel="noopener">list of 441 versions</a>.</li>
         <li>Average home electricity price: <a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA Electric Power Monthly, Table 5.3</a>.</li>
         <li>How public stations set prices: <a href="https://www.chargepoint.com/drivers/support/faqs/how-much-will-it-cost-charge-my-car-who-sets-prices-charging" rel="noopener">ChargePoint driver FAQ</a>.</li>
         <li>The calculator&rsquo;s code, and the script that builds its car list from the EPA file: <a href="https://github.com/iCloud17/should-I-charge-my-car" rel="noopener">GitHub</a>.</li>
