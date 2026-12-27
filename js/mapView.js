@@ -183,7 +183,7 @@ function showAsk(ids) {
     );
   if (networks.length)
     parts.push(
-      `to find chargers and their prices, this sends the map's area (to about 100 m) and the chargers' numbers to ${networks.map((p) => p.servers ?? p.recipient).join(" and ")}`,
+      `to find chargers and their prices, this sends the map's area (to about 100 m), your map filters and the chargers' numbers to ${networks.map((p) => p.servers ?? p.recipient).join(" and ")}`,
     );
   $("mapAskText").textContent =
     `To show the map, ${parts.join("; and ")}. Only while the map is open. Prices it finds are kept on this device for up to 100 days, so they show at once next time; Turn off the price map deletes them. ${[...new Set(networks.map((p) => p.area).filter(Boolean))].join(", ")} only.`;
