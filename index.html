@@ -445,15 +445,15 @@
       <div class="disclosure__body">
         <details class="faq__item">
           <summary><h2 class="faq__q">Why I built this</h2></summary>
-          <p class="faq__a">I drive a plug-in hybrid and got tired of standing at chargers doing the same mental math every time. With this gas price and this charger rate, am I actually saving money, or just feeling good about plugging in? Half the time I could not even work out the real price per kWh, because every network prices it differently. So I built the thing I wanted. It works out what charging my PHEV actually costs and compares that against gas. You put in your car, your gas price, and what the charger costs, and it tells you charge it or use gas. It works offline too, because every charger I use is buried in a garage with no signal. It is free, there is no signup, and your car and your prices stay on your device.</p>
+          <p class="faq__a">I drive a plug-in hybrid and got tired of standing at chargers doing the same mental math every time. With this gas price and this charger rate, am I actually saving money, or just feeling good about plugging in? Half the time I could not even work out the real price per kWh, because every network prices it differently. So I built the thing I wanted. It works out what charging my PHEV actually costs and compares that against gas. You put in your car, your gas price, and what the charger costs, and it tells you charge it or use gas. It works offline too, because every charger I use is buried in a garage with no signal. It is free, there is no signup, and your car and your prices stay on your device. More about <a href="guides/#about">who makes this</a>.</p>
         </details>
 
         <details class="faq__item">
-          <summary><h2 class="faq__q">How do I calculate charging cost vs gas?</h2></summary>
+          <summary><h2 class="faq__q">How do I calculate PHEV charging cost vs gas?</h2></summary>
           <ol class="faq__steps">
             <li>Pick your car, or choose &ldquo;My own car&rdquo; to enter your own numbers. To keep several cars, tap &ldquo;Add this car&rdquo; for each one, then switch between them at the top of the car section.</li>
             <li>Enter today&rsquo;s gas price. The buttons at the top right set your currency and units.</li>
-            <li>Enter the charger&rsquo;s price per kWh, or let &ldquo;Read a screenshot&rdquo; or &ldquo;Find nearby price&rdquo; fill it in. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, minimum, maximum, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
+            <li>Enter the charger&rsquo;s price per kWh, or let &ldquo;Read a screenshot&rdquo; or &ldquo;Find nearby price&rdquo; fill it in. At home, use the price per kWh on your electric bill. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, minimum, maximum, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
             <li>Read the verdict at the top. It updates as you type. Your car, gas price, and settings are saved for next time. The battery sliders and the charger&rsquo;s price, fees, and speed start fresh each visit.</li>
             <li>At the next charger, tap &ldquo;New charger&rdquo; to clear the last one&rsquo;s price, fees, and speed. &ldquo;Undo&rdquo; puts them back.</li>
           </ol>
@@ -461,9 +461,9 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">Can it find the charger&rsquo;s price for me?</h2></summary>
-          <p class="faq__a">Yes, there are three ways, all in the Charger section:</p>
+          <p class="faq__a">Yes. The Charger section has three ways, and you can also paste a screenshot, its text or a ChargePoint station link on the page:</p>
           <ul class="faq__steps">
-            <li><strong>Read a screenshot</strong> takes the price from a screenshot of your charger app&rsquo;s price screen. The picture stays on your phone. It&rsquo;s tested with the ChargePoint app.</li>
+            <li><strong>Read a screenshot</strong> takes the price from a screenshot of your charger app&rsquo;s price screen. The picture stays on your phone. It tries any charger app, but it&rsquo;s only tested with ChargePoint&rsquo;s.</li>
             <li><strong>Find nearby price</strong> lists the ChargePoint stations around you and shows the price of the one you pick. Tap Apply to use it.</li>
             <li><strong>Price map</strong> shows which ChargePoint stations beat gas for your car, near you or anywhere you search, so you can pick a cheaper one before you drive there.</li>
           </ul>
@@ -473,13 +473,13 @@
         <details class="faq__item">
           <summary><h2 class="faq__q">What is &ldquo;Charge time &amp; cost&rdquo; for?</h2></summary>
           <p class="faq__a">This section is optional. It estimates how long a charge takes and what the whole session costs.</p>
-          <p class="faq__a">Set the two battery sliders and you get range added, time, and total.</p>
+          <p class="faq__a">Set the two battery sliders and you get range added, time, and total. For typical totals, see <a href="guides/phev-charging-cost/">what it costs to charge common plug-in hybrids</a>.</p>
           <p class="faq__a">The time comes from &ldquo;Charger speed&rdquo; in the Charger section, capped at what your car can take unless you chose &ldquo;My own car&rdquo;. On flat per-kWh pricing that is all the speed changes. If the station adds an hourly fee or prices energy by duration, charging slower costs more for the same kWh, so it can flip the verdict, and a &ldquo;Charge for&rdquo; slider appears here, under Charge to, so you can price a partial charge.</p>
         </details>
 
         <details class="faq__item">
           <summary><h2 class="faq__q">What is a break-even charging price?</h2></summary>
-          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price. See the <a href="guides/phev-charge-or-gas/">break-even prices for common plug-in hybrids</a>.</p>
+          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price. With gas at $3.50, a RAV4 Prime breaks even at 25.6 cents per kWh. See the <a href="guides/phev-charge-or-gas/">break-even prices for common plug-in hybrids</a>.</p>
         </details>
 
         <details class="faq__item">
@@ -489,7 +489,7 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">Why did my charge estimate drop?</h2></summary>
-          <p class="faq__a">The app used to count charging losses twice for cars from the list, so kWh, cost and time read about 14% high.</p>
+          <p class="faq__a">Until December 5, 2026, the app counted charging losses twice for cars from the list, so kWh, cost and time read about 14% high.</p>
         </details>
 
         <details class="faq__item">
