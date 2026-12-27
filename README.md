@@ -118,11 +118,11 @@ MPG and electric-efficiency figures come from the US DOE/EPA at [fueleconomy.gov
 
 ## Disclaimer
 
-The results are estimates, not promises. Car figures come from EPA tests, and real efficiency changes with weather, speed, and how you drive. Charger prices and fees change too, and the app only knows what you type in. This is a free tool to help you compare, not financial advice, and you use it at your own risk.
+The results are estimates, not promises. Car figures come from EPA tests, and real efficiency changes with weather, speed, and how you drive. Charger prices and fees change too, so a price you typed, read from a screenshot or looked up can be out of date. This is a free tool to help you compare, not financial advice, and you use it at your own risk.
 
 ## Privacy
 
-Your inputs stay on your device (`localStorage`); nothing you enter is sent anywhere. A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded.
+Your car, your prices and your settings stay on your device (`localStorage`). A screenshot you read is read on your phone by an OCR engine this site serves ([Tesseract.js](https://github.com/naptha/tesseract.js), in `vendor/tesseract/`); the image is never uploaded.
 
 **Find nearby price** sends nothing until you tap it and agree. Then it sends your location, rounded to about 100 m, to ChargePoint's US and Canadian map servers (`mc-us.chargepoint.com`, `mc-ca.chargepoint.com`), and picking a charger sends that charger's number. A pasted ChargePoint link sends only that charger's number, after you say yes. ChargePoint also sees your internet address and this site's name, as with any web request; no login, cookie or referring page is sent. Your agreement is kept on this device in its own key, until you tap **Stop using my location** or **Reset everything**. The price of a charger you pick from the list is kept on this device too, for up to 100 days, so the map and a later look can use it if ChargePoint doesn't answer or the phone is offline; **Stop using my location** deletes it. A pasted link's price isn't kept. Stopping clears this app's agreement only: your browser's own location permission for the site is separate, in its site settings. The analytics count only that the button was tapped (before you agree, when nothing has been sent), that chargers were found, and that a price was applied or undone; never your position, a charger or a price.
 
