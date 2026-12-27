@@ -152,8 +152,14 @@
 .table-wrap {
   margin: 0 0 16px;
   overflow-x: auto;
+  container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+  /* A shadow on the right edge while columns are hidden there. The first layer
+     scrolls with the table and covers it once the last column shows. */
+  background:
+    linear-gradient(to left, var(--card) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 22%, transparent), transparent) right / 14px 100% no-repeat;
 }
 .table-wrap:focus-visible {
   outline: 2px solid var(--accent);
@@ -165,7 +171,12 @@
   font-size: 14px;
   line-height: 1.35;
 }
+/* As wide as the box, not the table, so a wide table never cuts the text off. */
 .guide caption {
+  position: sticky;
+  left: 0;
+  width: 100cqi;
+  box-sizing: border-box;
   padding: 10px 12px 8px;
   caption-side: top;
   text-align: left;
