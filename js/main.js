@@ -1007,6 +1007,7 @@ function applyUnitLabels() {
   const L = U.labels(prefs.units);
   const cur = prefs.currency;
   $("unitBtn").textContent = unitTriggerLabel(prefs.units);
+  $("unitBtn").setAttribute("aria-label", `Units: ${unitTriggerLabel(prefs.units)}`);
   renderUnitMenu();
   $("gasPriceLabel").textContent = `Gas price (${cur}/${L.gasVolume})`;
   $("yourRateLabel").textContent = `Energy rate (${cur}/kWh)`;
@@ -1035,6 +1036,7 @@ function writeDisplayValues() {
   for (const id of ["curSym1", "curSym2", "curSym3", "curSym4", "curSym5"])
     if ($(id)) $(id).textContent = prefs.currency;
   $("currencyBtn").textContent = prefs.currency;
+  $("currencyBtn").setAttribute("aria-label", `Currency: ${prefs.currency}`);
   renderCurrencyMenu();
 }
 
