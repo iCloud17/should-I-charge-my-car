@@ -2,9 +2,10 @@
 User-agent: *
 Allow: /
 
-# AI crawlers: explicitly allowed so the tool can be surfaced and cited in
-# ChatGPT, Perplexity, and Claude answers (a growing discovery channel).
-# ClaudeBot also collects pages that may be used to train Claude.
+# AI crawlers: all allowed, so the tool can be surfaced and cited in ChatGPT,
+# Perplexity, and Claude answers (a growing discovery channel). ClaudeBot gathers
+# pages that may be used to train Claude; Claude-SearchBot and Claude-User fall
+# under the rule above.
 User-agent: OAI-SearchBot
 Allow: /
 
