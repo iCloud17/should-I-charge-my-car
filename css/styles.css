@@ -665,6 +665,11 @@ input[type="text"] {
     border-color 0.15s,
     box-shadow 0.15s;
 }
+/* The browser's own placeholder gray is too faint to read (under 4.5:1). */
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 input[type="text"]:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);

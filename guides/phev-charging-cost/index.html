@@ -17,8 +17,8 @@
   <meta property="og:image:width" content="1380" />
   <meta property="og:image:height" content="724" />
   <meta property="og:image:alt" content="Should I Charge My Car? What are you really paying per kWh? Example verdict: Charge it, like $1.78/gal gas, 54% cheaper." />
-  <meta property="article:published_time" content="2026-12-04" />
-  <meta property="article:modified_time" content="2026-12-04" />
+  <meta property="article:published_time" content="2026-12-05" />
+  <meta property="article:modified_time" content="2026-12-27" />
   <meta name="twitter:card" content="summary_large_image" />
   <script type="application/ld+json">
   {
@@ -29,9 +29,9 @@
         "@id": "https://shouldichargemycar.com/guides/phev-charging-cost/#article",
         "headline": "How much does it cost to charge a plug-in hybrid (PHEV)?",
         "description": "What a full charge costs for 14 common plug-in hybrids, at home and at public chargers, worked out from EPA data.",
-        "image": "https://shouldichargemycar.com/og-image.png",
-        "datePublished": "2026-12-04",
-        "dateModified": "2026-12-04",
+        "image": ["https://shouldichargemycar.com/og-image.png", "https://shouldichargemycar.com/screenshots/charge-cost.png"],
+        "datePublished": "2026-12-05",
+        "dateModified": "2026-12-27",
         "inLanguage": "en",
         "mainEntityOfPage": "https://shouldichargemycar.com/guides/phev-charging-cost/",
         "author": { "@type": "Person", "name": "iCloud17", "url": "https://github.com/iCloud17" },
@@ -79,9 +79,10 @@
 
     <article class="card guide">
       <h1>How much does it cost to charge a plug-in hybrid (PHEV)?</h1>
-      <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-04">December 4, 2026</time></p>
+      <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-27">December 27, 2026</time></p>
 
-      <p class="guide__lead">The 14 common plug-in hybrids below take 10.2 to 22.4 kWh from the wall for a full charge. At 18&cent; per kWh, about what US homes pay, that comes to $1.84 to $4.03. At a public charger asking 45&cent; per kWh it&rsquo;s $4.59 to $10.08, before any session or hourly fees.</p>
+      <p class="guide__lead">The 14 common plug-in hybrids below take 10.2 to 22.4 kWh from the wall for a full charge. At 18&cent; per kWh, about what US homes pay, that comes to $1.84 to $4.03. At 45&cent;, an example price for a public charger, it&rsquo;s $4.59 to $10.08 before any session or hourly fees.</p>
+      <p>For your own car and your own price, use the <a href="../../">PHEV charging cost calculator</a>. It adds session fees, hourly fees and tax for you. A regular hybrid <a href="#regular-hybrid">can&rsquo;t be plugged in</a>, so there&rsquo;s nothing to charge.</p>
 
       <h2>The formula</h2>
       <p class="formula">Cost of a charge = kWh from the wall &times; price per kWh, plus any fees</p>
@@ -89,6 +90,10 @@
       <p>A better number comes from the EPA&rsquo;s own tests. Multiply the car&rsquo;s electric range by its electricity use:</p>
       <p class="formula">kWh for a full charge &asymp; EPA electric range &times; EPA kWh per 100 miles &divide; 100</p>
       <p>The EPA measures that electricity use at the wall outlet, so charging losses are already counted (<a href="https://www.epa.gov/greenvehicles/fuel-economy-and-ev-range-testing" rel="noopener">EPA</a>). Take the Toyota RAV4 Prime: 42 miles of electric range at 36 kWh per 100 miles is 42 &times; 36 &divide; 100 = 15.12 kWh, about 15.1. At 18&cent; per kWh, a full charge costs $2.72.</p>
+      <figure class="shot">
+        <img src="../../screenshots/charge-cost.png" width="600" height="783" loading="lazy" decoding="async" alt="The calculator showing $2.72 as the cost of a full charge for a Toyota RAV4 Prime at 18 cents per kWh." />
+        <figcaption>The calculator gets the same $2.72 for a RAV4 Prime at 18&cent;.</figcaption>
+      </figure>
 
       <h2>What a full charge costs, car by car</h2>
       <div class="table-wrap" role="region" aria-labelledby="cost-caption" tabindex="0">
@@ -99,26 +104,33 @@
           </thead>
           <tbody>
             <tr><th scope="row">BMW X5 xDrive50e (2026)</th><td class="num">$4.03</td><td class="num">$6.72</td><td class="num">$10.08</td><td class="num">22.4</td><td class="num">40 mi</td></tr>
-            <tr><th scope="row">Chrysler Pacifica Hybrid (2026)</th><td class="num">$2.36</td><td class="num">$3.93</td><td class="num">$5.90</td><td class="num">13.1</td><td class="num">32 mi</td></tr>
+            <tr><th scope="row">Chrysler Pacifica Hybrid (2019 to 2026)</th><td class="num">$2.36</td><td class="num">$3.93</td><td class="num">$5.90</td><td class="num">13.1</td><td class="num">32 mi</td></tr>
             <tr><th scope="row">Ford Escape Plug-in Hybrid (2026)</th><td class="num">$2.20</td><td class="num">$3.66</td><td class="num">$5.49</td><td class="num">12.2</td><td class="num">37 mi</td></tr>
             <tr><th scope="row">Hyundai Tucson Plug-in Hybrid (2026)</th><td class="num">$2.54</td><td class="num">$4.23</td><td class="num">$6.35</td><td class="num">14.1</td><td class="num">32 mi</td></tr>
             <tr><th scope="row">Jeep Grand Cherokee 4xe (2026)</th><td class="num">$2.72</td><td class="num">$4.53</td><td class="num">$6.80</td><td class="num">15.1</td><td class="num">26 mi</td></tr>
-            <tr><th scope="row">Jeep Wrangler 4xe, 4-door (2026)</th><td class="num">$2.70</td><td class="num">$4.50</td><td class="num">$6.75</td><td class="num">15.0</td><td class="num">22 mi</td></tr>
+            <tr><th scope="row">Jeep Wrangler 4xe, 4-door (2021 to 2026)</th><td class="num">$2.70</td><td class="num">$4.50</td><td class="num">$6.75</td><td class="num">15.0</td><td class="num">22 mi</td></tr>
             <tr><th scope="row">Kia Niro Plug-in Hybrid (2026)</th><td class="num">$1.84</td><td class="num">$3.06</td><td class="num">$4.59</td><td class="num">10.2</td><td class="num">33 mi</td></tr>
             <tr><th scope="row">Kia Sportage Plug-in Hybrid (2026)</th><td class="num">$2.56</td><td class="num">$4.26</td><td class="num">$6.39</td><td class="num">14.2</td><td class="num">33 mi</td></tr>
             <tr><th scope="row">Lexus NX 450h+ (2025)</th><td class="num">$2.66</td><td class="num">$4.44</td><td class="num">$6.66</td><td class="num">14.8</td><td class="num">37 mi</td></tr>
             <tr><th scope="row">Mazda CX-90 PHEV (2026)</th><td class="num">$2.72</td><td class="num">$4.53</td><td class="num">$6.80</td><td class="num">15.1</td><td class="num">27 mi</td></tr>
             <tr><th scope="row">Mitsubishi Outlander PHEV (2026)</th><td class="num">$3.73</td><td class="num">$6.21</td><td class="num">$9.32</td><td class="num">20.7</td><td class="num">44 mi</td></tr>
             <tr><th scope="row">Toyota Prius Prime / Prius PHEV, except SE (2023 to 2025)</th><td class="num">$2.09</td><td class="num">$3.48</td><td class="num">$5.22</td><td class="num">11.6</td><td class="num">40 mi</td></tr>
-            <tr><th scope="row">Toyota RAV4 Prime / RAV4 PHEV (2022 to 2025)</th><td class="num">$2.72</td><td class="num">$4.53</td><td class="num">$6.80</td><td class="num">15.1</td><td class="num">42 mi</td></tr>
+            <tr><th scope="row">Toyota RAV4 Prime / RAV4 PHEV (2021 to 2025)</th><td class="num">$2.72</td><td class="num">$4.53</td><td class="num">$6.80</td><td class="num">15.1</td><td class="num">42 mi</td></tr>
             <tr><th scope="row">Volvo XC60 T8 (2026)</th><td class="num">$3.24</td><td class="num">$5.40</td><td class="num">$8.10</td><td class="num">18.0</td><td class="num">36 mi</td></tr>
           </tbody>
         </table>
       </div>
+      <p>Car not here, or paying a different price? The <a href="../../">calculator</a> has 176 plug-in hybrid models. For the 2026 Niro it shows $1.89 at 18&cent;, because it uses 34 miles of range, not the EPA label&rsquo;s 33.</p>
       <p>Real charges move around these numbers. A cold battery, a heated cabin and a battery that wasn&rsquo;t quite empty all change them a little. They&rsquo;re close enough to tell a $3 charge from a $9 one, which is usually the decision you&rsquo;re making.</p>
 
+      <h2>How much electricity does a plug-in hybrid use?</h2>
+      <p>These 14 common plug-in hybrids use 29 to 68 kWh for every 100 miles driven on electricity. A Prius Prime (not the SE) is at the low end with 29, a RAV4 Prime uses 36, and a four-door Wrangler 4xe uses 68. Each full charge takes 10.2 to 22.4 kWh from the wall. If you charge a RAV4 Prime from empty every day for 30 days, that adds about 454 kWh to the electric bill, or $82 at 18&cent;.</p>
+
+      <h2 id="regular-hybrid">How much does it cost to charge a hybrid car?</h2>
+      <p>If it&rsquo;s a plug-in hybrid, $1.84 to $4.03 for a full charge at 18&cent; per kWh, across 14 common models. A regular hybrid, like a Camry Hybrid or a standard Prius, can&rsquo;t be plugged in, so gas is all you pay for. Its engine and brakes recharge the battery (<a href="https://afdc.energy.gov/vehicles/electric-basics-hev" rel="noopener">DOE</a>). The name doesn&rsquo;t always tell you which one you have: a Pacifica Hybrid plugs in. Look for a charging port. If there is one, it&rsquo;s a plug-in.</p>
+
       <h2>At home vs at a public charger</h2>
-      <p>At home you pay your electricity rate, and it&rsquo;s printed on your bill. US homes paid 18.17&cent; per kWh on average in September 2026 (<a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA</a>), but rates vary a lot by state and utility. If your plan is cheaper overnight, use the overnight price.</p>
+      <p>At home you pay your electricity rate, and it&rsquo;s printed on your bill. US homes paid 18.10&cent; per kWh on average over the 12 months to October 2026 (<a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA</a>), but rates vary a lot by state and utility. If your plan is cheaper overnight, use the overnight price.</p>
       <p>Public chargers are different. The station owner sets the price, and it can be per kWh, per hour, a flat session fee, an idle fee, or a mix (<a href="https://www.chargepoint.com/drivers/support/faqs/how-much-will-it-cost-charge-my-car-who-sets-prices-charging" rel="noopener">ChargePoint</a>). The per-kWh price on the screen is often not what the charge costs you in the end. <a href="../public-charging-fees/">Public charging fees, explained</a> shows how to turn each fee into a price per kWh.</p>
 
       <h2>What it costs per mile</h2>
@@ -127,17 +139,18 @@
       <p>On gas at $3.50 a gallon, the Prius (48 MPG) costs 7.3&cent; a mile and the Wrangler (20 MPG) costs 17.5&cent;. So at a typical home rate, both are cheaper to run on electricity. At a public charger that can flip.</p>
 
       <h2>Is charging cheaper than gas?</h2>
-      <p>At home, usually yes. At public chargers, it depends on the price and the fees. Charging wins when the price per kWh is below your car&rsquo;s break-even price, which is the gas price &times; (miles per kWh &divide; MPG). For the cars above at $3.50 gas, the break-even lands between 23&cent; and 28&cent; per kWh. The full answer, car by car, is in <a href="../phev-charge-or-gas/">is it cheaper to charge a plug-in hybrid or use gas?</a></p>
+      <p>At home, usually yes. At public chargers, it depends on the price and the fees. Charging wins when the price per kWh is below your car&rsquo;s break-even price, which is the gas price &times; (miles per kWh &divide; MPG). For the 14 cars in the table at $3.50 gas, the break-even lands between 23&cent; and 28&cent; per kWh. The full answer, car by car, is in <a href="../phev-charge-or-gas/">is it cheaper to charge a plug-in hybrid or use gas?</a></p>
 
       <div class="callout">
-        <p>The calculator does this math for your car, your gas price and the charger in front of you, with session fees, hourly fees and taxes included. It runs on your phone and works offline.</p>
-        <a class="btn-cta" href="../../">Check your charger</a>
+        <p>The calculator does this math for your car, your gas price and your price per kWh, at home or at a charger, with session fees, hourly fees and taxes included. It runs on your phone and works offline.</p>
+        <a class="btn-cta" href="../../">Work out your charging cost</a>
       </div>
 
       <h2>Sources</h2>
       <ul class="sources">
-        <li>Electric range and electricity use: US EPA and DOE, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>. Costs worked out by this site.</li>
+        <li>Electric range and electricity use: US EPA and DOE, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>, August 2026. Costs worked out by this site.</li>
         <li>Ratings include charging losses: <a href="https://www.epa.gov/greenvehicles/fuel-economy-and-ev-range-testing" rel="noopener">EPA, Fuel Economy and EV Range Testing</a>.</li>
+        <li>Why a regular hybrid can&rsquo;t be plugged in: <a href="https://afdc.energy.gov/vehicles/electric-basics-hev" rel="noopener">US DOE Alternative Fuels Data Center</a>.</li>
         <li>Average home electricity price: <a href="https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_03" rel="noopener">EIA Electric Power Monthly, Table 5.3</a>.</li>
         <li>Who sets public charging prices: <a href="https://www.chargepoint.com/drivers/support/faqs/how-much-will-it-cost-charge-my-car-who-sets-prices-charging" rel="noopener">ChargePoint driver FAQ</a>.</li>
         <li>The calculator&rsquo;s code, and the script that builds its car list from the EPA file: <a href="https://github.com/iCloud17/should-I-charge-my-car" rel="noopener">GitHub</a>.</li>

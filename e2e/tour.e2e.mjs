@@ -77,6 +77,11 @@ test("the units menu converts the figures and is remembered", async () => {
   assert.equal(await val(page, "mpg"), "4.9", "48 mpg shows as 4.9 L/100km");
   await page.reload({ waitUntil: "networkidle" });
   assert.equal(await text(page, "unitBtn"), "L/100km", "the units survive a reload");
+  assert.equal(
+    await page.getByRole("button", { name: "Units: L/100km" }).count(),
+    1,
+    "a screen reader hears the units",
+  );
 });
 
 // Choosing a currency relabels the money boxes and is remembered.
@@ -87,6 +92,11 @@ test("the currency menu relabels prices and is remembered", async () => {
   assert.match(await text(page, "yourRateLabel"), /€\/kWh/, "the energy rate is in euros");
   await page.reload({ waitUntil: "networkidle" });
   assert.equal(await text(page, "currencyBtn"), "€", "the currency survives a reload");
+  assert.equal(
+    await page.getByRole("button", { name: "Currency: €" }).count(),
+    1,
+    "a screen reader hears the currency",
+  );
 });
 
 // The car search can be driven by keyboard alone.

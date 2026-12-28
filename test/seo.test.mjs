@@ -182,3 +182,27 @@ test("every structured data block parses as JSON", () => {
     }
   }
 });
+
+// A page edited without its dates tells Google and readers it hasn't changed, and one date changed alone contradicts the rest.
+test("a page's dates agree everywhere it gives one", () => {
+  for (const file of indexable) {
+    const html = read(file);
+    const modified = html.match(/"dateModified": "([^"]+)"/)?.[1];
+    if (!modified) continue;
+    const entry = read("sitemap.xml")
+      .split("<url>")
+      .find((u) => u.includes(`<loc>${SITE + urlPathOf(file)}</loc>`));
+    assert.equal(
+      entry?.match(/<lastmod>([^<]+)</)?.[1],
+      modified,
+      `the sitemap's lastmod for ${file} is not its dateModified`,
+    );
+    const shown = [
+      metaContent(html, "property", "article:modified_time"),
+      attr(tags(html, "time")[0] ?? "", "datetime"),
+    ];
+    for (const date of shown.filter(Boolean)) {
+      assert.equal(date, modified, `${file} says ${date} in one place and ${modified} in its structured data`);
+    }
+  }
+});

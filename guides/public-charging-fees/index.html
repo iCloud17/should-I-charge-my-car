@@ -17,8 +17,8 @@
   <meta property="og:image:width" content="1380" />
   <meta property="og:image:height" content="724" />
   <meta property="og:image:alt" content="Should I Charge My Car? What are you really paying per kWh? Example verdict: Charge it, like $1.78/gal gas, 54% cheaper." />
-  <meta property="article:published_time" content="2026-12-04" />
-  <meta property="article:modified_time" content="2026-12-04" />
+  <meta property="article:published_time" content="2026-12-05" />
+  <meta property="article:modified_time" content="2026-12-27" />
   <meta name="twitter:card" content="summary_large_image" />
   <script type="application/ld+json">
   {
@@ -29,9 +29,9 @@
         "@id": "https://shouldichargemycar.com/guides/public-charging-fees/#article",
         "headline": "Public charging fees explained: what you really pay per kWh",
         "description": "What each fee on a public charger means, how to turn an hourly fee into a price per kWh, and why slow-charging cars pay the most.",
-        "image": "https://shouldichargemycar.com/og-image.png",
-        "datePublished": "2026-12-04",
-        "dateModified": "2026-12-04",
+        "image": ["https://shouldichargemycar.com/og-image.png", "https://shouldichargemycar.com/screenshots/charge-briefly.png"],
+        "datePublished": "2026-12-05",
+        "dateModified": "2026-12-27",
         "inLanguage": "en",
         "mainEntityOfPage": "https://shouldichargemycar.com/guides/public-charging-fees/",
         "author": { "@type": "Person", "name": "iCloud17", "url": "https://github.com/iCloud17" },
@@ -79,9 +79,10 @@
 
     <article class="card guide">
       <h1>Public charging fees explained: what you really pay per kWh</h1>
-      <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-04">December 4, 2026</time></p>
+      <p class="guide__meta">By <a href="../#about" rel="author">iCloud17</a> &middot; Updated <time datetime="2026-12-27">December 27, 2026</time></p>
 
-      <p class="guide__lead">The price per kWh on a public charger is often only part of the bill. Stations can also charge by the hour, per session, or for staying plugged in after you&rsquo;re full. Hourly fees hit slow-charging cars hardest: $2 an hour adds 61&cent; to every kWh on a car that charges at 3.3 kW, and 30&cent; on one that charges at 6.6 kW.</p>
+      <p class="guide__lead">The price per kWh on a public EV charger is often only part of the bill. Stations can also charge by the hour, per session, or for staying plugged in after you&rsquo;re full. Hourly fees hit slow-charging cars hardest: $2 an hour adds 61&cent; to every kWh on a car that charges at 3.3 kW, and 30&cent; on one that charges at 6.6 kW.</p>
+      <p>The <a href="../../">charging cost calculator</a> adds session fees, hourly fees and tax to the price per kWh for you, and leaves idle fees out. The rest of this page shows how each fee works.</p>
 
       <h2>Who sets the price</h2>
       <p>Whoever owns the station, which on a network like ChargePoint is usually not the network itself. In ChargePoint&rsquo;s words, its stations are &ldquo;independently owned, and each station owner or roaming partner decides how much it costs to use their stations.&rdquo; Owners can charge by the kWh, by the hour, a flat fee, a minimum or maximum, or an overnight or idle fee, and some charge one price for the first hour or two and a different price after that (<a href="https://www.chargepoint.com/drivers/support/faqs/what-are-pricing-policies-and-fees-i-should-be-aware" rel="noopener">ChargePoint</a>). Two chargers on the same network, side by side in an app, can cost very different amounts.</p>
@@ -89,10 +90,10 @@
       <h2>The fees you&rsquo;ll see</h2>
       <p>These are ChargePoint&rsquo;s names, plus taxes. Other networks use similar ones.</p>
       <ul>
-        <li><strong>Energy rate.</strong> A price per kWh, charged while energy is flowing into the car. This is the number most people read as &ldquo;the price&rdquo;.</li>
+        <li><strong>Energy rate.</strong> A price per kWh, charged while energy is flowing into the car. This is the number most people read as &ldquo;the price&rdquo;. Multiply it by the kWh you take and you get <a href="../phev-charging-cost/">the cost of a charge</a> before fees.</li>
         <li><strong>Station time rate while connected.</strong> A price per hour or minute, charged the whole time the cable is plugged in, whether energy is flowing or not.</li>
-        <li><strong>Session fee.</strong> A flat amount the station owner charges each time you start a charge. ChargePoint can also charge its own <strong>service fee</strong> when a session starts.</li>
-        <li><strong>Minimum or maximum fee.</strong> A floor or a cap on the cost of a session, before taxes and fees.</li>
+        <li><strong>Session fee.</strong> A flat amount the station owner charges each time you start a charge. ChargePoint can also charge its own <strong>service fee</strong> on some paid sessions. As of December 2026 its FAQ lists $0.25 on an AC charger (Level 1 or 2) and $0.49 on a DC fast charger if you start with its app, its card or the car itself, and $0.49 and $0.99 if you start another way, such as with a bank card (<a href="https://www.chargepoint.com/support/faqs#what-service-fee" rel="noopener">ChargePoint</a>).</li>
+        <li><strong>Minimum or maximum fee.</strong> A floor or a cap on the cost of a session. ChargePoint defines it before taxes and fees. The calculator applies it to the whole bill, tax and service fee included, so a charge that hits the limit can cost a little more than it shows.</li>
         <li><strong>Overstay rate</strong>, often called an idle fee. A time-based rate that starts once charging is done and a grace period runs out, or once you hit a maximum connection time.</li>
         <li><strong>Taxes.</strong> Some stations add sales or energy taxes as a percentage on top of the bill.</li>
       </ul>
@@ -122,20 +123,24 @@
       <p>A flat fee gets spread over whatever you put in. $1 on a 10 kWh charge adds 10&cent; per kWh. The same $1 on a 5 kWh top-up adds 20&cent;. Short stops pay the most for it.</p>
 
       <h2>A worked example</h2>
-      <p>A station charges 25&cent; per kWh plus $2 an hour. Your plug-in hybrid charges at 3.3 kW, so every kWh really costs 25&cent; + 61&cent; = 86&cent;. With gas at $3.50, a typical plug-in hybrid breaks even at about 26&cent; per kWh, so here gas is far cheaper. A car that charges at 6.6 kW would pay 25&cent; + 30&cent; = 55&cent;, still more than double its break-even. (Where the break-even comes from: <a href="../phev-charge-or-gas/">is it cheaper to charge a plug-in hybrid or use gas?</a>)</p>
+      <p>A station charges 25&cent; per kWh plus $2 an hour. Your plug-in hybrid charges at 3.3 kW, so every kWh really costs 25&cent; + 61&cent; = 86&cent;. With gas at $3.50, a typical plug-in hybrid breaks even at about 26&cent; per kWh, so here gas is far cheaper.</p>
+      <p>A car that charges at 6.6 kW would pay 25&cent; + 30&cent; = 55&cent;, still more than double its break-even. For a full charge the calculator shows a few cents more, because charging slows near the end. (Where the break-even comes from: <a href="../phev-charge-or-gas/">is it cheaper to charge a plug-in hybrid or use gas?</a>)</p>
 
       <h2>When the price changes after an hour</h2>
-      <p>Some stations price energy by how long you&rsquo;ve been charging. In the example below, energy costs 20&cent; per kWh for the first hour and 60&cent; after that. Charging this RAV4 Prime from 20% to 80% averages 45&cent; per kWh, well above its 28&cent; break-even with gas at $3.89. The first hour on its own still beats gas, so the calculator suggests stopping after about an hour.</p>
+      <p>Some stations price energy by how long you&rsquo;ve been charging. In the example below, energy costs 20&cent; per kWh for the first hour and 60&cent; after that. At 3.4 kW, the calculator&rsquo;s estimate for this car, charging a RAV4 Prime from 20% to 80% averages 45&cent; per kWh, well above its 28&cent; break-even with gas at $3.89. The first hour on its own still beats gas, so the calculator suggests stopping after about an hour.</p>
       <figure class="shot">
-        <img src="../../screenshots/charge-briefly.png" width="600" height="1464" loading="lazy" decoding="async" alt="The calculator saying Charge briefly for a Toyota RAV4 Prime on a charger priced by duration: 20 cents per kWh for the first 60 minutes, then 60 cents. Charging from 20% to 80% works out to 47 cents per kWh against a 28 cent break-even, but charging for about 1 hour is like paying $2.73 a gallon, 30% cheaper than gas." />
+        <img src="../../screenshots/charge-briefly.png" width="600" height="1765" loading="lazy" decoding="async" alt="The calculator saying Charge briefly for a Toyota RAV4 Prime with gas at $3.89, on a charger priced by duration: 20 cents per kWh for the first 60 minutes, then 60 cents. Charging from 20% to 80% works out to 45 cents per kWh against a 28 cent break-even, but charging for about 1 hour is like paying $2.73 a gallon, 30% cheaper than gas." />
         <figcaption>On by-duration pricing, a 20% to 80% charge loses to gas, but the first hour wins.</figcaption>
       </figure>
 
       <h2>Idle fees</h2>
-      <p>An overstay or idle fee starts once charging is done and any grace period is over, or once you hit a maximum connection time. Unplug inside the grace period and any time limit and you won&rsquo;t pay it, which is why the calculator leaves it out. Its station time rate only counts the time the car is charging, so an idle fee entered there adds nothing. If you know you&rsquo;ll overstay, work the fee out yourself (the overstay rate &times; the time you&rsquo;ll stay past the grace period) and add it to Service fee, which the calculator spreads over the charge.</p>
+      <p>An overstay or idle fee starts once charging is done and any grace period is over, or once you hit a maximum connection time. ChargePoint calls it an overstay rate. The station owner decides whether there is one, and the ChargePoint app shows it with the station&rsquo;s price.</p>
+      <p>Unplug inside the grace period and any time limit and you won&rsquo;t pay it, which is why the calculator leaves it out. The calculator also stops counting a station time rate when the charge ends, so don&rsquo;t enter an idle fee there. At the station, that rate keeps running until you unplug.</p>
+      <p>If you know you&rsquo;ll overstay, add the extra yourself. Multiply the overstay rate by the time past the grace period or time limit, and any station time rate by the time after the charge ends, then add both to the calculator&rsquo;s total. To see what the extra does to your price, divide it by the kWh you took: a $4 idle fee on a 10 kWh charge adds 40&cent; to each one.</p>
 
       <div class="callout">
-        <p>Read the price on the charger or in its app, then enter each line in the calculator&rsquo;s Charger section: the energy rate, plus the service fee, minimum and maximum cost, station time rate and taxes under &ldquo;Fees&rdquo;. A session fee goes in Service fee too. It turns them into one real price per kWh and tells you whether that beats gas.</p>
+        <p>Read the price on the charger or in its app, then enter each line in the calculator&rsquo;s Charger section: the energy rate, plus the service fee, minimum and maximum cost, station time rate and taxes under &ldquo;Fees&rdquo;. A session fee goes in Service fee too. If the station bills only by time or per session, enter 0 as the energy rate.</p>
+        <p>You can also let the calculator read a screenshot of the app&rsquo;s price screen, or look up a ChargePoint station near you in the US or Canada. Check what it filled in and add anything it couldn&rsquo;t. With your car and gas price entered, you&rsquo;ll see one real price per kWh and whether it beats gas.</p>
         <a class="btn-cta" href="../../">Price this charger</a>
       </div>
 
@@ -143,7 +148,7 @@
       <ul class="sources">
         <li>Fee names, definitions and who sets prices: <a href="https://www.chargepoint.com/drivers/support/faqs/what-are-pricing-policies-and-fees-i-should-be-aware" rel="noopener">ChargePoint, pricing policies and fees</a>.</li>
         <li>Level 2 power range: <a href="https://afdc.energy.gov/fuels/electricity-stations" rel="noopener">US DOE Alternative Fuels Data Center</a>.</li>
-        <li>Plug-in hybrid charging speeds: estimated by this site from the EPA&rsquo;s 240 V charging times, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>.</li>
+        <li>Plug-in hybrid charging speeds: estimated by this site from the EPA&rsquo;s 240 V charging times, <a href="https://www.fueleconomy.gov/feg/download.shtml" rel="noopener">fueleconomy.gov data</a>, July 2026.</li>
         <li>The calculator&rsquo;s code, and the script that builds its car list from the EPA file: <a href="https://github.com/iCloud17/should-I-charge-my-car" rel="noopener">GitHub</a>.</li>
       </ul>
     </article>

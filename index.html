@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#15803d" />
-  <meta name="description" content="See what you really pay per kWh at a charger, fees and all, and whether charging beats gas. Enter your car and the charger&rsquo;s price for a straight answer." />
-  <title>Should I Charge My Car? Charging Cost vs Gas Calculator</title>
+  <meta name="description" content="Free charging cost calculator for plug-in hybrids, or any car you enter. See what you really pay per kWh with fees and tax, and whether gas is cheaper." />
+  <title>PHEV Charging Cost Calculator | Should I Charge My Car?</title>
 
   <!-- SEO + social link previews. Absolute URLs point at the custom domain;
        swapping this one base is enough if it ever changes again. Open Graph
@@ -16,8 +16,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Should I Charge My Car?" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:title" content="Should I Charge My Car? Charging Cost vs Gas Calculator" />
-  <meta property="og:description" content="A dead-simple calculator that shows what you really pay per kWh at a charger, and whether charging beats gas right now." />
+  <meta property="og:title" content="PHEV Charging Cost Calculator | Should I Charge My Car?" />
+  <meta property="og:description" content="Free charging cost calculator for plug-in hybrids, or any car you enter. See what you really pay per kWh with fees and tax, and whether gas is cheaper." />
   <meta property="og:url" content="https://shouldichargemycar.com/" />
   <meta property="og:image" content="https://shouldichargemycar.com/og-image.png" />
   <meta property="og:image:width" content="1380" />
@@ -32,13 +32,13 @@
     "@type": "WebApplication",
     "name": "Should I Charge My Car?",
     "url": "https://shouldichargemycar.com/",
-    "description": "A free calculator that shows what you really pay per kWh at a charger, real charger fees included, and whether charging is cheaper than gasoline right now, with the break-even price per kWh.",
+    "description": "A free charging cost calculator for plug-in hybrids, or any car you enter yourself. It shows what you really pay per kWh at a charger once session, hourly, minimum, maximum and tax charges are included, whether charging is cheaper than gas, and your break-even price per kWh. It can read a price from a screenshot, and in the US and Canada it can look up nearby ChargePoint prices and show them on a map.",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Any (web-based, installable PWA)",
     "browserRequirements": "Requires JavaScript",
     "inLanguage": "en",
     "isAccessibleForFree": true,
-    "dateModified": "2026-12-04",
+    "dateModified": "2026-12-27",
     "sameAs": "https://github.com/iCloud17/should-I-charge-my-car",
     "publisher": {
       "@type": "Organization",
@@ -46,16 +46,20 @@
       "url": "https://shouldichargemycar.com/"
     },
     "image": "https://shouldichargemycar.com/og-image.png",
-    "screenshot": "https://shouldichargemycar.com/og-image.png",
     "featureList": [
-      "Charge-vs-gas verdict from your car, gas price, and charger rate",
+      "Price per kWh with session, hourly, minimum, maximum and tax charges included",
+      "Charge or gas verdict for your car, gas price and charger price",
       "Break-even price per kWh",
-      "Real charger fees: time-of-day, by-duration, session and per-hour fees, taxes",
-      "Charge-time and range estimate",
-      "176 plug-in hybrid models (2012 to 2026) from EPA data",
+      "Flat, time-of-day and by-duration charger pricing",
+      "Shows when a short charge is the best deal on by-duration pricing",
+      "Charge time, range added and total cost",
+      "Reads a charger's price from a screenshot, on your device",
+      "Finds nearby ChargePoint prices in the US and Canada",
+      "Price map of ChargePoint chargers in the US and Canada, compared with gas for your car",
+      "176 plug-in hybrid models (2012 to 2026) from EPA data, or enter your own car",
       "Save several cars on your device",
       "12 currencies, with US, UK and metric units",
-      "Works offline, installable PWA, no login"
+      "Calculator works offline, installs as an app, no login"
     ],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
   }
@@ -93,21 +97,21 @@
          never see it. Gives non-JS crawlers (and AI retrieval bots that don't
          render JS) a plain-text description of what the tool does. -->
     <noscript>
-      <p>Should I Charge My Car? is a free charging cost calculator. Enter your car and the charger&rsquo;s price per kWh to see what you really pay, fees included. Add the local gas price to see whether charging is cheaper than gas right now, and your break-even price per kWh. Please enable JavaScript to use the calculator.</p>
+      <p>Should I Charge My Car? is a free charging cost calculator for plug-in hybrids, or any car you enter. Pick your car and enter the charger&rsquo;s price per kWh to see what you really pay, fees included. Add the local gas price to see whether charging is cheaper than gas right now, and your break-even price per kWh. Please enable JavaScript to use the calculator.</p>
     </noscript>
     <header class="app__head">
       <div class="app__head-actions">
         <div class="control-cluster">
           <button id="themeToggle" class="pill pill--icon" type="button" aria-label="Theme: auto. Tap to change.">🌗</button>
-          <button id="currencyBtn" class="pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Currency">$</button>
-          <button id="unitBtn" class="pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Units">US</button>
+          <button id="currencyBtn" class="pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Currency: $">$</button>
+          <button id="unitBtn" class="pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Units: US">US</button>
         </div>
         <ul id="currencyMenu" class="combo__results currency-menu" role="listbox" aria-label="Currency" hidden></ul>
         <ul id="unitMenu" class="combo__results currency-menu unit-menu" role="listbox" aria-label="Units" hidden></ul>
       </div>
       <div class="app__head-text">
         <h1 class="app__title">Should I Charge My Car?</h1>
-        <p class="app__tagline">See what you really pay per kWh, and whether charging beats gas.</p>
+        <p class="app__tagline">A charging cost calculator for plug-in hybrids (PHEVs), or any car you enter. See what you really pay per kWh, and whether charging beats gas.</p>
       </div>
     </header>
 
@@ -441,30 +445,41 @@
       <div class="disclosure__body">
         <details class="faq__item">
           <summary><h2 class="faq__q">Why I built this</h2></summary>
-          <p class="faq__a">I drive a plug-in hybrid and got tired of standing at chargers doing the same mental math every time. With this gas price and this charger rate, am I actually saving money, or just feeling good about plugging in? Half the time I could not even work out the real price per kWh, because every network prices it differently. So I built the thing I wanted. It works out what charging my PHEV actually costs and compares that against gas. You put in your car, your gas price, and what the charger costs, and it tells you charge it or use gas. It works offline too, because every charger I use is buried in a garage with no signal. It is free, there is no signup, and nothing you type leaves your device.</p>
+          <p class="faq__a">I drive a plug-in hybrid and got tired of standing at chargers doing the same mental math every time. With this gas price and this charger rate, am I actually saving money, or just feeling good about plugging in? Half the time I could not even work out the real price per kWh, because every network prices it differently. So I built the thing I wanted. It works out what charging my PHEV actually costs and compares that against gas. You put in your car, your gas price, and what the charger costs, and it tells you charge it or use gas. It works offline too, because every charger I use is buried in a garage with no signal. It is free, there is no signup, and your car and your prices stay on your device. More about <a href="guides/#about">who makes this</a>.</p>
         </details>
 
         <details class="faq__item">
-          <summary><h2 class="faq__q">How do I calculate charging cost vs gas?</h2></summary>
+          <summary><h2 class="faq__q">How do I calculate PHEV charging cost vs gas?</h2></summary>
           <ol class="faq__steps">
             <li>Pick your car, or choose &ldquo;My own car&rdquo; to enter your own numbers. To keep several cars, tap &ldquo;Add this car&rdquo; for each one, then switch between them at the top of the car section.</li>
             <li>Enter today&rsquo;s gas price. The buttons at the top right set your currency and units.</li>
-            <li>Enter the charger&rsquo;s price per kWh. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, minimum, maximum, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
+            <li>Enter the charger&rsquo;s price per kWh, or let &ldquo;Read a screenshot&rdquo; or &ldquo;Find nearby price&rdquo; fill it in. At home, use the price per kWh on your electric bill. For time-of-day or tiered pricing, pick &ldquo;Time of day&rdquo; or &ldquo;By duration&rdquo; above the rate. &ldquo;Charger speed&rdquo; starts at Level 2 (6.6 kW), so change it if you plug into a wall socket (Level 1) or the station lists its own kW. Add session, minimum, maximum, hourly, or tax charges under &ldquo;Fees&rdquo; in the same Charger section.</li>
             <li>Read the verdict at the top. It updates as you type. Your car, gas price, and settings are saved for next time. The battery sliders and the charger&rsquo;s price, fees, and speed start fresh each visit.</li>
             <li>At the next charger, tap &ldquo;New charger&rdquo; to clear the last one&rsquo;s price, fees, and speed. &ldquo;Undo&rdquo; puts them back.</li>
           </ol>
         </details>
 
         <details class="faq__item">
+          <summary><h2 class="faq__q">Can it find the charger&rsquo;s price for me?</h2></summary>
+          <p class="faq__a">Yes, there are three ways, all in the Charger section:</p>
+          <ul class="faq__steps">
+            <li><strong>Read a screenshot</strong> takes the price from a screenshot of your charger app&rsquo;s price screen. The picture stays on your phone. It tries any charger app, but it&rsquo;s only tested with ChargePoint&rsquo;s. On a computer, you can also copy the picture or its text, click an empty part of the page and paste.</li>
+            <li><strong>Find nearby price</strong> lists the ChargePoint stations around you and shows the price of the one you pick. Tap Apply to use it.</li>
+            <li><strong>Price map</strong> shows which ChargePoint stations beat gas for your car, near you or anywhere you search, so you can pick a cheaper one before you drive there.</li>
+          </ul>
+          <p class="faq__a">The last two work in the US and Canada, and both ask before they share your location or what you look up. Check the price on the charger before you plug in.</p>
+        </details>
+
+        <details class="faq__item">
           <summary><h2 class="faq__q">What is &ldquo;Charge time &amp; cost&rdquo; for?</h2></summary>
           <p class="faq__a">This section is optional. It estimates how long a charge takes and what the whole session costs.</p>
-          <p class="faq__a">Set the two battery sliders and you get range added, time, and total.</p>
+          <p class="faq__a">Set the two battery sliders and you get range added, time, and total. For typical totals, see <a href="guides/phev-charging-cost/">what it costs to charge common plug-in hybrids</a>.</p>
           <p class="faq__a">The time comes from &ldquo;Charger speed&rdquo; in the Charger section, capped at what your car can take unless you chose &ldquo;My own car&rdquo;. On flat per-kWh pricing that is all the speed changes. If the station adds an hourly fee or prices energy by duration, charging slower costs more for the same kWh, so it can flip the verdict, and a &ldquo;Charge for&rdquo; slider appears here, under Charge to, so you can price a partial charge.</p>
         </details>
 
         <details class="faq__item">
           <summary><h2 class="faq__q">What is a break-even charging price?</h2></summary>
-          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price. See the <a href="guides/phev-charge-or-gas/">break-even prices for common plug-in hybrids</a>.</p>
+          <p class="faq__a">The most you can pay per kWh before gas becomes cheaper. It comes from comparing cost per mile: gas is pump price &divide; MPG, electricity is charger price &divide; miles per kWh. Set the two equal and you get your break-even price. With gas at $3.50, a RAV4 Prime breaks even at 25.6 cents per kWh. See the <a href="guides/phev-charge-or-gas/">break-even prices for common plug-in hybrids</a>.</p>
         </details>
 
         <details class="faq__item">
@@ -474,7 +489,7 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">Why did my charge estimate drop?</h2></summary>
-          <p class="faq__a">The app used to count charging losses twice for cars from the list, so kWh, cost and time read about 14% high.</p>
+          <p class="faq__a">Until December 5, 2026, the app counted charging losses twice for cars from the list, so kWh, cost and time read about 14% high.</p>
         </details>
 
         <details class="faq__item">
@@ -484,12 +499,20 @@
 
         <details class="faq__item">
           <summary><h2 class="faq__q">My car isn&rsquo;t listed.</h2></summary>
-          <p class="faq__a">Choose &ldquo;My own car&rdquo; and enter your MPG, miles per kWh (from the official label, not the dashboard), and battery size. The list only covers 176 US plug-in hybrid models from 2012 to 2026, so any other car is missing, including ones sold only in the UK or Europe. Leave MPG empty and you still get the cost of each charge and what you really pay per kWh.</p>
+          <p class="faq__a">Choose &ldquo;My own car&rdquo; and enter your MPG, miles per kWh (from the official label, not the dashboard), and battery size. A US label lists kWh per 100 miles, so divide 100 by that number to get miles per kWh. Leave MPG empty and you still get the cost of each charge and what you really pay per kWh.</p>
+          <p class="faq__a">No car to pick? Enter the charger&rsquo;s price, then open &ldquo;Adjust details&rdquo; and enter a battery size. You still get the charger&rsquo;s real price per kWh.</p>
+          <p class="faq__a">The list only covers 176 US plug-in hybrid models from 2012 to 2026, so any other car is missing, including every fully electric car and ones sold only in the UK or Europe. Charging speed stops at 22 kW, so at a DC fast charger use it only when the price per kWh stays the same for the whole charge and nothing is billed by the minute or hour. Even then, ignore the charging time and treat the cost as rough.</p>
+        </details>
+
+        <details class="faq__item">
+          <summary><h2 class="faq__q">What leaves my device?</h2></summary>
+          <p class="faq__a">Not your car or the prices you enter, and screenshots are read on your device. Find nearby price and the Price map ask before they share where you are or what you look up. If you agree, ChargePoint gets your approximate location or the map area you look at, the chargers you look up, and some map filters, such as free chargers or accessible parking. The map&rsquo;s pictures come from OpenStreetMap, which sees the area you look at. A place you type goes to its place search through a small Cloudflare service I run.</p>
+          <p class="faq__a">I use GoatCounter to count page views and which features get used, including a tap on either of those two buttons, even if you then say no. It sets no cookies and never gets the numbers you enter. The <a href="https://github.com/iCloud17/should-I-charge-my-car#privacy" target="_blank" rel="noopener">privacy notes on GitHub</a> have the details.</p>
         </details>
 
         <details class="faq__item">
           <summary><h2 class="faq__q">How accurate is this?</h2></summary>
-          <p class="faq__a">Treat the result as a good estimate, not a promise. Car figures come from EPA tests, and your real efficiency changes with weather, speed, and how you drive. Charger prices and fees change too, and the app only knows what you type in. Check the price on the charger or app before you plug in. This is a free tool to help you compare, not financial advice, and you use it at your own risk.</p>
+          <p class="faq__a">Treat the result as a good estimate, not a promise. Car figures come from EPA tests, and your real efficiency changes with weather, speed, and how you drive. Charger prices and fees change too, so a price you typed, read from a screenshot or looked up can be out of date. Check it on the charger or in its app before you plug in. This is a free tool to help you compare, not financial advice, and you use it at your own risk.</p>
         </details>
       </div>
     </details>
