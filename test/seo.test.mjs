@@ -216,9 +216,11 @@ test("every car linked from a guide is in the calculator's list, in a year its r
       links++;
       const car = cars.get(id);
       assert.ok(car, `${file} links ${label} to ${id}, which isn't in the car list`);
-      assert.ok(label.startsWith(car.make), `${file} links ${label} to a ${car.make}`);
+      const name = `${car.make} ${car.model.split(" ")[0]}`;
+      assert.ok(label.startsWith(name), `${file} links ${label} to a ${name}`);
       assert.ok(label.includes(car.year), `${file} links ${label} to the ${car.year} model`);
     }
+    assert.doesNotMatch(read(file), /<th scope="row">[^<]*\(20\d\d/, `${file} names a car that opens nothing`);
   }
   assert.ok(links > 0, "no guide links to a car, so nothing was checked");
 });
