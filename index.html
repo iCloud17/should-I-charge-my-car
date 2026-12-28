@@ -150,7 +150,9 @@
         try {
           const p = JSON.parse(localStorage.getItem("sicc.prefs.v1") || "{}");
           const positive = (n) => Number.isFinite(n) && n > 0;
-          if (p.carId && positive(p.mpg) && positive(p.miPerKwh)) document.getElementById("carTile").open = false;
+          // A guide's car link (/#car=) is about to pick a car too (js/main.js).
+          if (location.hash.startsWith("#car=") || (p.carId && positive(p.mpg) && positive(p.miPerKwh)))
+            document.getElementById("carTile").open = false;
         } catch {}
         // What this left, so the first boot() can tell a tap made before it ran.
         document.getElementById("carTile").dataset.prepaintOpen = document.getElementById("carTile").open;
