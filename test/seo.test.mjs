@@ -220,7 +220,11 @@ test("every car linked from a guide is in the calculator's list, in a year its r
       assert.ok(label.startsWith(name), `${file} links ${label} to a ${name}`);
       assert.ok(label.includes(car.year), `${file} links ${label} to the ${car.year} model`);
     }
-    assert.doesNotMatch(read(file), /<th scope="row">[^<]*\(20\d\d/, `${file} names a car that opens nothing`);
+    assert.doesNotMatch(
+      read(file),
+      /<th scope="row">(?!<a href="[^"]*#car=)[^\n]*\(20\d\d/,
+      `${file} names a car that opens nothing`,
+    );
   }
   assert.ok(links > 0, "no guide links to a car, so nothing was checked");
 });
