@@ -2082,21 +2082,16 @@ async function init() {
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
   setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
   // A guide's car link: /#car=<id>. It never replaces the visitor's own car or typed
-  // numbers, only a car an earlier link in this tab picked.
+  // numbers, only a car an earlier link picked.
   const linked = getCar(location.hash.replace("#car=", ""));
   if (linked) {
     const own = prefs.carId
-      ? activeSavedCar() || prefs.carId !== sessionStorage.getItem("sicc.linkedCar")
+      ? activeSavedCar() || prefs.carId !== prefs.linkedCar
       : prefs.mpg || prefs.miPerKwh || prefs.batteryKwh;
-    if (own) showCopyToast("Your own car is still picked");
+    if (own) showCopyToast("Kept your earlier car or numbers");
     else {
-      prefs = applyCarSelection(prefs, linked);
+      prefs = { ...applyCarSelection(prefs, linked), linkedCar: linked.id };
       selectMyCar(linked.id);
-      try {
-        sessionStorage.setItem("sicc.linkedCar", linked.id);
-      } catch {
-        /* storage blocked: no car is remembered to protect either */
-      }
     }
     // Used once, so a reload keeps what is picked next.
     history.replaceState(null, "", location.pathname + location.search);

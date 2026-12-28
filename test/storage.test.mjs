@@ -679,6 +679,7 @@ test("every persisted key survives sanitation when its value is valid", () => {
   // and demanding it back is what makes that visible.
   const valid = {
     carId: "honda-clarity",
+    linkedCar: "honda-clarity",
     customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42 } },
     mpg: 42,
@@ -711,6 +712,7 @@ test("a valid setup round trips through storage byte for byte", () => {
   const store = seed();
   const saved = {
     carId: "honda-clarity",
+    linkedCar: "honda-clarity",
     customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42, miPerKwh: 3.1, batteryKwh: 17 } },
     mpg: 42,
@@ -1176,6 +1178,7 @@ function setupAtACharger() {
   return {
     ...defaultPrefs(),
     carId: "honda-clarity",
+    linkedCar: "honda-clarity",
     customName: "Nellie",
     carOverrides: { "honda-clarity": { mpg: 42 } },
     mpg: 42,

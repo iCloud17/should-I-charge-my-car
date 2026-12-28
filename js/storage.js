@@ -10,6 +10,7 @@ const KEY = "sicc.prefs.v1";
 // on purpose: restoring last week's 47% would be a plausible wrong number.
 export const PERSIST_KEYS = [
   "carId",
+  "linkedCar",
   "customName",
   "carOverrides",
   "mpg",
@@ -23,6 +24,7 @@ export const PERSIST_KEYS = [
 
 export const DEFAULT_PREFS = {
   carId: null, // no car chosen yet
+  linkedCar: null, // carId while a guide's link picked it; picking or editing a car makes it the user's own
   // Canonical units: MPG, mi/kWh, kWh.
   mpg: null,
   miPerKwh: null,
@@ -136,6 +138,7 @@ const PREF_RULES = {
   // A carId of "__proto__" is safe: it only becomes a computed key, and
   // safeOverrides skips it on load. What is left to check is size and content.
   carId: (v) => cleanText(v, MAX_CAR_ID_LEN) || undefined,
+  linkedCar: (v) => cleanText(v, MAX_CAR_ID_LEN) || undefined,
   customName: (v) => cleanText(v, MAX_CUSTOM_NAME_LEN),
   carOverrides: safeOverrides,
 
@@ -226,6 +229,7 @@ export function applyCarEdit(prefs, carId, inputs) {
   const existing = prefs.carOverrides && typeof prefs.carOverrides === "object" ? prefs.carOverrides : {};
   return {
     ...prefs,
+    linkedCar: null,
     carOverrides: { ...existing, [carId]: mergeCarOverride(existing[carId], incoming) },
   };
 }
@@ -240,6 +244,7 @@ export function applyCarSelection(prefs, car) {
   return {
     ...prefs,
     carId: car.id,
+    linkedCar: null,
     mpg: pick("mpg"),
     miPerKwh: pick("miPerKwh"),
     batteryKwh: pick("batteryKwh"),

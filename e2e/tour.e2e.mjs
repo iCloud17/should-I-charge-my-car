@@ -520,20 +520,25 @@ test("an empty page gives no verdict", async () => {
   assert.doesNotMatch(await text(page, "headline"), VERDICT, "nothing is decided before any input");
 });
 
+async function openFromGuide(page, car) {
+  await page.goto(`${app.base}guides/phev-charging-cost/`);
+  await page.getByRole("link", { name: car }).click();
+  await page.waitForLoadState("networkidle");
+}
+
 // Tapping a car in a guide's table lands on the calculator with it picked, so one price gives the guide's answer.
 test("a guide's car link opens the calculator with that car", async () => {
-  const { page } = await app.fresh();
-  await page.goto(`${app.base}guides/phev-charging-cost/`);
-  await page.getByRole("link", { name: "Toyota RAV4 Prime" }).click();
-  await page.waitForLoadState("networkidle");
+  const { ctx, page } = await app.fresh();
+  await openFromGuide(page, "Toyota RAV4 Prime");
   assert.equal(await val(page, "carSearch"), "2025 Toyota RAV4 PHEV AWD", "the tapped car is picked");
   await type(page, "yourRate", "0.18");
   assert.match(await text(page, "headline"), /\$2\.72/, "a full charge costs what the guide says");
 
-  await page.goBack();
-  await page.getByRole("link", { name: "Jeep Wrangler" }).click();
-  await page.waitForLoadState("networkidle");
+  await openFromGuide(page, "Jeep Wrangler");
   assert.equal(await val(page, "carSearch"), "2026 Jeep Wrangler 4dr 4xe", "a second car can be compared");
+  const tab = await ctx.newPage();
+  await openFromGuide(tab, "BMW X5");
+  assert.equal(await val(tab, "carSearch"), "2026 BMW X5 xDrive50e", "and a third, in another tab");
 
   await pickCar(page, PRIUS);
   await page.reload({ waitUntil: "networkidle" });
@@ -545,11 +550,19 @@ test("a guide's car link opens the calculator with that car", async () => {
 test("a guide's car link never replaces the visitor's own car", async () => {
   const own = {
     "a saved car": async (page) => {
-      await page.goto(`${app.base}guides/phev-charging-cost/`);
-      await page.getByRole("link", { name: "Toyota Prius" }).click();
-      await page.waitForLoadState("networkidle");
+      await openFromGuide(page, "Toyota Prius");
       await openDetails(page, "carTile");
       await page.click("#addCarBtn");
+    },
+    "a guide's car with an edited MPG": async (page) => {
+      await openFromGuide(page, "Toyota Prius");
+      await openDetails(page, "carTile");
+      await openDetails(page, "tweak");
+      await type(page, "mpg", "44");
+    },
+    "a guide's car picked again by hand": async (page) => {
+      await openFromGuide(page, "Toyota Prius");
+      await pickCar(page, ["prius phev 2025", "2025 Toyota Prius PHEV"]);
     },
     "a picked car": (page) => pickCar(page, PRIUS),
     "a car of their own": async (page) => {
@@ -565,12 +578,10 @@ test("a guide's car link never replaces the visitor's own car", async () => {
     const { page } = await app.open();
     await setup(page);
     const before = [await val(page, "carSearch"), await val(page, "mpg")];
-    await page.goto(`${app.base}guides/phev-charging-cost/`);
-    await page.getByRole("link", { name: "Jeep Wrangler" }).click();
-    await page.waitForLoadState("networkidle");
+    await openFromGuide(page, "Jeep Wrangler");
     const after = async () => [await val(page, "carSearch"), await val(page, "mpg")];
     assert.deepEqual(await after(), before, `${what} is still picked after the link`);
-    assert.match(await page.locator(".toast").innerText(), /own car/, `${what}: the visitor is told why`);
+    assert.match(await page.locator(".toast").innerText(), /^Kept/, `${what}: the visitor is told why`);
     await page.reload({ waitUntil: "networkidle" });
     assert.deepEqual(await after(), before, `${what} is still picked on the next visit`);
   }
