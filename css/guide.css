@@ -215,6 +215,12 @@
 .guide tbody th {
   background: var(--card);
 }
+/* The whole cell opens the car, not only its text. */
+.guide tbody th a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
 @media (max-width: 480px) {
   .guide table {
     font-size: 13px;

@@ -519,3 +519,43 @@ test("an empty page gives no verdict", async () => {
   const { page } = await app.open();
   assert.doesNotMatch(await text(page, "headline"), VERDICT, "nothing is decided before any input");
 });
+
+// Tapping a car in a guide's table lands on the calculator with it picked, so one price gives the guide's answer.
+test("a guide's car link opens the calculator with that car", async () => {
+  const { page } = await app.fresh();
+  await page.goto(`${app.base}guides/phev-charging-cost/`);
+  await page.getByRole("link", { name: "Toyota RAV4 Prime" }).click();
+  await page.waitForLoadState("networkidle");
+  assert.equal(await val(page, "carSearch"), "2025 Toyota RAV4 PHEV AWD", "the tapped car is picked");
+  await type(page, "yourRate", "0.18");
+  assert.match(await text(page, "headline"), /\$2\.72/, "a full charge costs what the guide says");
+
+  await pickCar(page, PRIUS);
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await val(page, "carSearch"), PRIUS[1], "a reload keeps the car picked after the link");
+});
+
+// A guide link shows its car the way the search does: the visitor's own saved car keeps its numbers, one tap away.
+test("a guide's car link leaves a saved car as it was", async () => {
+  const storage = await app.visitedWith(async (page) => {
+    await pickCar(page, PRIUS);
+    await openDetails(page, "tweak");
+    await type(page, "mpg", "44");
+    await page.click("#addCarBtn");
+  });
+  const { page } = await app.fresh({ storage });
+  await page.goto(`${app.base}#car=jeep-wrangler-4dr-4xe-2026`, { waitUntil: "networkidle" });
+  assert.equal(await val(page, "carSearch"), "2026 Jeep Wrangler 4dr 4xe", "the linked car is shown");
+  await openDetails(page, "carTile");
+  await page.locator("#myCarsRow .my-cars__chip").click();
+  assert.equal(await val(page, "carSearch"), PRIUS[1], "the saved car is still there");
+  assert.equal(await val(page, "mpg"), "44", "with the MPG its owner typed");
+});
+
+// An old or mistyped link must not cost a visitor the car they had.
+test("a link to a car that isn't in the list changes nothing", async () => {
+  const storage = await app.visitedWith((page) => pickCar(page, PRIUS));
+  const { page } = await app.fresh({ storage });
+  await page.goto(`${app.base}#car=no-such-car`, { waitUntil: "networkidle" });
+  assert.equal(await val(page, "carSearch"), PRIUS[1], "the car from the last visit is still picked");
+});
