@@ -206,3 +206,25 @@ test("a page's dates agree everywhere it gives one", () => {
     }
   }
 });
+
+// A car link the calculator can't look up lands on "Pick your car", after the guide promised that car.
+test("every car linked from a guide is in the calculator's list, in a year its row names", () => {
+  const cars = new Map(JSON.parse(read("data/phevs.json")).cars.map((c) => [c.id, c]));
+  let links = 0;
+  for (const file of pages) {
+    for (const [, id, label] of read(file).matchAll(/<a href="[^"]*#car=([^"]*)">([^<]*)</g)) {
+      links++;
+      const car = cars.get(id);
+      assert.ok(car, `${file} links ${label} to ${id}, which isn't in the car list`);
+      const name = `${car.make} ${car.model.split(" ")[0]}`;
+      assert.ok(label.startsWith(name), `${file} links ${label} to a ${name}`);
+      assert.ok(label.includes(car.year), `${file} links ${label} to the ${car.year} model`);
+    }
+    assert.doesNotMatch(
+      read(file),
+      /<th scope="row">(?!<a href="[^"]*#car=)[^\n]*\(20\d\d/,
+      `${file} names a car that opens nothing`,
+    );
+  }
+  assert.ok(links > 0, "no guide links to a car, so nothing was checked");
+});

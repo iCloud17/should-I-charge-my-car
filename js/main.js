@@ -2081,6 +2081,21 @@ async function init() {
   prefs = loadPrefs();
   initMyCars(); // after loadCars: the migration snapshots labels and ceilings from it
   setUpBatteryBox(); // after initMyCars, which it needs; before attachEvents, so nothing is typed first
+  // A guide's car link: /#car=<id>. It never replaces the visitor's own car or typed
+  // numbers, only a car an earlier link picked.
+  const linked = getCar(location.hash.replace("#car=", ""));
+  if (linked) {
+    const own = prefs.carId
+      ? activeSavedCar() || prefs.carId !== prefs.linkedCar
+      : prefs.mpg || prefs.miPerKwh || prefs.batteryKwh;
+    if (own) showCopyToast("Kept your earlier car or numbers");
+    else {
+      prefs = { ...applyCarSelection(prefs, linked), linkedCar: linked.id };
+      selectMyCar(linked.id);
+    }
+    // Used once, so a reload keeps what is picked next.
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   attachEvents();
   // Boxes can be typed into before this file or the car list loads, and boot()
   // paints stored values over them, so put back what was typed.

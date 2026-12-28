@@ -740,7 +740,7 @@ function carTilePrepaint(html) {
 const shipsOpen = (startTag) => /\sopen(?=[\s>=/])/.test(startTag);
 
 // Runs the scripts above the tile, then the tile's, in one global as a browser does (an Error stands for storage that throws).
-function runPrepaint({ earlier, script }, stored) {
+function runPrepaint({ earlier, script }, stored, hash = "") {
   // A dataset stores strings, as a DOMStringMap does.
   const tile = { open: true, dataset: new Proxy({}, { set: (t, k, v) => Reflect.set(t, k, String(v)) }) };
   // An ordinary global object, as a page has. A contextified sandbox object
@@ -748,6 +748,7 @@ function runPrepaint({ earlier, script }, stored) {
   // on Node 26, which is the very thing the guard below is there to catch.
   const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
   Object.assign(context, {
+    location: { hash },
     document: { getElementById: (id) => (id === "carTile" ? tile : null), documentElement: { dataset: {} } },
     localStorage: {
       getItem(key) {
@@ -863,6 +864,13 @@ test("the pre-paint stamps the state it left, so the first boot() can tell a tap
       `pre-paint, ${what}: the stamp is not the state the script left`,
     );
   }
+});
+
+// boot() folds the tile once a guide's link has picked its car, so painting it open would make the page jump.
+test("a first visit through a guide's car link paints the Car tile folded", () => {
+  const prepaint = carTilePrepaint(readFileSync(new URL("../index.html", import.meta.url), "utf8"));
+  assert.equal(runPrepaint(prepaint, null, "#car=toyota-rav4-phev-awd-2025").open, false, "the tile paints open");
+  assert.equal(runPrepaint(prepaint, null, "#guides").open, true, "any other address leaves a first visit open");
 });
 
 test("a name the user typed beats the make and model, which is the reload bug", () => {
