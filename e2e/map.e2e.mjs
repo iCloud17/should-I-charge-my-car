@@ -857,6 +857,10 @@ test("other networks' chargers are on the map until switched off", async () => {
   await page.click("#mapFiltersApply");
   await settled(page);
   assert.equal((await rows(page)).length, 1, "off leaves ChargePoint's own");
+  await page.click("#mapFilterBtn");
+  await page.check("#mapOthers");
+  assert.equal(await text(page, "mapFiltersApply"), "Show chargers", "no count for chargers not loaded");
+  await page.keyboard.press("Escape");
   assert.ok(
     !sent.chargepoint
       .filter((u) => u.includes("map_data"))

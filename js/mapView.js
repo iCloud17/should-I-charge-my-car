@@ -136,8 +136,9 @@ const keyOf = (s) => `${s.provider}:${s.id}`;
 // Whose charger it is, for the screen: another network's, or the provider's own.
 const networkOf = (e) => e.station.network || e.provider.label;
 const nameOf = (s) => `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
-// Whether any network asked lists others' chargers too, for the filter's switch.
-const hasOthers = () => mapNetworks().some((p) => p.can.others);
+// Whether any network asked lists others' chargers too, for the filter's switch
+// (which an older stationArea.js beside this file doesn't know).
+const hasOthers = () => filters.others !== undefined && mapNetworks().some((p) => p.can.others);
 const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
 const recipients = () => ["osm", ...mapNetworks().map((p) => p.id)];
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -1284,7 +1285,9 @@ function updateCounts() {
     el.textContent = String(inView.filter((e) => shows(e, { ...draft, show })).length);
   }
   const n = inView.filter((e) => shows(e, draft)).length;
-  $("mapFiltersApply").textContent = `Show ${n} charger${n === 1 ? "" : "s"}`;
+  // Other networks' chargers aren't loaded while they're off, so there's no count for turning them on.
+  $("mapFiltersApply").textContent =
+    draft.others && !filters.others ? "Show chargers" : `Show ${n} charger${n === 1 ? "" : "s"}`;
 }
 
 function readFilters() {
