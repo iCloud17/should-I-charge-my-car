@@ -972,8 +972,11 @@ test("partner chargers on the map are read with their network, site and code", (
           partner(3, 291, "105130 290 Dillon ave"),
           partner(4, 61, "AUA-10240 NYC GOV ONLY - Manhattan"),
           partner(5, 421, "Riverview One Garage"),
-          partner(6, 151, "12867 City Hall East"),
-          partner(7, 99999, "X1 Somewhere new"),
+          partner(6, 751, "530206 : 333 West Wacker Drive"),
+          partner(7, 851, "-W-2220-009010-1 11999 San Vicente Blvd"),
+          partner(8, 151, "12867 City Hall East"),
+          partner(9, 99999, "X1 Somewhere new"),
+          partner(10, 61, "AUA-10241 Plaza (Stations Removed)"),
         ],
       },
     },
@@ -987,8 +990,10 @@ test("partner chargers on the map are read with their network, site and code", (
       ["3", "EV Connect", "290 Dillon ave", "105130", false],
       ["4", "FLO", "NYC GOV ONLY - Manhattan", "AUA-10240", true],
       ["5", "OBE Power", "Riverview One Garage", undefined, false],
+      ["6", "EvGateway", "333 West Wacker Drive", "530206", false],
+      ["7", "Blink", "11999 San Vicente Blvd", "W-2220-009010-1", false],
     ],
-    "old Shell entries and unknown networks are left out, and a street number isn't taken for a code",
+    "old Shell, unknown networks and removed chargers are left out, and house numbers stay",
   );
   assert.deepEqual([stations[1].free, stations[1].startPrice], [false, null], "neither is believed from the map");
 });
@@ -1010,19 +1015,69 @@ test("the fallback map reads partner chargers by name", () => {
           named(2, "Mercedes-Benz Charging Network"),
           named(3, "FLO US Network"),
           named(4, "Shell Recharge"),
+          named(5, "BLINK"),
+          named(6, "EV Connect"),
+          named(7, "EvGateway"),
+          named(8, "OBE Power"),
         ],
       },
     },
     "us",
   );
   assert.deepEqual(
-    stations.map((s) => [s.network, s.site]),
+    stations.map((s) => [s.network, s.site, Boolean(s.partner)]),
     [
-      ["", "A1 Site"],
-      ["Mercedes-Benz Charging Network", "A1 Site"],
-      ["FLO", "Site"],
+      ["", "A1 Site", false],
+      ["Mercedes-Benz Charging Network", "A1 Site", false],
+      ["FLO", "Site", true],
+      ["Blink", "Site", true],
+      ["EV Connect", "Site", true],
+      ["EvGateway", "Site", true],
+      ["OBE Power", "Site", true],
     ],
   );
+});
+
+// The US server lists a few partner chargers in Canada, in US dollars. ChargePoint's own there stay.
+test("partner chargers in Canada are left out", () => {
+  const at = (id, lat, lon, network_id = 851) => ({ ...partner(id, network_id, `BAE60000${id}-1 Site`), lat, lon });
+  const own = { ...at(4, 43.6446, -79.3868), network_id: undefined };
+  const { stations } = cp.readMapData(
+    {
+      map_data: {
+        summaries: [
+          at(1, 43.6446, -79.3868), // Toronto
+          at(2, 49.279, -123.137), // Vancouver
+          at(3, 45.5, -73.57), // Montréal
+          own,
+          at(5, 42.3314, -83.0458), // Detroit
+          at(6, 42.8864, -78.8784), // Buffalo
+          at(7, 48.992, -122.747), // Blaine, WA
+          at(8, 44.47, -73.21), // Burlington, VT
+        ],
+      },
+    },
+    "us",
+  );
+  assert.deepEqual(
+    stations.map((s) => s.id),
+    ["4", "5", "6", "7", "8"],
+  );
+});
+
+// Chargers at one site can share a price only if the map says the same of it, and they are the same hardware.
+test("partner chargers share a price only when the map lists them alike", () => {
+  const group = (name, extra) =>
+    cp.priceGroup(cp.readMapData({ map_data: { summaries: [partner(1, 851, name, extra)] } }, "us").stations[0]);
+  const paid = { pricing: "pricing_detail" };
+  const one = group("BAE607900-1 818 Stewart", paid);
+  assert.equal(group("BAE607881-1 818 Stewart", paid), one);
+  assert.notEqual(
+    group("BAE606587-1 818 Stewart", { payment_type: "free", pricing: "pricing_free" }),
+    one,
+    "one is free",
+  );
+  assert.notEqual(group("07-2127-006132-1 818 Stewart", paid), one, "another make of charger");
 });
 
 // The map's area is sent again, to v2, only while the yes still stands.
@@ -1084,11 +1139,9 @@ test("with others off, no partner charger is asked for anywhere", async () => {
 const BLINK = { network: { name: "BLINK", inNetwork: false } };
 const theirs = (stationPrice) => info({ currencyCode: "USD", ...stationPrice }, BLINK);
 const perKwh = { fixedFee: { amount: 0.3, unit: "KWH" } };
+// The fee after charging often comes without its unit.
 const idle = (amount, whileCharging = 0) => ({
-  chargingBasedFee: {
-    whileCharging: { amount: whileCharging, unit: "HOUR" },
-    whileNotCharging: { amount, unit: "HOUR" },
-  },
+  chargingBasedFee: { whileCharging: { amount: whileCharging, unit: "HOUR" }, whileNotCharging: { amount } },
 });
 
 // Real shapes of partners' prices: only one price per kWh, with no fee by the hour while charging, is believed.
@@ -1100,16 +1153,7 @@ test("a partner's price gets a verdict only as one price per kWh", () => {
     ["with a session fee", { energyFee: perKwh, flatFee: session }, 0.49],
     ["with a session fee given per 24 hours", { energyFee: perKwh, flatFee: perDay }, 0.49],
     ["with a fee after charging", { energyFee: perKwh, parkingFee: idle(5) }, 0],
-    [
-      "with a zero fee that has no unit",
-      {
-        energyFee: perKwh,
-        parkingFee: {
-          chargingBasedFee: { whileCharging: { amount: 0, unit: "HOUR" }, whileNotCharging: { amount: 0 } },
-        },
-      },
-      0,
-    ],
+    ["with no fee after charging", { energyFee: perKwh, parkingFee: idle(0) }, 0],
   ]) {
     const q = cp.quote(theirs(price));
     assert.equal(q.status, "ready", what);
@@ -1128,7 +1172,7 @@ test("a partner's price gets a verdict only as one price per kWh", () => {
     [
       "a fee by the hour while charging",
       { energyFee: perKwh, parkingFee: idle(5, 1) },
-      /^Listed: \$0\.30\/kWh, \$1\.00\/hr, \$5\.00\/hr once charging stops\./,
+      /^Listed: \$0\.30\/kWh, \$1\.00\/hr, \$5\.00\/hr idle fee once charging stops\./,
     ],
     ["only a session fee", { flatFee: session }, /^Listed: \$0\.49 per session\./],
     [
@@ -1153,6 +1197,19 @@ test("a partner's price gets a verdict only as one price per kWh", () => {
     assert.match(q.caution, /there's no verdict\. Check the charger's screen or Blink's app\.$/, what);
   }
   assert.ok(!("caution" in cp.quote(info(TWIN))), "ChargePoint's own chargers are read as they were");
+  const canadian = info({ currencyCode: "CAD", energyFee: { fixedFee: { amount: 1.5, unit: "HOUR" } } });
+  canadian.network = { name: "FLO Network", inNetwork: false };
+  assert.equal(cp.quote(canadian).status, "ready", "so is a pasted link to a network the map doesn't list");
+});
+
+// Its name is what the preview's heading says, so it reads as the map's does.
+test("a partner charger is named by its site, then its code", () => {
+  const named = (name, extra) => cp.quote({ ...theirs({ energyFee: perKwh }), name, ...extra }).station.name;
+  assert.equal(named(["BAE908186-1 431512  The James"]), "The James · BAE908186-1");
+  assert.equal(
+    named(["303 SECOND ST.", "KILROY REALTY 1"], { network: undefined }),
+    "303 SECOND ST. · KILROY REALTY 1",
+  );
 });
 
 // A price kept on the phone is a partner's still, so it is believed no more than a live one.

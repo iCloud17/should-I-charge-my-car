@@ -107,6 +107,7 @@ test("a price's caution is said with or without a verdict", () => {
   const plan = { status: "ready", fill: { rateMode: "flat", yourRate: 0.2 }, caution: "Other app." };
   assert.deepEqual(judge(plan, AC, TRIP).notes, ["Other app."]);
   assert.equal(judge({ ...plan, fill: null }, AC, TRIP).reason, "Other app.");
+  assert.notEqual(priceSig({ caution: "Listed: free." }), priceSig({ caution: "Listed: $2/hr." }), "two unlike prices");
 });
 
 // Charging partway beats gas when the full charge doesn't: an amber short-stop pin with its time.

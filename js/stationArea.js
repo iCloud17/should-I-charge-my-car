@@ -332,6 +332,7 @@ export const priceSig = (plan) =>
     plan?.unreadLimits,
     plan ? limitAmounts(plan) : null,
     (plan?.missing ?? []).map((m) => [m.component, m.listedAs]),
+    plan?.caution,
   ]);
 
 // --- The pin --------------------------------------------------------------------

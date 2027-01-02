@@ -94,7 +94,22 @@ const PARTNERS = new Map([
 const OWN = new Set(["", "ChargePoint Network", "Mercedes-Benz Charging Network"]);
 // A partner charger's one name: its code, sometimes a long number, then the
 // site. "BAE909204-1 431406 - Avalon Dogpatch" is BAE909204-1 at Avalon Dogpatch.
-const PARTNER_NAME = /^(\S*\d\S*)\s+(?:-?\s*\d{5,}\S*\s+)?(?:-\s+)?(\S.*)$/;
+function splitName(name) {
+  const [, code, site = name] = /^-?(\S*\d\S*)\s+(?:-?\s*\d{6,}\S*\s+)?(?:[-:]\s+)?(\S.*)$/.exec(name) ?? [];
+  return { site, code };
+}
+
+// Most of Canada, as [south, west, north, east]. The US server lists a few
+// partner chargers there too, in US dollars; they are left out.
+// shortcut: border towns such as Windsor aren't covered; that takes a real border.
+const CANADA = [
+  [49.01, -130, 70, -95.2],
+  [48.3, -124, 49.01, -123.25],
+  [42.65, -82.3, 70, -79.1],
+  [43.6, -79.1, 70, -76.5],
+  [45.02, -76.5, 70, -71.5],
+];
+const inCanada = (lat, lon) => CANADA.some(([s, w, n, e]) => lat > s && lat < n && lon > w && lon < e);
 
 // A square about `km` each way from `here`. The point is rounded to 3
 // decimals (about 100 m) first: it is what leaves the phone.
@@ -328,8 +343,8 @@ async function partnersNear(here, km, options) {
   const url = mapUrl("us", boxAround(here, km), { others: true }, { width: 400, height: 400 });
   const { stations } = await askMap(url, "us", options);
   return stations
-    .filter((s) => s.network)
-    .map((s) => ({ ...s, label: s.code ?? s.label, km: kmBetween(here, s) }))
+    .filter((s) => s.partner)
+    .map((s) => ({ ...s, label: s.code || s.label || s.site, km: kmBetween(here, s) }))
     .sort((a, b) => a.km - b.km)
     .slice(0, 20);
 }
@@ -428,14 +443,12 @@ export function readMapData(json, host) {
     const level = String(s.display_level || "").toUpperCase();
     const shown = text(s.network_display_name);
     const partner = PARTNERS.get(s.network_id ?? shown);
-    if (!partner && (s.network_id || !OWN.has(shown))) continue;
     const name = text(name1);
-    const [, code, site = name] = (partner && PARTNER_NAME.exec(name)) || [];
+    if (partner ? inCanada(lat, lon) || /\bremoved\b/i.test(name) : s.network_id || !OWN.has(shown)) continue;
+    const { site, code } = partner ? splitName(name) : { site: name };
     const ports = Array.isArray(s.ports) ? s.ports : [];
-    // A partner's charger says who may use it only in its name: "NYC GOV ONLY", "(Stations Removed)".
-    const limited = partner
-      ? /\b(only|removed)\b/i.test(name)
-      : Boolean(s.access_restriction) && s.access_restriction !== "NONE";
+    // A partner's charger says who may use it only in its name: "NYC GOV ONLY".
+    const limited = partner ? /\bonly\b/i.test(name) : Boolean(s.access_restriction) && s.access_restriction !== "NONE";
     stations.push({
       provider: id,
       id: deviceId,
@@ -444,7 +457,8 @@ export function readMapData(json, host) {
       lon,
       site: site || NO_NAME,
       label: text(name2),
-      ...(code && { code }),
+      // listed: what the map says of its price and, by its code, its hardware, for priceGroup().
+      ...(partner && { partner: true, code, listed: `${s.pricing ?? s.payment_type} ${code?.replace(/\d+/g, "#")}` }),
       address: [text(where.address1), text(where.city)].filter(Boolean).join(", "),
       powerKw: power > 0 && power < 1000 ? power : null,
       dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
@@ -501,6 +515,7 @@ export const priceGroup = (s) =>
         s.free,
         Boolean(s.limited),
         s.network ?? "",
+        s.listed ?? "",
         nameStem(`${s.site} ${s.label}`),
       ].join("|")
     : null;
@@ -958,7 +973,11 @@ function listedText(items, missing, cur, unread) {
     .sort((a, b) => (a.kind === "idle") - (b.kind === "idle"))
     .map((i) => {
       const after =
-        i.kind === "idle" ? " once charging stops" : i.duration?.from ? ` after ${spanText(i.duration.from)}` : "";
+        i.kind === "idle"
+          ? ` ${i.label[0].toLowerCase()}${i.label.slice(1)}`
+          : i.duration?.from
+            ? ` after ${spanText(i.duration.from)}`
+            : "";
       const at = i.clock ? ` ${clockText(i.clock.start)}–${clockText(i.clock.end)}` : "";
       return `${moneyText(cur, i.amount)}${i.kind === "session" ? " per session" : `/${i.unit}`}${after}${at}`;
     });
@@ -990,10 +1009,13 @@ export function quote(info, { choices = {} } = {}) {
   const missing = [];
   const unknown = { energy: [], session: [], time: [], other: [] };
   const ports = portsOf(info);
-  const name = Array.isArray(info?.name) ? info.name.map(text).filter(Boolean).join(" · ") : "";
+  // Only the networks the map lists are held to a partner's stricter rule: a
+  // pasted link to another's charger reads as it always has.
+  const partner = info?.network?.inNetwork === false && PARTNERS.get(text(info.network.name));
+  const names = Array.isArray(info?.name) ? info.name.map(text).filter(Boolean) : [];
+  const { site, code: post } = splitName(names.join(" "));
+  const name = (partner ? [site, post].filter(Boolean) : names).join(" · ");
   const station = { ref: { provider: id, id: idOf(info?.deviceId) }, name, timeZone: text(info?.timeZone), ...ports };
-  const theirs = text(info?.network?.name);
-  const partner = info?.network?.inNetwork === false && (PARTNERS.get(theirs) ?? (theirs || "another network"));
   const result = (status, currency = null, extra = {}) => ({
     status,
     station,
@@ -1201,9 +1223,10 @@ export function quote(info, { choices = {} } = {}) {
         const whileCharging = perHourOf(byCharging?.whileCharging);
         const idle = amountOf(byCharging?.whileNotCharging);
         const grace = byCharging?.gracePeriod;
-        // A zero needs no unit: partners' often come without one.
-        const idleUnit = idle === 0 || ["HOUR", "MINUTE"].includes(byCharging?.whileNotCharging?.unit);
-        if (whileCharging === null || idle === null || !idleUnit) unknown.time.push("parkingFee.chargingBasedFee");
+        // A partner's idle fee can come without its unit: it is the charging fee's, beside it.
+        const idleUnit = byCharging?.whileNotCharging?.unit ?? byCharging?.whileCharging?.unit;
+        if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(idleUnit))
+          unknown.time.push("parkingFee.chargingBasedFee");
         else {
           if (whileCharging > 0)
             timeParts.push({
@@ -1220,7 +1243,7 @@ export function quote(info, { choices = {} } = {}) {
             items.push({
               kind: "idle",
               amount: idle,
-              unit: byCharging.whileNotCharging.unit === "MINUTE" ? "min" : "hr",
+              unit: idleUnit === "MINUTE" ? "min" : "hr",
               label: `Idle fee once charging stops${after}`,
             });
           }
