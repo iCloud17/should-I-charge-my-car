@@ -690,7 +690,7 @@
           </div>
           <p class="hint map-view__basis" id="mapBasis"></p>
           <ul class="map-list" id="mapList" aria-label="Chargers shown"></ul>
-          <p class="hint map-view__foot">Prices come from each charger's network, live or saved on this phone (a charger's card says which), and are judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
+          <p class="hint map-view__foot">Prices come from ChargePoint, live or saved on this phone (a charger's card says which), and are judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
         </div>
       </section>
     </div>
@@ -734,6 +734,10 @@
       <fieldset class="map-filters__group">
         <legend class="map-filters__legend">Plugs</legend>
         <label class="map-switch"><span>Plugs my car can use <span class="hint">Level 1 and 2 (J1772). Hides DC-only and Tesla-only.</span></span><input type="checkbox" id="mapPlugs" /></label>
+      </fieldset>
+      <fieldset class="map-filters__group" id="mapOthersSection">
+        <legend class="map-filters__legend">Networks</legend>
+        <label class="map-switch"><span>Other networks <span class="hint">Blink, FLO, EV Connect and more in the US, at ChargePoint app prices.</span></span><input type="checkbox" id="mapOthers" /></label>
       </fieldset>
       <fieldset class="map-filters__group">
         <legend class="map-filters__legend">More</legend>

@@ -133,6 +133,11 @@ const FACT_ICONS = {
 };
 
 const keyOf = (s) => `${s.provider}:${s.id}`;
+// Whose charger it is, for the screen: another network's, or the provider's own.
+const networkOf = (e) => e.station.network || e.provider.label;
+const nameOf = (s) => `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
+// Whether any network asked lists others' chargers too, for the filter's switch.
+const hasOthers = () => mapNetworks().some((p) => p.can.others);
 const mapNetworks = () => PROVIDERS.filter((p) => p.can?.map && typeof p.mapSearch === "function");
 const recipients = () => ["osm", ...mapNetworks().map((p) => p.id)];
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -498,10 +503,13 @@ function hydrate(entry) {
 
 // How much a charger needs a lookup (lookupOrder), least first: not at all (it
 // has a price, or its starting price already loses to gas: only a tap looks it
-// up), its starting price beats gas, nothing known, its map says free.
+// up), its starting price beats gas, nothing known, its map says free, another
+// network's.
 function needOf(s) {
   const e = entries.get(keyOf(s));
   if ((e.judged && !e.guess) || e.judged?.start) return 0;
+  // The provider's own chargers keep their place in the budget.
+  if (e.station.network) return 4;
   if (e.station.free) return 3;
   return e.start?.verdict === "worth" ? 1 : 2;
 }
@@ -745,11 +753,7 @@ function pinElement(entry, here = 1, shade = null) {
     }
   }
   el.textContent = pin.text;
-  if (pin.sub) {
-    const sub = document.createElement("small");
-    sub.textContent = pin.sub;
-    el.append(sub);
-  }
+  if (pin.sub) el.append(small(pin.sub));
   if (here > 1) {
     const n = document.createElement("span");
     n.className = "map-pin__n";
@@ -760,18 +764,41 @@ function pinElement(entry, here = 1, shade = null) {
 }
 
 // Bigger, standing on a point at its place and named, as a map app marks a chosen place.
-function markChosen(pin, station) {
+function markChosen(pin, entry) {
   pin.classList.add("map-pin--chosen");
   const name = document.createElement("b");
   name.className = "map-pin__name";
-  name.textContent = station.site;
+  name.textContent = entry.station.site;
+  name.append(small(networkOf(entry)));
   pin.append(name);
+}
+
+function small(text) {
+  const el = document.createElement("small");
+  el.textContent = text;
+  return el;
+}
+
+// A list row: the charger's pin and name, and under it `under` (its network and how far).
+function rowButton(entry, under, say) {
+  const s = entry.station;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "map-row";
+  const name = document.createElement("span");
+  name.className = "map-row__name";
+  name.textContent = nameOf(s);
+  name.append(small(under));
+  btn.append(pinElement(entry), name);
+  btn.setAttribute("aria-label", say);
+  btn.addEventListener("click", () => showDetails(entry));
+  return btn;
 }
 
 function spoken(entry) {
   const s = entry.station;
   const pin = pinOf(entry);
-  return `${s.site}${s.label ? ` ${s.label}` : ""}, ${pin.say}${s.limited ? ", not open to everyone" : ""}`;
+  return `${s.site}${s.label ? ` ${s.label}` : ""}, ${networkOf(entry)}, ${pin.say}${s.limited ? ", not open to everyone" : ""}`;
 }
 
 // The pin or row for a charger, found by key, to keep or give back focus.
@@ -803,7 +830,7 @@ function render(note = "") {
     const chosen = keyOf(best.station) === chosenKey;
     const label = `${spoken(best)}${chosen ? ", selected" : ""}${site.length > 1 ? `, ${best === site[0] ? "best" : "one"} of ${site.length} chargers here` : ""}`;
     const pin = pinElement(best, site.length, shades.get(best));
-    if (chosen) markChosen(pin, best.station);
+    if (chosen) markChosen(pin, best);
     const icon = L.divIcon({ html: pin, className: "map-pin-wrap", iconSize: null });
     const marker = L.marker([best.station.lat, best.station.lon], {
       icon,
@@ -924,20 +951,9 @@ function renderList() {
   $("mapList").replaceChildren(
     ...rows.map((e) => {
       const li = document.createElement("li");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "map-row";
-      const pin = pinElement(e);
-      const name = document.createElement("span");
-      name.className = "map-row__name";
-      name.textContent = `${e.station.site}${e.station.label ? ` \u00b7 ${e.station.label}` : ""}`;
-      const far = document.createElement("span");
-      far.className = "map-row__far";
-      far.textContent = distanceText(kmFrom(e), trip().units);
-      btn.append(pin, name, far);
-      btn.setAttribute("aria-label", `${spoken(e)}, ${far.textContent}`);
+      const far = distanceText(kmFrom(e), trip().units);
+      const btn = rowButton(e, [networkOf(e), far].filter(Boolean).join(" \u00b7 "), `${spoken(e)}, ${far}`);
       btn.dataset.key = keyOf(e.station);
-      btn.addEventListener("click", () => showDetails(e));
       li.append(btn);
       return li;
     }),
@@ -1054,11 +1070,9 @@ function showDetails(entry, { refresh = false } = {}) {
     render();
   }
   const s = entry.station;
-  $("mapDetailTitle").textContent = `${s.site}${s.label ? ` \u00b7 ${s.label}` : ""}`;
+  $("mapDetailTitle").textContent = nameOf(s);
   const far = distanceText(kmFrom(entry), trip().units);
-  $("mapDetailWhere").textContent = [s.address, far, s.network || entry.provider.label]
-    .filter(Boolean)
-    .join(" \u00b7 ");
+  $("mapDetailWhere").textContent = [networkOf(entry), s.code, far, s.address].filter(Boolean).join(" \u00b7 ");
   $("mapDetailBasis").textContent = `For ${trip().basis}, starting now`;
   const j = entry.judged;
   const card = $("mapDetailCard");
@@ -1101,20 +1115,12 @@ function showDetails(entry, { refresh = false } = {}) {
   note.hidden = !notes.length;
   const others = (pinGroups.get(entry) ?? []).filter((e) => e !== entry);
   $("mapDetailMates").hidden = !others.length;
-  $("mapDetailMatesHead").textContent = `${others.length + 1} chargers here`;
+  const theirs = [...new Set([entry, ...others].map(networkOf))].join(", ");
+  $("mapDetailMatesHead").textContent = `${others.length + 1} chargers here \u00b7 ${theirs}`;
   $("mapDetailMatesList").replaceChildren(
     ...others.map((e) => {
       const li = document.createElement("li");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "map-row";
-      const name = document.createElement("span");
-      name.className = "map-row__name";
-      name.textContent = `${e.station.site}${e.station.label ? ` \u00b7 ${e.station.label}` : ""}`;
-      btn.append(pinElement(e), name);
-      btn.setAttribute("aria-label", spoken(e));
-      btn.addEventListener("click", () => showDetails(e));
-      li.append(btn);
+      li.append(rowButton(e, [networkOf(e), e.station.code].filter(Boolean).join(" \u00b7 "), spoken(e)));
       return li;
     }),
   );
@@ -1171,7 +1177,7 @@ function paintSource(entry) {
 // A group's price says whose check it was: "STATION 1's price was checked live just now".
 function sourceText(entry) {
   const lead = entry.from ? entries.get(keyOf(entry.from)) : entry;
-  const name = entry.from ? entry.from.label || entry.from.site : "";
+  const name = entry.from ? entry.from.label || entry.from.code || entry.from.site : "";
   const same = entry.from ? `Same price as ${name} (same site, plug and power). ` : "";
   if (lead?.liveAt) {
     const min = Math.round((Date.now() - lead.liveAt) / 60000);
@@ -1231,6 +1237,11 @@ function openFilters() {
   for (const input of document.querySelectorAll('input[name="mapShow"]')) input.checked = input.value === filters.show;
   $("mapCustomPct").value = String(filters.customPct);
   $("mapPlugs").checked = filters.plugs;
+  // A page from before the switch has no place for it.
+  if ($("mapOthers")) {
+    $("mapOthers").checked = filters.others;
+    $("mapOthersSection").hidden = !hasOthers();
+  }
   $("mapAvailable").checked = filters.available;
   $("mapAccessible").checked = filters.accessible;
   const pays = mapNetworks().filter((p) => p.START);
@@ -1277,6 +1288,7 @@ function readFilters() {
     show: SHOW.includes(show) ? show : filters.show,
     customPct: Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : filters.customPct,
     plugs: $("mapPlugs").checked,
+    others: $("mapOthers")?.checked ?? filters.others,
     available: $("mapAvailable").checked,
     accessible: $("mapAccessible").checked,
     sort: filters.sort,
@@ -1308,6 +1320,7 @@ function paintFiltersOn() {
     filters.show !== "all" && [filterName(), { show: "all" }],
     filters.available && ["Available now", { available: false }],
     filters.accessible && ["Accessible parking", { accessible: false }],
+    hasOthers() && !filters.others && ["No other networks", { others: true }],
   ].filter(Boolean);
   $("mapFilterBtn").classList.toggle("map-filter--on", on.length > 0);
   // The count is on the line under it, so the filter and the sort share a row on a phone.

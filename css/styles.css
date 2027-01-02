@@ -2922,8 +2922,9 @@ dialog:not([open]) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.map-row__far {
-  flex: none;
+.map-row__name small {
+  display: block;
+  margin-top: 2px;
   color: var(--muted);
   font-size: 13px;
 }

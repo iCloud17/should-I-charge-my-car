@@ -19,6 +19,7 @@ export const DEFAULT_FILTERS = {
   show: "all",
   customPct: 30,
   plugs: true,
+  others: true,
   available: false,
   accessible: false,
   sort: "best",
@@ -32,6 +33,7 @@ export function cleanFilters(raw) {
     show: SHOW.includes(f.show) ? f.show : DEFAULT_FILTERS.show,
     customPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : DEFAULT_FILTERS.customPct,
     plugs: typeof f.plugs === "boolean" ? f.plugs : DEFAULT_FILTERS.plugs,
+    others: f.others !== false,
     available: f.available === true,
     accessible: f.accessible === true,
     sort: SORTS.includes(f.sort) ? f.sort : DEFAULT_FILTERS.sort,
@@ -79,6 +81,8 @@ export function sortRows(rows, how, rankOf, kmOf, toneOf) {
 export const networkFilters = (f) => ({
   free: f.show === "free",
   plugs: f.plugs ? ["j1772"] : [],
+  // Other networks' "free" isn't trusted, so Free only doesn't ask for them.
+  others: f.others && f.show !== "free",
   available: f.available,
   accessible: f.accessible,
 });

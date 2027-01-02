@@ -172,6 +172,10 @@ test("stored filters out of range fall back to the defaults", () => {
     true,
     "Free only asks the network for free chargers",
   );
+  const others = (f) => networkFilters(cleanFilters(f)).others;
+  assert.equal(others({}), true, "other networks are on for filters saved before the switch");
+  assert.equal(others({ others: false }), false, "and off stays off");
+  assert.equal(others({ show: "free" }), false, "their free isn't trusted, so Free only leaves them out");
 });
 
 // Every kind of pin reads without color: minus is cheaper than gas, plus pricier, ≈ a toss-up.
