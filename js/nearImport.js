@@ -390,7 +390,7 @@ function rowFor(station) {
     station.powerKw ? `${Math.round(station.powerKw * 10) / 10} kW` : "",
     station.dc === true ? "DC fast" : station.dc === false ? "AC" : "",
     awayText(station.km),
-    station.network || (PROVIDERS.length > 1 ? (provider?.label ?? "") : ""),
+    station.network || provider?.label,
   ]
     .filter(Boolean)
     .join(" \u00b7 ");
