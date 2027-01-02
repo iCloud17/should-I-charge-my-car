@@ -1297,7 +1297,7 @@ function readFilters() {
     show: SHOW.includes(show) ? show : filters.show,
     customPct: Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : filters.customPct,
     plugs: $("mapPlugs").checked,
-    others: $("mapOthers")?.checked ?? filters.others,
+    others: (hasOthers() ? $("mapOthers")?.checked : undefined) ?? filters.others,
     available: $("mapAvailable").checked,
     accessible: $("mapAccessible").checked,
     sort: filters.sort,
