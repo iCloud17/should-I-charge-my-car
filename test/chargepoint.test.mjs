@@ -1025,6 +1025,17 @@ test("the fallback map reads partner chargers by name", () => {
   );
 });
 
+// The map's area is sent again, to v2, only while the yes still stands.
+test("a map search that fails isn't sent again once its permission is withdrawn", async () => {
+  let yes = true;
+  const { fetch, calls } = net(() => {
+    yes = false;
+    return { status: 404, body: {} };
+  });
+  await assert.rejects(cp.mapSearch(BOX, {}, { fetch, size: { width: 390, height: 500 }, allowed: () => yes }));
+  assert.equal(calls.length, 1);
+});
+
 // An answer cut off at 1,000 is still cut off after the chargers that aren't listed are dropped.
 test("a full map answer says some chargers may be missing", async () => {
   const many = Array.from({ length: 1000 }, (_, i) => partner(i + 1, 151, `${i} Old Shell`));

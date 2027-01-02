@@ -302,7 +302,8 @@ export async function nearby(
     if (!list) throw new LookupError("shape", "Not a station list");
     return list;
   });
-  if (can.others && hosts.includes("us")) asked.push(partnersNear(here, km, { fetchImpl, signal, deadlineMs }));
+  if (can.others && hosts.includes("us"))
+    asked.push(partnersNear(here, km, { fetchImpl, signal, deadlineMs, allowed }));
   const answers = await Promise.allSettled(asked);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
@@ -506,7 +507,7 @@ export const priceGroup = (s) =>
 
 // One server's answer for a box. map-prod/get is unofficial: if it is gone or
 // changed, v2 answers (`onFallback`). Not if busy, slow or offline: same server.
-async function askMap(url, host, { fetchImpl, signal, deadlineMs, onFallback }) {
+async function askMap(url, host, { fetchImpl, signal, deadlineMs, allowed, onFallback }) {
   const ask = async (u, init) => {
     const read = readMapData(await request(fetchImpl, u, init, signal, deadlineMs), host);
     if (!read) throw new LookupError("shape", "Not a map answer");
@@ -516,7 +517,7 @@ async function askMap(url, host, { fetchImpl, signal, deadlineMs, onFallback }) 
     // A plain GET: the browser sends it with no preflight first.
     return await ask(url, {});
   } catch (error) {
-    if (signal?.aborted || !(error?.kind === "http" || error?.kind === "shape")) throw error;
+    if (signal?.aborted || !allowed() || !(error?.kind === "http" || error?.kind === "shape")) throw error;
     onFallback?.();
     return ask(url.replace("/map-prod/get?", "/map-prod/v2?"), {
       method: "POST",
@@ -546,7 +547,7 @@ export async function mapSearch(
   };
   const answers = await Promise.allSettled(
     hosts.map((host) =>
-      askMap(mapUrl(host, bounds, filters, size), host, { fetchImpl, signal, deadlineMs, onFallback }),
+      askMap(mapUrl(host, bounds, filters, size), host, { fetchImpl, signal, deadlineMs, allowed, onFallback }),
     ),
   );
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
