@@ -218,7 +218,7 @@ export function mergeNear(items, pointOf, rank, w = 64, h = 30) {
 export function judge(plan, station, trip) {
   if (plan?.status === "needsChoice") return { state: "choice" };
   if (!plan?.fill || plan.blocked)
-    return none(plan?.blocked ? "Its price is in another currency." : "No price to judge.");
+    return none(plan?.blocked ? "Its price is in another currency." : plan?.caution || "No price to judge.");
   if (plan.unreadLimits?.length) return none("It lists a minimum or maximum the app couldn't read.");
   const limits = limitsFromAmounts(limitAmounts(plan));
   if (limits.unsure.length) return none("It lists a minimum or maximum the app couldn't place.");
@@ -266,6 +266,7 @@ export function judge(plan, station, trip) {
   if (skipped.length) r = chargeResult({ ...args, missingOpen: open });
   const said = (x) => `${x.label}${x.listedAs ? ` (${x.listedAs})` : ""}`;
   const notes = skipped.map((x) => `${said(x)} doesn't apply to a charge starting now.`);
+  if (plan.caution) notes.push(plan.caution);
   if (!r.view.counted) {
     // The map has no place to add a price or say it doesn't apply, as the calculator does.
     if (r.view.limitBound?.kind === "missing") {

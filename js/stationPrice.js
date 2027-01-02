@@ -13,7 +13,7 @@
 //     recipient,                     // who is told, in the consent text
 //     servers?, area?,               // where a nearby search goes and works, as the
 //                                    // consent says it ("US and Canada")
-//     can: { nearby, link },
+//     can: { nearby, link, map?, others? },   // others: it lists other networks' chargers too
 //     covers(here),                  // nearby: whether it is asked about this point
 //     inArea?(here),                 // in its area with its servers off: "not here yet"
 //     linkStation(text) -> ref|null, // link: a pasted station link, read on the phone
@@ -30,7 +30,7 @@
 //
 // A ref is { provider: id, id }, plus anything the provider needs to find it
 // again. A listed station is a ref with site, label, address, km, powerKw, dc
-// and network; a map's may add startPrice { amount, per: "kwh" | "hour" | "day",
+// and network (whose charger it is, when not the provider's own); a map's may add startPrice { amount, per: "kwh" | "hour" | "day",
 // currency }, its map's main fee, which the fees it leaves out only raise. A failed request throws an error whose kind is "offline",
 // "slow", "busy" or "invalid" to be told so (see chargepoint.js LookupError);
 // any other reads as an answer that couldn't be read. The consent text says a
@@ -121,8 +121,8 @@ function itemsText(items, cur) {
 // A plan for the preview from one quote, in the calculator's currency `cur`.
 // `speedSettable` is whether the calculator's speed may be set now (a car
 // from the list, the speed untouched). The plan is planPriceFill's, plus:
-// - station, status, choices, missing: from the quote (`quote.ownerZero`: the
-//   owner listed a zero outright, which counts as a price);
+// - station, status, choices, missing, caution: from the quote (`quote.ownerZero`:
+//   the owner listed a zero outright, which counts as a price);
 // - speed: { kw, set, text } or null;
 // - more: extra lines for the preview ({ used, shown, checks }).
 export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
@@ -135,7 +135,7 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
       read: { items: [], unread: [] },
     };
   const more = words();
-  for (const note of quote.notes ?? []) more.checks.push(note);
+  more.checks.push(...(quote.notes ?? []), ...(quote.caution ? [quote.caution] : []));
   const who = providerById(quote.station?.ref?.provider)?.label ?? "";
   const missing = (quote.missing ?? []).map((m) => ({ ...m, who }));
   const base = {
@@ -143,6 +143,7 @@ export function planStationPrice(quote, cur, { speedSettable = false } = {}) {
     status: quote.status,
     choices: quote.choices ?? [],
     missing,
+    caution: quote.caution ?? "",
     speed: null,
     more,
   };
