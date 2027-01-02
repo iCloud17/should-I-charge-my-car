@@ -509,7 +509,7 @@ function needOf(s) {
   const e = entries.get(keyOf(s));
   if ((e.judged && !e.guess) || e.judged?.start) return 0;
   // The provider's own chargers keep their place in the budget.
-  if (e.station.network) return 4;
+  if (e.station.partner) return 4;
   if (e.station.free) return 3;
   return e.start?.verdict === "worth" ? 1 : 2;
 }
@@ -1120,7 +1120,13 @@ function showDetails(entry, { refresh = false } = {}) {
   $("mapDetailMatesList").replaceChildren(
     ...others.map((e) => {
       const li = document.createElement("li");
-      li.append(rowButton(e, [networkOf(e), e.station.code].filter(Boolean).join(" \u00b7 "), spoken(e)));
+      li.append(
+        rowButton(
+          e,
+          [networkOf(e), e.station.code].filter(Boolean).join(" \u00b7 "),
+          [spoken(e), e.station.code].filter(Boolean).join(", "),
+        ),
+      );
       return li;
     }),
   );
@@ -1271,8 +1277,8 @@ function openFilters() {
 
 // How many chargers each choice would show, and the button's own count.
 function updateCounts() {
-  const inView = visibleEntries();
   const draft = readFilters();
+  const inView = visibleEntries().filter((e) => draft.others || !e.station.partner);
   for (const el of document.querySelectorAll("#mapFilters [data-count]")) {
     const show = el.dataset.count;
     el.textContent = String(inView.filter((e) => shows(e, { ...draft, show })).length);
@@ -1320,7 +1326,7 @@ function paintFiltersOn() {
     filters.show !== "all" && [filterName(), { show: "all" }],
     filters.available && ["Available now", { available: false }],
     filters.accessible && ["Accessible parking", { accessible: false }],
-    hasOthers() && !filters.others && ["No other networks", { others: true }],
+    hasOthers() && !filters.others && ["ChargePoint's own", { others: true }],
   ].filter(Boolean);
   $("mapFilterBtn").classList.toggle("map-filter--on", on.length > 0);
   // The count is on the line under it, so the filter and the sort share a row on a phone.
