@@ -101,9 +101,11 @@ function splitName(name) {
 
 // Most of Canada, as [south, west, north, east]. The US server lists a few
 // partner chargers there too, in US dollars; they are left out.
-// shortcut: border towns such as Windsor aren't covered; that takes a real border.
+// shortcut: border towns such as Windsor, and Quebec City and the Atlantic
+// provinces, aren't covered (none listed there, 2027-01-02); that takes a real border.
 const CANADA = [
   [49.01, -130, 70, -95.2],
+  [48.25, -90, 70, -82.3],
   [48.3, -124, 49.01, -123.25],
   [42.65, -82.3, 70, -79.1],
   [43.6, -79.1, 70, -76.5],
@@ -317,7 +319,7 @@ export async function nearby(
     if (!list) throw new LookupError("shape", "Not a station list");
     return list;
   });
-  if (can.others && hosts.includes("us"))
+  if (can.others && hosts.includes("us") && !inCanada(here.lat, here.lon))
     asked.push(partnersNear(here, km, { fetchImpl, signal, deadlineMs, allowed }));
   const answers = await Promise.allSettled(asked);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -733,6 +735,8 @@ export function about(info) {
 // about() read. Never what's live: which ports are free, open or closed.
 export function forCache(info) {
   const ports = Array.isArray(info?.portsInfo?.ports) ? info.portsInfo.ports : [];
+  const partner = info?.network?.inNetwork === false;
+  const price = info?.stationPrice ?? null;
   return {
     own: {
       deviceId: info?.deviceId,
@@ -743,7 +747,7 @@ export function forCache(info) {
       hostName: info?.hostName,
       accessRestriction: info?.accessRestriction,
       // Whose it is, for a partner's: quote() trusts less of its price.
-      ...(info?.network?.inNetwork === false && { network: { name: info.network.name, inNetwork: false } }),
+      ...(partner && { network: { name: info.network.name, inNetwork: false } }),
       portsInfo: {
         ports: ports.map((p) => ({
           level: p?.level,
@@ -754,11 +758,12 @@ export function forCache(info) {
         })),
       },
     },
-    shared: info?.stationPrice ?? null,
+    // Wrapped, so an older version left open in another tab can't take it for ChargePoint's own.
+    shared: partner && price ? { partnerPrice: price } : price,
   };
 }
 
-export const fromCache = (own, shared) => ({ ...own, stationPrice: shared ?? undefined });
+export const fromCache = (own, shared) => ({ ...own, stationPrice: shared?.partnerPrice ?? shared ?? undefined });
 
 // "Mon–Fri", "Sat, Sun": a set of days in a few words.
 function daysText(days) {
@@ -1224,7 +1229,7 @@ export function quote(info, { choices = {} } = {}) {
         const idle = amountOf(byCharging?.whileNotCharging);
         const grace = byCharging?.gracePeriod;
         // A partner's idle fee can come without its unit: it is the charging fee's, beside it.
-        const idleUnit = byCharging?.whileNotCharging?.unit ?? byCharging?.whileCharging?.unit;
+        const idleUnit = byCharging?.whileNotCharging?.unit ?? (partner && byCharging?.whileCharging?.unit);
         if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(idleUnit))
           unknown.time.push("parkingFee.chargingBasedFee");
         else {

@@ -500,7 +500,7 @@ test("a busy server beside an empty one is reported busy, each asked once", asyn
     (e) => e.kind === "busy",
     "with nothing found, the busy server is the answer",
   );
-  assert.deepEqual(asked(calls), ["mc-us list", "mc-ca list", "mc-us map"], "each should be asked once");
+  assert.deepEqual(asked(calls), ["mc-us list", "mc-ca list"], "each asked once, and no partners' map in Canada");
 });
 
 // A server that failed means an empty list may be incomplete, and the list says so.
@@ -1054,6 +1054,7 @@ test("partner chargers in Canada are left out", () => {
           at(6, 42.8864, -78.8784), // Buffalo
           at(7, 48.992, -122.747), // Blaine, WA
           at(8, 44.47, -73.21), // Burlington, VT
+          at(9, 48.38, -89.25), // Thunder Bay
         ],
       },
     },
@@ -1089,6 +1090,9 @@ test("a map search that fails isn't sent again once its permission is withdrawn"
   });
   await assert.rejects(cp.mapSearch(BOX, {}, { fetch, size: { width: 390, height: 500 }, allowed: () => yes }));
   assert.equal(calls.length, 1);
+  yes = true;
+  await assert.rejects(cp.nearby(SUNNYVALE, { fetch, allowed: () => yes }));
+  assert.ok(!calls.some((c) => c.url.includes("/map-prod/v2?") && c.url.includes("map_data")), "nor a nearby one");
 });
 
 // An answer cut off at 1,000 is still cut off after the chargers that aren't listed are dropped.
@@ -1117,6 +1121,13 @@ test("a nearby search adds the nearest partner chargers", async () => {
   assert.equal(theirs.length, 20, "the 20 nearest, as many as ChargePoint's own list");
   assert.deepEqual([theirs[0].site, theirs[0].label], ["Plaza", "BAE600034-1"], "nearest first, its code as its name");
   assert.ok(!stations.some((s) => s.id === "99"), "past half a mile isn't listed");
+
+  const bare = partner(1, 421, "Riverview One Garage", { lat: 37.41 });
+  const codeless = net((url) =>
+    url.includes("map_data") ? { body: { map_data: { summaries: [bare] } } } : { body: LIST([]) },
+  );
+  const [only] = (await cp.nearby(SUNNYVALE, { fetch: codeless.fetch })).stations;
+  assert.equal(only.label, "Riverview One Garage", "one with no code goes by its site");
 
   const failing = net((url) => (url.includes("map_data") ? { status: 500, body: {} } : { body: LIST([1]) }));
   const alone = await cp.nearby(SUNNYVALE, { fetch: failing.fetch });
@@ -1216,5 +1227,8 @@ test("a partner charger is named by its site, then its code", () => {
 test("a partner's saved price keeps the same rule", () => {
   const { own, shared } = cp.forCache(theirs({ energyFee: { fixedFee: { amount: 2.5, unit: "HOUR" } } }));
   assert.equal(cp.quote(cp.fromCache(JSON.parse(JSON.stringify(own)), shared)).status, "invalid");
+  const free = cp.forCache(theirs({ free: true }));
+  const older = { ...free.own, network: undefined, stationPrice: free.shared }; // as the version before other networks reads it
+  assert.equal(cp.quote(older).status, "invalid", "an older version open in another tab finds no price in it");
   assert.ok(!("network" in cp.forCache(info(TWIN)).own), "ChargePoint's own take no more room");
 });
