@@ -102,6 +102,14 @@ test("a price that needs a person is not judged", () => {
   assert.equal(unread.state, "none", "a minimum the app couldn't read must stop the verdict");
 });
 
+// What a network says to know about a price is said with the verdict, or in place of one.
+test("a price's caution is said with or without a verdict", () => {
+  const plan = { status: "ready", fill: { rateMode: "flat", yourRate: 0.2 }, caution: "Other app." };
+  assert.deepEqual(judge(plan, AC, TRIP).notes, ["Other app."]);
+  assert.equal(judge({ ...plan, fill: null }, AC, TRIP).reason, "Other app.");
+  assert.notEqual(priceSig({ caution: "Listed: free." }), priceSig({ caution: "Listed: $2/hr." }), "two unlike prices");
+});
+
 // Charging partway beats gas when the full charge doesn't: an amber short-stop pin with its time.
 test("a short stop that pays is its own pin", () => {
   const hourly = {
@@ -165,6 +173,10 @@ test("stored filters out of range fall back to the defaults", () => {
     true,
     "Free only asks the network for free chargers",
   );
+  const others = (f) => networkFilters(cleanFilters(f)).others;
+  assert.equal(others({}), true, "other networks are on for filters saved before the switch");
+  assert.equal(others({ others: false }), false, "and off stays off");
+  assert.equal(others({ show: "free" }), false, "their free isn't trusted, so Free only leaves them out");
 });
 
 // Every kind of pin reads without color: minus is cheaper than gas, plus pricier, ≈ a toss-up.

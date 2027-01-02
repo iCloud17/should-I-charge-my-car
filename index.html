@@ -38,7 +38,7 @@
     "browserRequirements": "Requires JavaScript",
     "inLanguage": "en",
     "isAccessibleForFree": true,
-    "dateModified": "2026-12-27",
+    "dateModified": "2027-01-02",
     "sameAs": "https://github.com/iCloud17/should-I-charge-my-car",
     "publisher": {
       "@type": "Organization",
@@ -54,7 +54,7 @@
       "Shows when a short charge is the best deal on by-duration pricing",
       "Charge time, range added and total cost",
       "Reads a charger's price from a screenshot, on your device",
-      "Finds nearby ChargePoint prices in the US and Canada",
+      "Finds nearby ChargePoint prices in the US and Canada, and Blink, FLO and EV Connect prices in the US",
       "Price map of ChargePoint chargers in the US and Canada, compared with gas for your car",
       "176 plug-in hybrid models (2012 to 2026) from EPA data, or enter your own car",
       "Save several cars on your device",
@@ -466,8 +466,8 @@
           <p class="faq__a">Yes, there are three ways, all in the Charger section:</p>
           <ul class="faq__steps">
             <li><strong>Read a screenshot</strong> takes the price from a screenshot of your charger app&rsquo;s price screen. The picture stays on your phone. It tries any charger app, but it&rsquo;s only tested with ChargePoint&rsquo;s. On a computer, you can also copy the picture or its text, click an empty part of the page and paste.</li>
-            <li><strong>Find nearby price</strong> lists the ChargePoint stations around you and shows the price of the one you pick. Tap Apply to use it.</li>
-            <li><strong>Price map</strong> shows which ChargePoint stations beat gas for your car, near you or anywhere you search, so you can pick a cheaper one before you drive there.</li>
+            <li><strong>Find nearby price</strong> lists the ChargePoint stations around you, plus Blink, FLO, EV Connect and other networks in the US, and shows the price of the one you pick. Tap Apply to use it.</li>
+            <li><strong>Price map</strong> shows which ChargePoint stations, and other networks&rsquo; in the US, beat gas for your car, near you or anywhere you search, so you can pick a cheaper one before you drive there.</li>
           </ul>
           <p class="faq__a">The last two work in the US and Canada, and both ask before they share your location or what you look up. Check the price on the charger before you plug in.</p>
         </details>
@@ -690,7 +690,7 @@
           </div>
           <p class="hint map-view__basis" id="mapBasis"></p>
           <ul class="map-list" id="mapList" aria-label="Chargers shown"></ul>
-          <p class="hint map-view__foot">Prices come from each charger's network, live or saved on this phone (a charger's card says which), and are judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
+          <p class="hint map-view__foot">Prices come from ChargePoint, live or saved on this phone (a charger's card says which), and are judged for your car, gas price, Battery now and Charge to. Always check the charger's screen before you charge. <span class="map-view__off"><button type="button" class="link" id="mapStopBtn" aria-describedby="mapStopNote">Turn off the price map</button> <span id="mapStopNote">Stops its lookups and deletes saved prices on this phone. It asks again next time.</span></span></p>
         </div>
       </section>
     </div>
@@ -734,6 +734,10 @@
       <fieldset class="map-filters__group">
         <legend class="map-filters__legend">Plugs</legend>
         <label class="map-switch"><span>Plugs my car can use <span class="hint">Level 1 and 2 (J1772). Hides DC-only and Tesla-only.</span></span><input type="checkbox" id="mapPlugs" /></label>
+      </fieldset>
+      <fieldset class="map-filters__group" id="mapOthersSection" hidden>
+        <legend class="map-filters__legend">Networks</legend>
+        <label class="map-switch"><span>Other networks <span class="hint">Blink, FLO, EV Connect, EvGateway and OBE Power in the US, at ChargePoint app prices.</span></span><input type="checkbox" id="mapOthers" /></label>
       </fieldset>
       <fieldset class="map-filters__group">
         <legend class="map-filters__legend">More</legend>

@@ -145,7 +145,13 @@ test("a linked station is looked for on the US server, then the Canadian one", a
   );
 });
 
-// Busy means busy: one request, no automatic retry.
+// What a nearby search asks: each server's list, and the US map for partner networks' chargers.
+const asked = (calls) =>
+  calls.map((c) => `${new URL(c.url).hostname.slice(0, 5)} ${c.url.includes("map_data") ? "map" : "list"}`);
+// A map with nothing on it beside a station list.
+const NO_PARTNERS = { body: { map_data: { summaries: [] } } };
+
+// Busy means busy: each question once, no automatic retry.
 test("a busy answer is reported once and not retried", async () => {
   const { fetch, calls } = net(() => ({ status: 429, body: {} }));
   await assert.rejects(
@@ -153,7 +159,7 @@ test("a busy answer is reported once and not retried", async () => {
     (e) => e.kind === "busy",
     "a 429 should be reported as busy",
   );
-  assert.equal(calls.length, 1, "a busy server must not be asked again on its own");
+  assert.deepEqual(asked(calls), ["mc-us list", "mc-us map"], "a busy server must not be asked again on its own");
 });
 
 // One server failing leaves the other's chargers, marked as maybe incomplete.
@@ -187,9 +193,9 @@ test("a nearby search asks once and lists only chargers within half a mile", asy
   const body = LIST([1, 2, 3]);
   body.station_list.stations[1].lat = SUNNYVALE.lat + 0.0069; // about 770 m north
   body.station_list.stations[2].lat = SUNNYVALE.lat + 0.0076; // about 850 m north
-  const { fetch, calls } = net(() => ({ body }));
+  const { fetch, calls } = net((url) => (url.includes("map_data") ? NO_PARTNERS : { body }));
   const found = await cp.nearby(SUNNYVALE, { fetch });
-  assert.equal(calls.length, 1, "the search must not widen past half a mile");
+  assert.deepEqual(asked(calls), ["mc-us list", "mc-us map"], "the search must not widen past half a mile");
   assert.deepEqual(
     found.stations.map((s) => s.id),
     ["1", "2"],
@@ -494,15 +500,14 @@ test("a busy server beside an empty one is reported busy, each asked once", asyn
     (e) => e.kind === "busy",
     "with nothing found, the busy server is the answer",
   );
-  assert.equal(calls.length, 2, "each server should be asked once");
+  assert.deepEqual(asked(calls), ["mc-us list", "mc-ca list"], "each asked once, and no partners' map in Canada");
 });
 
 // A server that failed means an empty list may be incomplete, and the list says so.
 test("an empty list beside a failed server is reported partial", async () => {
-  const { fetch, calls } = net((url) => (url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([]) }));
+  const { fetch } = net((url) => (url.includes("mc-us") ? { status: 500, body: {} } : { body: LIST([]) }));
   const found = await cp.nearby({ lat: 49.26, lon: -123.11 }, { fetch });
   assert.deepEqual([found.stations.length, found.partial], [0, true], "no chargers, and a server didn't answer");
-  assert.equal(calls.length, 2, "each server should be asked once");
 });
 
 // Only "not found here" sends a linked station's question on to the next server.
@@ -930,4 +935,300 @@ test("a charger's info is read into what it is", () => {
     },
     "no info is nothing known, not a guess",
   );
+});
+
+// --- Partner networks' chargers ----------------------------------------------------
+
+// One partner's filter lists them all. Canada's server isn't asked: none of its prices could be trusted.
+test("partner chargers are asked for on the US server only, and only when wanted", () => {
+  const filter = (host, filters) => mapQuery(cp.mapUrl(host, BOX, filters, { width: 390, height: 500 })).filter;
+  assert.equal(filter("us", { others: true }).network_flo, true, "the US map should list partners' chargers");
+  assert.equal(filter("us", { others: true }).network_chargepoint, false, "this filter on would hide them");
+  assert.ok(!("network_flo" in filter("us", { others: false })), "switched off, the request is as it was");
+  assert.ok(!("network_flo" in filter("ca", { others: true })), "Canada's request is as it was");
+});
+
+const partner = (device_id, network_id, name, extra = {}) => ({
+  device_id,
+  network_id,
+  lat: 37.41,
+  lon: -122,
+  station_name: [name],
+  address: { address1: "1 Main St", city: "Sunnyvale" },
+  display_level: "AC",
+  payment_type: "paid",
+  currency_iso_code: "USD",
+  ...extra,
+});
+
+// A partner's charger is named for its site, its network known, its "free" and starting price not believed.
+test("partner chargers on the map are read with their network, site and code", () => {
+  const { stations } = cp.readMapData(
+    {
+      map_data: {
+        summaries: [
+          partner(1, undefined, "SAN JOSE"),
+          partner(2, 851, "BAE909204-1 431406 - Avalon Dogpatch", { payment_type: "free", pricing: "0.10/kwh" }),
+          partner(3, 291, "105130 290 Dillon ave"),
+          partner(4, 61, "AUA-10240 NYC GOV ONLY - Manhattan"),
+          partner(5, 421, "Riverview One Garage"),
+          partner(6, 751, "530206 : 333 West Wacker Drive"),
+          partner(7, 851, "-W-2220-009010-1 11999 San Vicente Blvd"),
+          partner(8, 151, "12867 City Hall East"),
+          partner(9, 99999, "X1 Somewhere new"),
+          partner(10, 61, "AUA-10241 Plaza (Stations Removed)"),
+        ],
+      },
+    },
+    "us",
+  );
+  assert.deepEqual(
+    stations.map((s) => [s.id, s.network, s.site, s.code, s.limited]),
+    [
+      ["1", "", "SAN JOSE", undefined, false],
+      ["2", "Blink", "Avalon Dogpatch", "BAE909204-1", false],
+      ["3", "EV Connect", "290 Dillon ave", "105130", false],
+      ["4", "FLO", "NYC GOV ONLY - Manhattan", "AUA-10240", true],
+      ["5", "OBE Power", "Riverview One Garage", undefined, false],
+      ["6", "EvGateway", "333 West Wacker Drive", "530206", false],
+      ["7", "Blink", "11999 San Vicente Blvd", "W-2220-009010-1", false],
+    ],
+    "old Shell, unknown networks and removed chargers are left out, and house numbers stay",
+  );
+  assert.deepEqual([stations[1].free, stations[1].startPrice], [false, null], "neither is believed from the map");
+});
+
+// v2, the fallback, names networks instead of numbering them; its own and Mercedes-Benz chargers stay.
+test("the fallback map reads partner chargers by name", () => {
+  const named = (device_id, network_display_name) => ({
+    device_id,
+    network_display_name,
+    lat: 37.4,
+    lon: -122,
+    name1: "A1 Site",
+  });
+  const { stations } = cp.readMapData(
+    {
+      map_data: {
+        stations: [
+          named(1, "ChargePoint Network"),
+          named(2, "Mercedes-Benz Charging Network"),
+          named(3, "FLO US Network"),
+          named(4, "Shell Recharge"),
+          named(5, "BLINK"),
+          named(6, "EV Connect"),
+          named(7, "EvGateway"),
+          named(8, "OBE Power"),
+        ],
+      },
+    },
+    "us",
+  );
+  assert.deepEqual(
+    stations.map((s) => [s.network, s.site, Boolean(s.partner)]),
+    [
+      ["", "A1 Site", false],
+      ["Mercedes-Benz Charging Network", "A1 Site", false],
+      ["FLO", "Site", true],
+      ["Blink", "Site", true],
+      ["EV Connect", "Site", true],
+      ["EvGateway", "Site", true],
+      ["OBE Power", "Site", true],
+    ],
+  );
+});
+
+// The US server lists a few partner chargers in Canada, in US dollars. ChargePoint's own there stay.
+test("partner chargers in Canada are left out", () => {
+  const at = (id, lat, lon, network_id = 851) => ({ ...partner(id, network_id, `BAE60000${id}-1 Site`), lat, lon });
+  const own = { ...at(4, 43.6446, -79.3868), network_id: undefined };
+  const { stations } = cp.readMapData(
+    {
+      map_data: {
+        summaries: [
+          at(1, 43.6446, -79.3868), // Toronto
+          at(2, 49.279, -123.137), // Vancouver
+          at(3, 45.5, -73.57), // Montréal
+          own,
+          at(5, 42.3314, -83.0458), // Detroit
+          at(6, 42.8864, -78.8784), // Buffalo
+          at(7, 48.992, -122.747), // Blaine, WA
+          at(8, 44.47, -73.21), // Burlington, VT
+          at(9, 48.38, -89.25), // Thunder Bay
+        ],
+      },
+    },
+    "us",
+  );
+  assert.deepEqual(
+    stations.map((s) => s.id),
+    ["4", "5", "6", "7", "8"],
+  );
+});
+
+// Chargers at one site can share a price only if the map says the same of it, and they are the same hardware.
+test("partner chargers share a price only when the map lists them alike", () => {
+  const group = (name, extra) =>
+    cp.priceGroup(cp.readMapData({ map_data: { summaries: [partner(1, 851, name, extra)] } }, "us").stations[0]);
+  const paid = { pricing: "pricing_detail" };
+  const one = group("BAE607900-1 818 Stewart", paid);
+  assert.equal(group("BAE607881-1 818 Stewart", paid), one);
+  assert.notEqual(
+    group("BAE606587-1 818 Stewart", { payment_type: "free", pricing: "pricing_free" }),
+    one,
+    "one is free",
+  );
+  assert.notEqual(group("07-2127-006132-1 818 Stewart", paid), one, "another make of charger");
+});
+
+// The map's area is sent again, to v2, only while the yes still stands.
+test("a map search that fails isn't sent again once its permission is withdrawn", async () => {
+  let yes = true;
+  const { fetch, calls } = net(() => {
+    yes = false;
+    return { status: 404, body: {} };
+  });
+  await assert.rejects(cp.mapSearch(BOX, {}, { fetch, size: { width: 390, height: 500 }, allowed: () => yes }));
+  assert.equal(calls.length, 1);
+  yes = true;
+  await assert.rejects(cp.nearby(SUNNYVALE, { fetch, allowed: () => yes }));
+  assert.ok(!calls.some((c) => c.url.includes("/map-prod/v2?") && c.url.includes("map_data")), "nor a nearby one");
+});
+
+// An answer cut off at 1,000 is still cut off after the chargers that aren't listed are dropped.
+test("a full map answer says some chargers may be missing", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => partner(i + 1, 151, `${i} Old Shell`));
+  const { fetch } = net(() => ({ body: { map_data: { summaries: many } } }));
+  const got = await cp.mapSearch(BOX, { others: true }, { fetch, size: { width: 390, height: 500 } });
+  assert.deepEqual([got.stations.length, got.partial], [0, true]);
+});
+
+// The chargers listed today stay, and the nearest partners' join them, named by the code on the post.
+test("a nearby search adds the nearest partner chargers", async () => {
+  const near = Array.from({ length: 25 }, (_, i) =>
+    partner(100 + i, 851, `BAE6000${i + 10}-1 Plaza`, { lat: 37.41 + (25 - i) / 10000 }),
+  );
+  const far = partner(99, 851, "BAE600099-1 Far", { lat: 37.43 });
+  const answer = (url) =>
+    url.includes("map_data") ? { body: { map_data: { summaries: [...near, far] } } } : { body: LIST([1]) };
+  const { fetch, calls } = net(answer);
+  const { stations, partial } = await cp.nearby(SUNNYVALE, { fetch });
+  await cp.nearby({ lat: SUNNYVALE.lat + 0.0003, lon: SUNNYVALE.lon }, { fetch });
+  const maps = calls.filter((c) => c.url.includes("map_data"));
+  assert.equal(maps[0].url, maps[1].url, "the same place to 100 m sends the same box, so nothing closer is given away");
+  const theirs = stations.filter((s) => s.network === "Blink");
+  assert.ok(stations.some((s) => s.id === "1") && !partial, "ChargePoint's own list is kept whole");
+  assert.equal(theirs.length, 20, "the 20 nearest, as many as ChargePoint's own list");
+  assert.deepEqual([theirs[0].site, theirs[0].label], ["Plaza", "BAE600034-1"], "nearest first, its code as its name");
+  assert.ok(!stations.some((s) => s.id === "99"), "past half a mile isn't listed");
+
+  const bare = partner(1, 421, "Riverview One Garage", { lat: 37.41 });
+  const codeless = net((url) =>
+    url.includes("map_data") ? { body: { map_data: { summaries: [bare] } } } : { body: LIST([]) },
+  );
+  const [only] = (await cp.nearby(SUNNYVALE, { fetch: codeless.fetch })).stations;
+  assert.equal(only.label, "Riverview One Garage", "one with no code goes by its site");
+
+  const failing = net((url) => (url.includes("map_data") ? { status: 500, body: {} } : { body: LIST([1]) }));
+  const alone = await cp.nearby(SUNNYVALE, { fetch: failing.fetch });
+  assert.deepEqual([alone.stations.length, alone.partial], [1, true], "their failure never costs ChargePoint's list");
+});
+
+// The one switch that takes partner networks out again, should ChargePoint object.
+test("with others off, no partner charger is asked for anywhere", async () => {
+  cp.can.others = false;
+  try {
+    const { fetch, calls } = net(() => ({ body: LIST([1]) }));
+    await cp.nearby(SUNNYVALE, { fetch });
+    assert.deepEqual(asked(calls), ["mc-us list"]);
+    assert.ok(!cp.mapUrl("us", BOX, { others: true }, { width: 390, height: 500 }).includes("network_flo"));
+  } finally {
+    cp.can.others = true;
+  }
+});
+
+const BLINK = { network: { name: "BLINK", inNetwork: false } };
+const theirs = (stationPrice) => info({ currencyCode: "USD", ...stationPrice }, BLINK);
+const perKwh = { fixedFee: { amount: 0.3, unit: "KWH" } };
+// The fee after charging often comes without its unit.
+const idle = (amount, whileCharging = 0) => ({
+  chargingBasedFee: { whileCharging: { amount: whileCharging, unit: "HOUR" }, whileNotCharging: { amount } },
+});
+
+// Real shapes of partners' prices: only one price per kWh, with no fee by the hour while charging, is believed.
+test("a partner's price gets a verdict only as one price per kWh", () => {
+  const session = { amount: 0.49, unit: "SESSION" };
+  const perDay = { amount: 0.49, unit: "HOUR", duration: 86400 };
+  for (const [what, price, fee] of [
+    ["a price per kWh", { energyFee: perKwh }, 0],
+    ["with a session fee", { energyFee: perKwh, flatFee: session }, 0.49],
+    ["with a session fee given per 24 hours", { energyFee: perKwh, flatFee: perDay }, 0.49],
+    ["with a fee after charging", { energyFee: perKwh, parkingFee: idle(5) }, 0],
+    ["with no fee after charging", { energyFee: perKwh, parkingFee: idle(0) }, 0],
+  ]) {
+    const q = cp.quote(theirs(price));
+    assert.equal(q.status, "ready", what);
+    assert.equal(sessionTotal(q), fee, `${what}: its session fee`);
+    assert.match(q.caution, /price in the ChargePoint app; Blink's own app may differ/, what);
+  }
+  const clock = (day, startTime, endTime, amount) => ({ day, startTime, endTime, fee: { amount, unit: "KWH" } });
+  for (const [what, price, said] of [
+    ["free", { free: true }, /^Listed: free\./],
+    ["free energy", { energyFee: { fixedFee: { amount: 0, unit: "KWH" } } }, /^Listed: free\./],
+    [
+      "energy by the hour",
+      { energyFee: { fixedFee: { amount: 2.5, unit: "HOUR" } }, flatFee: session },
+      /^Listed: \$2\.50\/hr, \$0\.49 per session\./,
+    ],
+    [
+      "a fee by the hour while charging",
+      { energyFee: perKwh, parkingFee: idle(5, 1) },
+      /^Listed: \$0\.30\/kWh, \$1\.00\/hr, \$5\.00\/hr idle fee once charging stops\./,
+    ],
+    ["only a session fee", { flatFee: session }, /^Listed: \$0\.49 per session\./],
+    [
+      "prices by the clock",
+      { energyFee: { touFeeList: [clock("alldays", 0, 43200, 0.2), clock("alldays", 43200, 0, 0.4)] } },
+      /^Listed: \$0\.20\/kWh 12:00 AM–12:00 PM, \$0\.40\/kWh 12:00 PM–12:00 AM\./,
+    ],
+    [
+      "a flat fee per hour",
+      { energyFee: perKwh, flatFee: { amount: 0.49, unit: "HOUR", duration: 3600 } },
+      /^Listed: \$0\.30\/kWh, a fee the app can't read\./,
+    ],
+    [
+      "only a fee that can't be read",
+      { flatFee: { amount: 0.49, unit: "HOUR", duration: 3600 } },
+      /^Listed: a fee the app can't read\./,
+    ],
+  ]) {
+    const q = cp.quote(theirs(price));
+    assert.equal(q.status, "invalid", what);
+    assert.match(q.caution, said, what);
+    assert.match(q.caution, /there's no verdict\. Check the charger's screen or Blink's app\.$/, what);
+  }
+  assert.ok(!("caution" in cp.quote(info(TWIN))), "ChargePoint's own chargers are read as they were");
+  const canadian = info({ currencyCode: "CAD", energyFee: { fixedFee: { amount: 1.5, unit: "HOUR" } } });
+  canadian.network = { name: "FLO Network", inNetwork: false };
+  assert.equal(cp.quote(canadian).status, "ready", "so is a pasted link to a network the map doesn't list");
+});
+
+// Its name is what the preview's heading says, so it reads as the map's does.
+test("a partner charger is named by its site, then its code", () => {
+  const named = (name, extra) => cp.quote({ ...theirs({ energyFee: perKwh }), name, ...extra }).station.name;
+  assert.equal(named(["BAE908186-1 431512  The James"]), "The James · BAE908186-1");
+  assert.equal(
+    named(["303 SECOND ST.", "KILROY REALTY 1"], { network: undefined }),
+    "303 SECOND ST. · KILROY REALTY 1",
+  );
+});
+
+// A price kept on the phone is a partner's still, so it is believed no more than a live one.
+test("a partner's saved price keeps the same rule", () => {
+  const { own, shared } = cp.forCache(theirs({ energyFee: { fixedFee: { amount: 2.5, unit: "HOUR" } } }));
+  assert.equal(cp.quote(cp.fromCache(JSON.parse(JSON.stringify(own)), shared)).status, "invalid");
+  const free = cp.forCache(theirs({ free: true }));
+  const older = { ...free.own, network: undefined, stationPrice: free.shared }; // as the version before other networks reads it
+  assert.equal(cp.quote(older).status, "invalid", "an older version open in another tab finds no price in it");
+  assert.ok(!("network" in cp.forCache(info(TWIN)).own), "ChargePoint's own take no more room");
 });

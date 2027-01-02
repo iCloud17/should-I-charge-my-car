@@ -378,11 +378,12 @@ test("look farther finds a charger past half a mile", async () => {
   const far = { device_id: 1, name1: "SITE", name2: "FAR", lat: 37.425, lon: -122 };
   let searches = 0;
   await ctx.route("https://mc-*.chargepoint.com/**", (route) => {
-    searches += 1;
+    const map = route.request().url().includes("map_data");
+    if (!map) searches += 1;
     route.fulfill({
       status: 200,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
-      body: JSON.stringify({ station_list: { stations: [far] } }),
+      body: JSON.stringify(map ? { map_data: { summaries: [] } } : { station_list: { stations: [far] } }),
     });
   });
 

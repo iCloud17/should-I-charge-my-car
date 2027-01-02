@@ -36,6 +36,7 @@ const mapStation = (s) => ({
   display_level: "AC",
   payment_type: s.free ? "free" : "paid",
   access_restriction: "NONE",
+  ...(s.blink && { network_id: 851, name1: s.blink, name2: undefined }),
 });
 const info = (s) => ({
   deviceId: s.id,
@@ -57,6 +58,7 @@ const info = (s) => ({
   sharedPower: false,
   reducedPower: false,
   timeZone: "GMT-8:00",
+  ...(s.blink && { name: [s.blink], network: { name: "BLINK", inNetwork: false } }),
   stationPrice: {
     currencyCode: "USD",
     priceSetBy: "Owner",
@@ -92,7 +94,11 @@ async function stubbed(ctx, stations = STATIONS) {
     const station = stations.find((s) => s.id === id);
     // `slow`: answers after that many ms; `fails`: answers with that error.
     if (url.includes("station/info") && station?.slow) await new Promise((r) => setTimeout(r, station.slow));
-    const body = url.includes("station/info") ? info(station) : { map_data: { stations: stations.map(mapStation) } };
+    // As ChargePoint does: partner networks' chargers only when a partner filter is on.
+    const listed = stations.filter((s) => !s.blink || decodeURIComponent(url).includes('"network_flo":true'));
+    const body = url.includes("station/info")
+      ? info(station)
+      : { [url.includes("station_list") ? "station_list" : "map_data"]: { stations: listed.map(mapStation) } };
     return route.fulfill({
       status: (url.includes("station/info") && station?.fails) || 200,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
@@ -792,6 +798,120 @@ test("the map opens on every charger and shows which filters hide some", async (
   );
 });
 
+// Other networks' chargers sit beside ChargePoint's, named, with a verdict only for a price that held up.
+test("other networks' chargers are on the map until switched off", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  const hourly = { fixedFee: { amount: 2.5, unit: "HOUR" } };
+  const sent = await stubbed(ctx, [
+    STATIONS[0],
+    { id: 31, blink: "BAE600001-1 The James", lat: 37.33505, rate: 0.12 },
+    { id: 32, blink: "BAE600002-1 Plaza", lat: 37.3365, energy: hourly, address1: "9 Other St" },
+  ]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.match(
+    sent.chargepoint.find((u) => u.includes("station/info")),
+    /deviceId=11$/,
+    "ChargePoint's own is looked up first, though a Blink one is nearer",
+  );
+  const listed = await rows(page);
+  assert.ok(
+    listed.some((r) => /^GARAGE STATION 1, ChargePoint, worth it/.test(r)),
+    "each row names its network",
+  );
+  assert.ok(
+    listed.some((r) => /^The James, Blink, worth it/.test(r)),
+    "a price per kWh gets a verdict, by site name",
+  );
+  assert.ok(
+    listed.some((r) => /^Plaza, Blink, no verdict/.test(r)),
+    "a price by the hour doesn't",
+  );
+
+  await page.click('#mapList .map-row[data-key="chargepoint:31"]');
+  assert.match(
+    await text(page, "mapDetailWhere"),
+    /^Blink · BAE600001-1 · /,
+    "the card leads with the network and the code on the charger",
+  );
+  assert.match(
+    await text(page, "mapDetailNote"),
+    /price in the ChargePoint app; Blink's own app/,
+    "and says whose price",
+  );
+  assert.match(
+    await text(page, "mapDetailMatesHead"),
+    /^2 chargers here · Blink, ChargePoint$/,
+    "a shared pin names both",
+  );
+  await page.click("#mapDetailClose");
+  await page.click('#mapList .map-row[data-key="chargepoint:32"]');
+  assert.match(await text(page, "mapDetailNote"), /^Listed: \$2\.50\/hr\. .*no verdict/, "what it lists is still said");
+  await page.click("#mapDetailClose");
+
+  await page.click("#mapFilterBtn");
+  assert.equal(await page.isChecked("#mapOthers"), true, "on at first");
+  await page.uncheck("#mapOthers");
+  assert.equal(await text(page, "mapFiltersApply"), "Show 1 charger", "the button counts without them");
+  await page.click("#mapFiltersApply");
+  await settled(page);
+  assert.equal((await rows(page)).length, 1, "off leaves ChargePoint's own");
+  await page.click("#mapFilterBtn");
+  await page.check("#mapOthers");
+  assert.equal(await text(page, "mapFiltersApply"), "Show chargers", "no count for chargers not loaded");
+  await page.keyboard.press("Escape");
+  assert.ok(
+    !sent.chargepoint
+      .filter((u) => u.includes("map_data"))
+      .at(-1)
+      .includes("network_flo"),
+    "asked as before",
+  );
+  await page.click(`#mapChipsList .map-chip[aria-label="Remove filter: ChargePoint's own"]`);
+  await settled(page);
+  assert.equal((await rows(page)).length, 3, "its chip brings them back");
+});
+
+// One switch in the code takes other networks out, and the panel's switch with them.
+test("with other networks off in the code, the map is ChargePoint's alone", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await ctx.route("**/js/providers/chargepoint.js", async (route) => {
+    const body = await (await route.fetch()).text();
+    return route.fulfill({ contentType: "text/javascript", body: body.replace("others: true }", "others: false }") });
+  });
+  await page.reload();
+  const sent = await stubbed(ctx, [STATIONS[0], { id: 31, blink: "BAE600001-1 The James", lat: 37.33505, rate: 0.12 }]);
+  await page.click("#mapOpenBtn");
+  await page.click("#mapAskYes");
+  await settled(page);
+  assert.equal((await rows(page)).length, 1);
+  assert.ok(!sent.chargepoint.some((u) => u.includes("network_flo")), "they aren't asked for");
+  await page.click("#mapFilterBtn");
+  assert.equal(await page.isVisible("#mapOthers"), false, "and the panel has no switch for them");
+});
+
+// In the nearby list they sit beside ChargePoint's, by the code on the post, with the same words on their price.
+test("Find nearby price lists other networks' chargers too", async () => {
+  const { ctx, page } = await app.open({ storage: STORAGE });
+  await stubbed(ctx, [STATIONS[0], { id: 31, blink: "BAE600001-1 431512 The James", lat: 37.33505, rate: 0.12 }]);
+  await page.click("#nearFindBtn");
+  await page.click("#nearAskYes");
+  const row = page.locator("#nearSites .near__row", { hasText: "BAE600001-1" });
+  await row.waitFor({ state: "visible", timeout: 8000 });
+  assert.match(await row.getAttribute("aria-label"), /^BAE600001-1, .* · Blink$/, "its network is on the row");
+  assert.equal(
+    await page.locator("#nearSites .near__row", { hasText: "ChargePoint" }).count(),
+    1,
+    "as on ChargePoint's",
+  );
+  await row.click();
+  await page.locator("#shotApplyBtn:enabled").waitFor({ timeout: 8000 });
+  const sheet = await page.innerText("#priceSheet");
+  assert.match(sheet, /The James · BAE600001-1, from ChargePoint/, "named by its site, then its code");
+  assert.match(sheet, /price in the ChargePoint app; Blink's own app may differ/, "and says whose price it is");
+});
+
 // Pins that aren't worth it are pale tints on the light map and dim on the dark one, so they never outshine the greens.
 test("quieter pins follow the theme; greens stay solid", async () => {
   const colors = async (themeMode) => {
@@ -1041,7 +1161,11 @@ test("the charger you open stays marked on the map", async () => {
   await page.click('#mapList .map-row[data-key="chargepoint:20"]');
   await page.locator("#mapDetail[open]").waitFor();
   assert.equal(await chosen.count(), 1, "the opened charger's pin is marked");
-  assert.equal(await chosen.locator(".map-pin__name").textContent(), "GARAGE", "and named");
+  assert.equal(
+    await chosen.locator(".map-pin__name").innerText(),
+    "GARAGE\nChargePoint",
+    "and named, with its network",
+  );
   assert.match(
     await page.getAttribute('.leaflet-marker-icon[data-key="chargepoint:20"]', "aria-label"),
     /selected/,

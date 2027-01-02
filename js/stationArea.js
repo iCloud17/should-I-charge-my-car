@@ -19,6 +19,7 @@ export const DEFAULT_FILTERS = {
   show: "all",
   customPct: 30,
   plugs: true,
+  others: true,
   available: false,
   accessible: false,
   sort: "best",
@@ -32,6 +33,7 @@ export function cleanFilters(raw) {
     show: SHOW.includes(f.show) ? f.show : DEFAULT_FILTERS.show,
     customPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : DEFAULT_FILTERS.customPct,
     plugs: typeof f.plugs === "boolean" ? f.plugs : DEFAULT_FILTERS.plugs,
+    others: f.others !== false,
     available: f.available === true,
     accessible: f.accessible === true,
     sort: SORTS.includes(f.sort) ? f.sort : DEFAULT_FILTERS.sort,
@@ -79,6 +81,8 @@ export function sortRows(rows, how, rankOf, kmOf, toneOf) {
 export const networkFilters = (f) => ({
   free: f.show === "free",
   plugs: f.plugs ? ["j1772"] : [],
+  // Other networks' "free" isn't trusted, so Free only doesn't ask for them.
+  others: f.others && f.show !== "free",
   available: f.available,
   accessible: f.accessible,
 });
@@ -218,7 +222,7 @@ export function mergeNear(items, pointOf, rank, w = 64, h = 30) {
 export function judge(plan, station, trip) {
   if (plan?.status === "needsChoice") return { state: "choice" };
   if (!plan?.fill || plan.blocked)
-    return none(plan?.blocked ? "Its price is in another currency." : "No price to judge.");
+    return none(plan?.blocked ? "Its price is in another currency." : plan?.caution || "No price to judge.");
   if (plan.unreadLimits?.length) return none("It lists a minimum or maximum the app couldn't read.");
   const limits = limitsFromAmounts(limitAmounts(plan));
   if (limits.unsure.length) return none("It lists a minimum or maximum the app couldn't place.");
@@ -266,6 +270,7 @@ export function judge(plan, station, trip) {
   if (skipped.length) r = chargeResult({ ...args, missingOpen: open });
   const said = (x) => `${x.label}${x.listedAs ? ` (${x.listedAs})` : ""}`;
   const notes = skipped.map((x) => `${said(x)} doesn't apply to a charge starting now.`);
+  if (plan.caution) notes.push(plan.caution);
   if (!r.view.counted) {
     // The map has no place to add a price or say it doesn't apply, as the calculator does.
     if (r.view.limitBound?.kind === "missing") {
@@ -327,6 +332,7 @@ export const priceSig = (plan) =>
     plan?.unreadLimits,
     plan ? limitAmounts(plan) : null,
     (plan?.missing ?? []).map((m) => [m.component, m.listedAs]),
+    plan?.caution,
   ]);
 
 // --- The pin --------------------------------------------------------------------

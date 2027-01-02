@@ -23,7 +23,8 @@ export const recipient = "ChargePoint";
 // Where the asking goes and where it works, in the words the consent uses.
 export const servers = "ChargePoint's US and Canadian servers";
 export const area = "US and Canada";
-export const can = { nearby: true, link: true, map: true };
+// others: its map also lists its partner networks' chargers; false leaves them out everywhere.
+export const can = { nearby: true, link: true, map: true, others: true };
 // The charger map's price lookups: at most this many at once, and this many
 // started a second, about 4 with runQueue's jitter. A guess at politeness,
 // not a limit ChargePoint states; one lookup takes about 0.2 s.
@@ -73,21 +74,66 @@ const NO_FILTER = {
   connector_tesla: false,
 };
 
-// The station-list request for a square about `km` each way from `here`. The
-// point is rounded to 3 decimals (about 100 m) before it leaves the phone.
-export function listUrl(host, here, km) {
+// The partner networks whose chargers are listed, by the number map-prod/get
+// gives each and the name v2 does. Any other is left out: old Shell entries
+// can outlive their chargers, EVgo and IONNA are nearly all DC fast, OpConnect
+// gives no prices, and none of 30 checked in Canada passed quote()'s rule (2026-12-31).
+const PARTNERS = new Map([
+  [851, "Blink"],
+  ["BLINK", "Blink"],
+  [61, "FLO"],
+  ["FLO US Network", "FLO"],
+  [291, "EV Connect"],
+  ["EV Connect", "EV Connect"],
+  [751, "EvGateway"],
+  ["EvGateway", "EvGateway"],
+  [421, "OBE Power"],
+  ["OBE Power", "OBE Power"],
+]);
+// Who v2 names on ChargePoint's own chargers. map-prod/get names and numbers no one on them.
+const OWN = new Set(["", "ChargePoint Network", "Mercedes-Benz Charging Network"]);
+// A partner charger's one name: its code, sometimes a long number, then the
+// site. "BAE909204-1 431406 - Avalon Dogpatch" is BAE909204-1 at Avalon Dogpatch.
+function splitName(name) {
+  const [, code, site = name] = /^-?(\S*\d\S*)\s+(?:-?\s*\d{6,}\S*\s+)?(?:[-:]\s+)?(\S.*)$/.exec(name) ?? [];
+  return { site, code };
+}
+
+// Most of Canada, as [south, west, north, east]. The US server lists a few
+// partner chargers there too, in US dollars; they are left out.
+// shortcut: border towns such as Windsor, and Quebec City and the Atlantic
+// provinces, aren't covered (none listed there, 2027-01-02); that takes a real border.
+const CANADA = [
+  [49.01, -130, 70, -95.2],
+  [48.25, -90, 70, -82.3],
+  [48.3, -124, 49.01, -123.25],
+  [42.65, -82.3, 70, -79.1],
+  [43.6, -79.1, 70, -76.5],
+  [45.02, -76.5, 70, -71.5],
+];
+const inCanada = (lat, lon) => CANADA.some(([s, w, n, e]) => lat > s && lat < n && lon > w && lon < e);
+
+// A square about `km` each way from `here`. The point is rounded to 3
+// decimals (about 100 m) first: it is what leaves the phone.
+function boxAround(here, km) {
   const lat = round(here.lat, 3);
   const lon = round(here.lon, 3);
   const dLat = km / 111.32;
   const dLon = km / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+  return { lat, lon, north: lat + dLat, south: lat - dLat, east: lon + dLon, west: lon - dLon };
+}
+
+// The station-list request for a square about `km` each way from `here`.
+export function listUrl(host, here, km) {
+  const { lat, lon, north, south, east, west } = boxAround(here, km);
   const query = {
     station_list: {
       screen_width: 645,
       screen_height: 661,
-      ne_lat: round(lat + dLat, 5),
-      ne_lon: round(lon + dLon, 5),
-      sw_lat: round(lat - dLat, 5),
-      sw_lon: round(lon - dLon, 5),
+      ne_lat: round(north, 5),
+      ne_lon: round(east, 5),
+      sw_lat: round(south, 5),
+      sw_lon: round(west, 5),
       page_size: 20,
       page_offset: "",
       sort_by: "distance",
@@ -261,20 +307,21 @@ export async function nearby(
   if (!hosts.length) return { stations: [], partial: false, km: 0 };
   // The consent is read again before every send.
   if (!allowed()) throw new DOMException("Aborted", "AbortError");
-  const answers = await Promise.allSettled(
-    hosts.map(async (host) => {
-      const answer = await request(
-        fetchImpl,
-        listUrl(host, here, km),
-        { method: "POST", headers: { "content-type": "application/json" } },
-        signal,
-        deadlineMs,
-      );
-      const list = readStationList(answer, here, host);
-      if (!list) throw new LookupError("shape", "Not a station list");
-      return list;
-    }),
-  );
+  const asked = hosts.map(async (host) => {
+    const answer = await request(
+      fetchImpl,
+      listUrl(host, here, km),
+      { method: "POST", headers: { "content-type": "application/json" } },
+      signal,
+      deadlineMs,
+    );
+    const list = readStationList(answer, here, host);
+    if (!list) throw new LookupError("shape", "Not a station list");
+    return list;
+  });
+  if (can.others && hosts.includes("us") && !inCanada(here.lat, here.lon))
+    asked.push(partnersNear(here, km, { fetchImpl, signal, deadlineMs, allowed }));
+  const answers = await Promise.allSettled(asked);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const lists = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
   const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason);
@@ -289,6 +336,19 @@ export async function nearby(
     .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity));
   if (!stations.length && busy) throw busy;
   return { stations, partial: failed.length > 0, km };
+}
+
+// The 20 nearest partner chargers, from the map: with partners in it, the
+// station list gives 20 in no order, so the nearest can be missing, and
+// ChargePoint's own are crowded out.
+async function partnersNear(here, km, options) {
+  const url = mapUrl("us", boxAround(here, km), { others: true }, { width: 400, height: 400 });
+  const { stations } = await askMap(url, "us", options);
+  return stations
+    .filter((s) => s.partner)
+    .map((s) => ({ ...s, label: s.code || s.label || s.site, km: kmBetween(here, s) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 20);
 }
 
 // --- The charger map ------------------------------------------------------------
@@ -311,6 +371,9 @@ export function mapUrl(host, bounds, filters, size) {
     // chargers with either and leaves DC-only and Tesla-only ones out.
     connector_l1: Boolean(filters.plugs?.includes("j1772")),
     connector_l2: Boolean(filters.plugs?.includes("j1772")),
+    // Any one partner's filter lists every partner's chargers beside ChargePoint's
+    // own; network_chargepoint or network_mercedes on too would hide them.
+    ...(can.others && filters.others && host === "us" && { network_flo: true }),
   };
   // Listed one by one at 45,500 px a degree, clustered at 41,000, by box size
   // not count (measured 2026-12-22): a zoomed-out map is asked as a bigger
@@ -367,10 +430,11 @@ export function readMapData(json, host) {
     }))
     .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon));
   const stations = [];
-  for (const s of [
+  const listed = [
     ...(Array.isArray(data.stations) ? data.stations : []),
     ...summaries.filter((x) => x?.device_id != null),
-  ]) {
+  ];
+  for (const s of listed) {
     const deviceId = idOf(s?.device_id);
     const lat = Number(s?.lat);
     const lon = Number(s?.lon);
@@ -379,24 +443,32 @@ export function readMapData(json, host) {
     const where = s.address && typeof s.address === "object" ? s.address : s;
     const power = Number(s.max_power?.max);
     const level = String(s.display_level || "").toUpperCase();
-    const network = text(s.network_display_name);
+    const shown = text(s.network_display_name);
+    const partner = PARTNERS.get(s.network_id ?? shown);
+    const name = text(name1);
+    if (partner ? inCanada(lat, lon) || /\bremoved\b/i.test(name) : s.network_id || !OWN.has(shown)) continue;
+    const { site, code } = partner ? splitName(name) : { site: name };
     const ports = Array.isArray(s.ports) ? s.ports : [];
-    const limited = Boolean(s.access_restriction) && s.access_restriction !== "NONE";
+    // A partner's charger says who may use it only in its name: "NYC GOV ONLY".
+    const limited = partner ? /\bonly\b/i.test(name) : Boolean(s.access_restriction) && s.access_restriction !== "NONE";
     stations.push({
       provider: id,
       id: deviceId,
       host,
       lat,
       lon,
-      site: text(name1) || NO_NAME,
+      site: site || NO_NAME,
       label: text(name2),
+      // listed: what the map says of its price and, by its code, its hardware, for priceGroup().
+      ...(partner && { partner: true, code, listed: `${s.pricing ?? s.payment_type} ${code?.replace(/\d+/g, "#")}` }),
       address: [text(where.address1), text(where.city)].filter(Boolean).join(", "),
       powerKw: power > 0 && power < 1000 ? power : null,
       dc: level.startsWith("DC") ? true : level === "AC" ? false : null,
-      free: s.payment_type === "free",
-      startPrice: startPriceOf(s),
+      // A partner's "free" and prices by the hour are often wrong here (quote()).
+      free: !partner && s.payment_type === "free",
+      startPrice: partner ? null : startPriceOf(s),
       limited,
-      network: network && network !== "ChargePoint Network" ? network : "",
+      network: partner ?? (shown === "ChargePoint Network" ? "" : shown),
       plugTypes: [...new Set(ports.map((p) => p?.port_type))].sort().join("+"),
       // What the map itself says, live: about()'s words, for a charger not looked up.
       facts: {
@@ -416,7 +488,8 @@ export function readMapData(json, host) {
       },
     });
   }
-  return { stations, clusters };
+  // An answer of 1,000 is ChargePoint's most: some may be left out.
+  return { stations, clusters, full: listed.length >= 1000 };
 }
 
 // What a charger's name says about where it is, less its own number:
@@ -444,9 +517,31 @@ export const priceGroup = (s) =>
         s.free,
         Boolean(s.limited),
         s.network ?? "",
+        s.listed ?? "",
         nameStem(`${s.site} ${s.label}`),
       ].join("|")
     : null;
+
+// One server's answer for a box. map-prod/get is unofficial: if it is gone or
+// changed, v2 answers (`onFallback`). Not if busy, slow or offline: same server.
+async function askMap(url, host, { fetchImpl, signal, deadlineMs, allowed, onFallback }) {
+  const ask = async (u, init) => {
+    const read = readMapData(await request(fetchImpl, u, init, signal, deadlineMs), host);
+    if (!read) throw new LookupError("shape", "Not a map answer");
+    return read;
+  };
+  try {
+    // A plain GET: the browser sends it with no preflight first.
+    return await ask(url, {});
+  } catch (error) {
+    if (signal?.aborted || !allowed() || !(error?.kind === "http" || error?.kind === "shape")) throw error;
+    onFallback?.();
+    return ask(url.replace("/map-prod/get?", "/map-prod/v2?"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+    });
+  }
+}
 
 // Every charger in `bounds`, from each server that covers its middle. As for
 // nearby(): one server may fail as long as one answers, `partial` says one
@@ -464,27 +559,13 @@ export async function mapSearch(
   if (!hosts.length) return { stations: [], clusters: [], partial: false, applied };
   if (!allowed()) throw new DOMException("Aborted", "AbortError");
   let fellBack = false;
+  const onFallback = () => {
+    fellBack = true;
+  };
   const answers = await Promise.allSettled(
-    hosts.map(async (host) => {
-      const url = mapUrl(host, bounds, filters, size);
-      const ask = async (u, init) => {
-        const read = readMapData(await request(fetchImpl, u, init, signal, deadlineMs), host);
-        if (!read) throw new LookupError("shape", "Not a map answer");
-        return read;
-      };
-      try {
-        // A plain GET: the browser sends it with no preflight first.
-        return await ask(url, {});
-      } catch (error) {
-        // map-prod/get is unofficial: if it is gone or changed, v2 answers. Not if busy, slow or offline: same server.
-        if (signal?.aborted || !(error?.kind === "http" || error?.kind === "shape")) throw error;
-        fellBack = true;
-        return ask(url.replace("/map-prod/get?", "/map-prod/v2?"), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-        });
-      }
-    }),
+    hosts.map((host) =>
+      askMap(mapUrl(host, bounds, filters, size), host, { fetchImpl, signal, deadlineMs, allowed, onFallback }),
+    ),
   );
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const done = answers.filter((a) => a.status === "fulfilled").map((a) => a.value);
@@ -494,8 +575,7 @@ export async function mapSearch(
   return {
     stations: done.flatMap((d) => d.stations).filter((s) => !seen.has(s.id) && seen.add(s.id)),
     clusters: done.flatMap((d) => d.clusters),
-    // An answer of 1,000 is ChargePoint's most: some may be left out.
-    partial: failed.length > 0 || done.some((d) => d.stations.length >= 1000),
+    partial: failed.length > 0 || done.some((d) => d.full),
     applied,
     fellBack,
   };
@@ -643,7 +723,8 @@ export function about(info) {
         ? known.filter((p) => (p.statusV2 ?? p.status) === "available").length
         : null,
     open: open === "open" ? true : open === "closed" ? false : null,
-    owner: text(info?.hostName).replace(/\s+-\s*|\s*-\s+/g, " - "),
+    // A partner's charger names its network here, not who runs it.
+    owner: text(info?.hostName === info?.network?.name ? "" : info?.hostName).replace(/\s+-\s*|\s*-\s+/g, " - "),
     everyone: info?.accessRestriction ? info.accessRestriction === "NONE" : null,
     accessibleParking: ports.some((p) => p?.parkingAccessibility && p.parkingAccessibility !== "NONE") || null,
   };
@@ -654,6 +735,8 @@ export function about(info) {
 // about() read. Never what's live: which ports are free, open or closed.
 export function forCache(info) {
   const ports = Array.isArray(info?.portsInfo?.ports) ? info.portsInfo.ports : [];
+  const partner = info?.network?.inNetwork === false;
+  const price = info?.stationPrice ?? null;
   return {
     own: {
       deviceId: info?.deviceId,
@@ -663,6 +746,8 @@ export function forCache(info) {
       reducedPower: info?.reducedPower,
       hostName: info?.hostName,
       accessRestriction: info?.accessRestriction,
+      // Whose it is, for a partner's: quote() trusts less of its price.
+      ...(partner && { network: { name: info.network.name, inNetwork: false } }),
       portsInfo: {
         ports: ports.map((p) => ({
           level: p?.level,
@@ -673,11 +758,12 @@ export function forCache(info) {
         })),
       },
     },
-    shared: info?.stationPrice ?? null,
+    // Wrapped, so an older version left open in another tab can't take it for ChargePoint's own.
+    shared: partner && price ? { partnerPrice: price } : price,
   };
 }
 
-export const fromCache = (own, shared) => ({ ...own, stationPrice: shared ?? undefined });
+export const fromCache = (own, shared) => ({ ...own, stationPrice: shared?.partnerPrice ?? shared ?? undefined });
 
 // "Mon–Fri", "Sat, Sun": a set of days in a few words.
 function daysText(days) {
@@ -885,6 +971,26 @@ function sumTimeParts(parts) {
   );
 }
 
+// A partner's prices in one line: "$2.50/hr, $0.49 per session". `unread`: some couldn't be read.
+function listedText(items, missing, cur, unread) {
+  const said = items
+    .filter((i) => i.amount > 0)
+    .sort((a, b) => (a.kind === "idle") - (b.kind === "idle"))
+    .map((i) => {
+      const after =
+        i.kind === "idle"
+          ? ` ${i.label[0].toLowerCase()}${i.label.slice(1)}`
+          : i.duration?.from
+            ? ` after ${spanText(i.duration.from)}`
+            : "";
+      const at = i.clock ? ` ${clockText(i.clock.start)}–${clockText(i.clock.end)}` : "";
+      return `${moneyText(cur, i.amount)}${i.kind === "session" ? " per session" : `/${i.unit}`}${after}${at}`;
+    });
+  return (
+    [...said, ...missing.map((m) => m.listedAs), ...(unread ? ["a fee the app can't read"] : [])].join(", ") || "free"
+  );
+}
+
 // One station's prices, for the way the user starts a charge
 // (`choices.start`: "account", "card" or "other"; missing until asked).
 //
@@ -899,6 +1005,8 @@ function sumTimeParts(parts) {
 //   replaced. For limits: no minimum or session maximum listed means none.
 // - missing: paid parts that can't be entered and may apply from the start,
 //   shown with what ChargePoint lists, never filled as anything.
+// - caution: for a partner network's charger, what to know about its price, or
+//   why there is no verdict; the map says it too.
 export function quote(info, { choices = {} } = {}) {
   const sp = info?.stationPrice;
   const items = [];
@@ -906,7 +1014,12 @@ export function quote(info, { choices = {} } = {}) {
   const missing = [];
   const unknown = { energy: [], session: [], time: [], other: [] };
   const ports = portsOf(info);
-  const name = Array.isArray(info?.name) ? info.name.map(text).filter(Boolean).join(" · ") : "";
+  // Only the networks the map lists are held to a partner's stricter rule: a
+  // pasted link to another's charger reads as it always has.
+  const partner = info?.network?.inNetwork === false && PARTNERS.get(text(info.network.name));
+  const names = Array.isArray(info?.name) ? info.name.map(text).filter(Boolean) : [];
+  const { site, code: post } = splitName(names.join(" "));
+  const name = (partner ? [site, post].filter(Boolean) : names).join(" · ");
   const station = { ref: { provider: id, id: idOf(info?.deviceId) }, name, timeZone: text(info?.timeZone), ...ports };
   const result = (status, currency = null, extra = {}) => ({
     status,
@@ -1115,7 +1228,9 @@ export function quote(info, { choices = {} } = {}) {
         const whileCharging = perHourOf(byCharging?.whileCharging);
         const idle = amountOf(byCharging?.whileNotCharging);
         const grace = byCharging?.gracePeriod;
-        if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(byCharging.whileNotCharging.unit))
+        // A partner's idle fee can come without its unit: it is the charging fee's, beside it.
+        const idleUnit = byCharging?.whileNotCharging?.unit ?? (partner && byCharging?.whileCharging?.unit);
+        if (whileCharging === null || idle === null || !["HOUR", "MINUTE"].includes(idleUnit))
           unknown.time.push("parkingFee.chargingBasedFee");
         else {
           if (whileCharging > 0)
@@ -1133,7 +1248,7 @@ export function quote(info, { choices = {} } = {}) {
             items.push({
               kind: "idle",
               amount: idle,
-              unit: byCharging.whileNotCharging.unit === "MINUTE" ? "min" : "hr",
+              unit: idleUnit === "MINUTE" ? "min" : "hr",
               label: `Idle fee once charging stops${after}`,
             });
           }
@@ -1213,7 +1328,9 @@ export function quote(info, { choices = {} } = {}) {
   // Per session: the owner's flat fee, ChargePoint's service fee, and the
   // guest fee for tapping a bank card without an account.
   const flat = sp.flatFee;
-  const ownerSession = flat?.unit === "SESSION" ? amountOf(flat) : null;
+  // A partner's session fee can come as one per 24 hours.
+  const perSession = flat?.unit === "SESSION" || (partner && flat?.unit === "HOUR" && flat.duration === 86400);
+  const ownerSession = perSession ? amountOf(flat) : null;
   if (flat !== undefined && flat !== null) {
     if (ownerSession !== null) {
       if (ownerSession > 0)
@@ -1298,6 +1415,11 @@ export function quote(info, { choices = {} } = {}) {
   // isn't known at all: nothing is filled, and what was read is shown so the
   // user can type it in from the charger's screen.
   const flagged = Object.values(unknown).flat();
+  const listedOnly = () =>
+    result("invalid", cur ? code : null, {
+      caution: `Listed: ${listedText(items, missing, cur, flagged.length)}. Prices like this from other networks can be wrong here, so there's no verdict. Check the charger's screen or ${partner}'s app.`,
+    });
+  if (flagged.length && partner && cur) return listedOnly();
   if (flagged.length) {
     notes.push(
       `ChargePoint lists a price part this calculator can't read (${[...new Set(flagged)].join(", ")}), so nothing is filled. Enter the price from the charger's screen or the ChargePoint app.`,
@@ -1333,6 +1455,13 @@ export function quote(info, { choices = {} } = {}) {
     );
     return result("invalid");
   }
+
+  // ChargePoint's copy of a partner's price per kWh held up in all 15 checks
+  // (2026-12-28), but its prices by the hour and its "free" often didn't. So
+  // only one price per kWh, at every hour, gets a verdict; the rest is listed.
+  const energies = items.filter((i) => i.kind === "energy");
+  const sure = energies.length === 1 && energies[0].amount > 0 && !energies[0].clock;
+  if (partner && (!sure || missing.length || items.some((i) => i.kind === "time"))) return listedOnly();
 
   // How the user starts decides the service and guest fees, so it is asked
   // whenever they could be charged.
@@ -1414,5 +1543,13 @@ export function quote(info, { choices = {} } = {}) {
     // A minimum or maximum this reader couldn't read made the answer invalid above.
     limits: true,
   };
-  return { ...result(missing.length ? "partial" : "ready", code), choices: choiceList, complete, ownerZero };
+  return {
+    ...result(missing.length ? "partial" : "ready", code),
+    choices: choiceList,
+    complete,
+    ownerZero,
+    ...(partner && {
+      caution: `This is the price in the ChargePoint app; ${partner}'s own app may differ. Tax and idle fees may be extra, and access may be limited.`,
+    }),
+  };
 }
