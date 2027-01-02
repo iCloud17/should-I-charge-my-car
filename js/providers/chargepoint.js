@@ -76,8 +76,8 @@ const NO_FILTER = {
 
 // The partner networks whose chargers are listed, by the number map-prod/get
 // gives each and the name v2 does. Any other is left out: old Shell entries
-// outlived their chargers, EVgo and IONNA are DC fast, OpConnect gives no
-// prices, and none of 30 prices checked in Canada could be trusted (2026-12-31).
+// can outlive their chargers, EVgo and IONNA are nearly all DC fast, OpConnect
+// gives no prices, and none of 30 checked in Canada passed quote()'s rule (2026-12-31).
 const PARTNERS = new Map([
   [851, "Blink"],
   ["BLINK", "Blink"],
